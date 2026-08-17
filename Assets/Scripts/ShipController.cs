@@ -27,6 +27,9 @@ namespace ProjectCargo.Voyage
         /// <summary>도착해서 정박했는지 여부.</summary>
         public bool IsDocked { get; private set; }
 
+        /// <summary>전투 중에는 항해가 멈춘다. 멈춘 동안에는 경과 시간도 쌓이지 않는다.</summary>
+        public bool IsPaused { get; set; }
+
         /// <summary>출발 후 흐른 게임 시간(초). 배속이 반영된 값이다.</summary>
         public float ElapsedVoyageTime { get; private set; }
 
@@ -62,6 +65,7 @@ namespace ProjectCargo.Voyage
         {
             TraveledDistance = 0f;
             IsDocked = false;
+            IsPaused = false;
             ElapsedVoyageTime = 0f;
 
             transform.rotation = Quaternion.LookRotation(route.Direction, Vector3.up);
@@ -77,7 +81,7 @@ namespace ProjectCargo.Voyage
         /// </summary>
         public void Advance(float deltaTime)
         {
-            if (IsDocked)
+            if (IsDocked || IsPaused)
             {
                 return;
             }

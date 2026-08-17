@@ -1,0 +1,180 @@
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace ProjectCargo.Combat
+{
+    /// <summary>
+    /// 전투 무대에서의 화물선 조타. 물리를 쓰지 않고 좌표와 각도를 직접 적분한다.
+    ///
+    /// 이 배의 감각은 "입력이 곧바로 듣지 않는다"에 있다. 그래서 값이 두 겹으로 되어 있다.
+    ///   조타 : 입력 → 목표 타각 → (3초에 걸쳐) 현재 타각 → 선회 각속도
+    ///   속도 : 입력 → 목표 속도 단계 → (90초에 걸쳐) 현재 속도
+    /// 목표와 현재를 모두 노출하는 이유는 화면에 둘을 같이 보여줘야 지연이 읽히기 때문이다.
+    /// </summary>
+    public class CombatShipController : MonoBehaviour
+    {
+        [Header("속도")]
+        [Tooltip("최고 속도 (m/s)")]
+        public float maxSpeed = 8f;
+
+        [Tooltip("정지에서 최고 속도까지 걸리는 시간(초). 감속도 같은 비율로 처리한다")]
+        public float secondsToMaxSpeed = 90f;
+
+        [Tooltip("최고 속도에 대한 비율. 정지 / 25 / 50 / 75 / 100%")]
+        public float[] speedStages = { 0f, 0.25f, 0.5f, 0.75f, 1f };
+
+        [Tooltip("전투 시작 시 단계. 해적을 만났다고 배가 서 있을 이유는 없다")]
+        public int startStage = 4;
+
+        [Header("조타")]
+        [Tooltip("최대 타각에서의 선회 각속도 (도/초)")]
+        public float maxTurnRate = 2f;
+
+        [Tooltip("타가 중앙에서 최대까지 움직이는 데 걸리는 시간(초)")]
+        public float rudderTravelSeconds = 3f;
+
+        [Tooltip("속도가 0이어도 남는 최소 선회 각속도 (도/초). 없으면 조작 불능 상태가 생긴다")]
+        public float minTurnRate = 0.3f;
+
+        [Tooltip("최대 타각에서의 속도 배율. 들이받기가 공짜가 되지 않게 하는 대가다 — " +
+                 "계속 돌면 느려지고, 선회 각속도가 속도에 비례하므로 둔해지기까지 한다")]
+        public float fullRudderSpeedFactor = 0.7f;
+
+        /// <summary>수동 조준 중에는 조타와 속도 입력이 잠긴다.</summary>
+        public bool ControlsLocked { get; set; }
+
+        [Header("선체 내구도")]
+        [Tooltip("전투 시작 시 선체 내구도. 항구 수리비와 연결될 값이다")]
+        public float maxHullIntegrity = 100f;
+
+        /// <summary>남은 선체 내구도. 0이 됐을 때의 처리는 아직 정하지 않았다.</summary>
+        public float HullIntegrity { get; private set; }
+
+        /// <summary>들이받는 동안 이쪽도 깎인다. 아낀 화물을 수리비로 치르는 구조다.</summary>
+        public void TakeHullDamage(float amount)
+        {
+            HullIntegrity = Mathf.Max(0f, HullIntegrity - amount);
+        }
+
+        /// <summary>현재 속도 (m/s).</summary>
+        public float CurrentSpeed { get; private set; }
+
+        /// <summary>선택된 속도 단계.</summary>
+        public int SpeedStage { get; private set; }
+
+        /// <summary>선택된 단계의 속도 (m/s). 타각에 따른 감속은 반영하지 않는다.</summary>
+        public float TargetSpeed => maxSpeed * speedStages[Mathf.Clamp(SpeedStage, 0, speedStages.Length - 1)];
+
+        /// <summary>타각 때문에 깎이는 배율. 타를 중앙에 두면 1이다.</summary>
+        public float RudderDragFactor => Mathf.Lerp(1f, fullRudderSpeedFactor, Mathf.Abs(CurrentRudder));
+
+        /// <summary>지금 타각에서 실제로 수렴하는 속도 (m/s).</summary>
+        public float EffectiveTargetSpeed => TargetSpeed * RudderDragFactor;
+
+        /// <summary>실제로 걸려 있는 타각. -1이 좌현 최대, +1이 우현 최대.</summary>
+        public float CurrentRudder { get; private set; }
+
+        /// <summary>입력이 요구하는 타각. 현재 타각이 여기까지 따라오는 데 시간이 걸린다.</summary>
+        public float TargetRudder { get; private set; }
+
+        /// <summary>
+        /// 지금 속도에서 최대 타각을 걸었을 때의 선회 각속도 (도/초).
+        /// 속도에 비례하므로 느려지면 기동력도 같이 잃는다. 다만 하한이 있어 완전히 멈추지는 않는다.
+        /// </summary>
+        public float EffectiveMaxTurnRate =>
+            Mathf.Max(maxTurnRate * (maxSpeed <= 0f ? 0f : CurrentSpeed / maxSpeed), minTurnRate);
+
+        /// <summary>지금의 선회 각속도 (도/초).</summary>
+        public float TurnRate => CurrentRudder * EffectiveMaxTurnRate;
+
+        /// <summary>지금 속도와 각속도로 계속 돌 때의 선회 반경 (m). 직진 중이면 무한대.</summary>
+        public float TurnRadius
+        {
+            get
+            {
+                float radiansPerSecond = Mathf.Abs(TurnRate) * Mathf.Deg2Rad;
+                return radiansPerSecond < 1e-6f ? float.PositiveInfinity : CurrentSpeed / radiansPerSecond;
+            }
+        }
+
+        private void Start()
+        {
+            ResetToCruise();
+        }
+
+        private void Update()
+        {
+            ReadInput();
+            Advance(Time.deltaTime);
+        }
+
+        /// <summary>전투 시작 상태. 최고 속도로 항행 중이고 타는 중앙이다.</summary>
+        public void ResetToCruise()
+        {
+            SpeedStage = Mathf.Clamp(startStage, 0, speedStages.Length - 1);
+            CurrentSpeed = TargetSpeed;
+            CurrentRudder = 0f;
+            TargetRudder = 0f;
+            HullIntegrity = maxHullIntegrity;
+
+            Debug.Log($"[조타] 전투 시작 — 속도 단계 {SpeedStage} ({CurrentSpeed:F1} m/s), 타 중앙");
+        }
+
+        /// <summary>
+        /// -1(좌현) ~ +1(우현). 입력을 떼면 0이 들어와 타가 중앙으로 돌아온다.
+        /// 잠금은 여기서 건다. 입력을 읽는 쪽에서만 막으면 코드로 직접 호출할 때 우회된다.
+        /// </summary>
+        public void SetRudderInput(float input)
+        {
+            TargetRudder = ControlsLocked ? 0f : Mathf.Clamp(input, -1f, 1f);
+        }
+
+        public void ChangeSpeedStage(int delta)
+        {
+            if (ControlsLocked)
+            {
+                return;
+            }
+
+            int next = Mathf.Clamp(SpeedStage + delta, 0, speedStages.Length - 1);
+            if (next == SpeedStage)
+            {
+                return;
+            }
+
+            SpeedStage = next;
+            Debug.Log($"[조타] 속도 단계 {SpeedStage} → 목표 {TargetSpeed:F1} m/s (현재 {CurrentSpeed:F1} m/s)");
+        }
+
+        /// <summary>한 스텝 전진한다. 재생 없이 조타 곡선을 검증하려고 Update와 분리했다.</summary>
+        public void Advance(float deltaTime)
+        {
+            // 타는 일정한 속도로 움직인다. 3초에 중앙↔최대이므로 좌현 최대에서 우현 최대까지는 6초다.
+            float rudderRate = rudderTravelSeconds <= 0f ? float.MaxValue : 1f / rudderTravelSeconds;
+            CurrentRudder = Mathf.MoveTowards(CurrentRudder, TargetRudder, rudderRate * deltaTime);
+
+            float acceleration = secondsToMaxSpeed <= 0f ? float.MaxValue : maxSpeed / secondsToMaxSpeed;
+            CurrentSpeed = Mathf.MoveTowards(CurrentSpeed, EffectiveTargetSpeed, acceleration * deltaTime);
+
+            transform.Rotate(0f, TurnRate * deltaTime, 0f);
+            transform.position += transform.forward * (CurrentSpeed * deltaTime);
+        }
+
+        private void ReadInput()
+        {
+            Keyboard keyboard = Keyboard.current;
+            if (keyboard == null)
+            {
+                return;
+            }
+
+            float steer = 0f;
+            if (keyboard.aKey.isPressed) { steer -= 1f; }
+            if (keyboard.dKey.isPressed) { steer += 1f; }
+            SetRudderInput(steer);
+
+            if (keyboard.wKey.wasPressedThisFrame) { ChangeSpeedStage(1); }
+            if (keyboard.sKey.wasPressedThisFrame) { ChangeSpeedStage(-1); }
+        }
+    }
+}

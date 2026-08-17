@@ -21,6 +21,270 @@ namespace ProjectCargo.VoyageEditor
         private const int Width = 1600;
         private const int Height = 900;
 
+        /// <summary>전투 무대를 3인칭 카메라 시점으로 렌더한다.</summary>
+        [MenuItem("Tools/Voyage/Capture Combat Screenshot")]
+        public static void CaptureCombat()
+        {
+            string outputPath = Environment.GetEnvironmentVariable("VOYAGE_CAPTURE_PATH");
+            if (string.IsNullOrEmpty(outputPath))
+            {
+                outputPath = Path.Combine(Path.GetTempPath(), "combat_capture.png");
+            }
+
+            EditorSceneManager.OpenScene("Assets/Scenes/Combat.unity", OpenSceneMode.Single);
+
+            var camera = UnityEngine.Object.FindFirstObjectByType<Camera>();
+            if (camera == null)
+            {
+                Debug.LogError("[캡처] 전투 카메라를 찾지 못했다.");
+                return;
+            }
+
+            // 씬을 다시 짓지 않고 배치 후보를 비교할 수 있게 환경변수로 덮어쓴다.
+            var rig = UnityEngine.Object.FindFirstObjectByType<ProjectCargo.Combat.CombatCameraRig>();
+            if (rig != null)
+            {
+                rig.distanceBehind = ReadOverride("VOYAGE_CAM_DIST", rig.distanceBehind);
+                rig.height = ReadOverride("VOYAGE_CAM_HEIGHT", rig.height);
+                rig.pitch = ReadOverride("VOYAGE_CAM_PITCH", rig.pitch);
+                rig.sternOffset = ReadOverride("VOYAGE_CAM_STERN", rig.sternOffset);
+                rig.Apply();
+                Debug.Log($"[캡처] 카메라 기준점 {rig.sternOffset:F0} / 거리 {rig.distanceBehind:F0} / " +
+                          $"높이 {rig.height:F0} / 각도 {rig.pitch:F0}° → 위치 " +
+                          $"({rig.transform.position.x:F0}, {rig.transform.position.y:F0}, {rig.transform.position.z:F0})");
+            }
+
+            // 조타 지연이 보이도록 목표와 현재를 어긋나게 만들어 둔다.
+            // 우현 최대를 지시한 지 1.2초 지난 시점, 속도는 75%로 내린 직후 상태.
+            var helm = UnityEngine.Object.FindFirstObjectByType<ProjectCargo.Combat.CombatShipController>();
+            var indicator = UnityEngine.Object.FindFirstObjectByType<ProjectCargo.Combat.CombatHelmIndicator>();
+            var squad = UnityEngine.Object.FindFirstObjectByType<ProjectCargo.Combat.PirateSquad>();
+            if (helm != null)
+            {
+                helm.ResetToCruise();
+                helm.ChangeSpeedStage(-1);
+                // 캡처는 매번 같은 그림이 나와야 이미지와 로그를 대조할 수 있다.
+                if (squad != null)
+                {
+                    squad.sectorSeed = 1;
+                    squad.Spawn();
+                }
+
+                // 보트가 붙을 때까지는 타를 중앙에 둔다. 돌려 두면 배가 화면에서 벗어난다.
+                float seconds = ReadOverride("VOYAGE_BOAT_SECONDS", 0f);
+                int steps = Mathf.RoundToInt(seconds * 60f);
+                for (int i = 0; i < steps; i++)
+                {
+                    helm.Advance(1f / 60f);
+                    squad?.Advance(1f / 60f);
+                }
+
+                // 그다음 우현을 지시하고 1.2초만 흘려 타각 지연을 눈에 보이게 만든다.
+                helm.SetRudderInput(1f);
+                for (int i = 0; i < 72; i++)
+                {
+                    helm.Advance(1f / 60f);
+                    squad?.Advance(1f / 60f);
+                }
+
+                Debug.Log($"[캡처] 조타 상태 — 타각 현재 {helm.CurrentRudder:F2} / 목표 {helm.TargetRudder:F2} / " +
+                          $"속도 {helm.CurrentSpeed:F1} → {helm.TargetSpeed:F1} m/s");
+
+                if (squad != null)
+                {
+                    int alongside = 0;
+                    float nearest = float.PositiveInfinity;
+                    foreach (ProjectCargo.Combat.PirateBoat boat in squad.AliveBoats)
+                    {
+                        if (boat.IsAlongside) { alongside++; }
+                        nearest = Mathf.Min(nearest, boat.DistanceToSlot);
+                    }
+                    Debug.Log($"[캡처] 보트 {seconds:F0}초 경과 — 붙은 보트 {alongside}척 / " +
+                              $"가장 가까운 보트 슬롯까지 {nearest:F0} m");
+                }
+
+                // 궤적선은 0.08초만 보인다. 접근 시뮬 동안에는 사격을 돌리지 않고
+                // 마지막에 한 번만 쏘게 해서 네 명의 궤적이 전부 화면에 남게 한다.
+                // 갈고리·게이지 상태까지 보려면 승선 시스템도 함께 굴려야 한다.
+                var boarding = UnityEngine.Object.FindFirstObjectByType<ProjectCargo.Combat.BoardingSystem>();
+                if (boarding != null && ReadOverride("VOYAGE_BOARDING", 0f) > 0f)
+                {
+                    boarding.ResetSystem();
+                    float boardingSeconds = ReadOverride("VOYAGE_BOARDING", 0f);
+                    int boardingSteps = Mathf.RoundToInt(boardingSeconds * 60f);
+                    for (int i = 0; i < boardingSteps; i++)
+                    {
+                        helm.Advance(1f / 60f);
+                        squad?.Advance(1f / 60f);
+                        boarding.Advance(1f / 60f);
+                    }
+                    Debug.Log($"[캡처] 승선 {boardingSeconds:F0}초 — 갈고리 {boarding.ActiveHookCount}개 / " +
+                              $"약탈 {boarding.RaidCount}회");
+                }
+
+                var team = UnityEngine.Object.FindFirstObjectByType<ProjectCargo.Combat.SecurityTeam>();
+                if (team != null)
+                {
+                    team.randomSeed = 1;
+                    team.ResetTeam();
+                    team.Advance(1f / 60f);
+
+                    int firing = 0;
+                    foreach (ProjectCargo.Combat.SecurityGuard g in team.guards)
+                    {
+                        if (g.CurrentTarget != null) { firing++; }
+                    }
+                    Debug.Log($"[캡처] 보안관 {team.guards.Count}명 중 표적 확보 {firing}명 / 발사 {team.TotalShots}발");
+                }
+
+                // 에디터에서는 리그의 LateUpdate가 돌지 않으므로 배를 움직인 뒤 직접 맞춰 준다.
+                rig?.Apply();
+
+                // 수동 조준 화면. 1이면 조준만, 2면 한 발 쏴서 명중 표시까지 남긴다.
+                float manualMode = ReadOverride("VOYAGE_MANUAL", 0f);
+                var manual = UnityEngine.Object.FindFirstObjectByType<ProjectCargo.Combat.ManualAiming>();
+                if (manual != null && manualMode > 0f && squad != null)
+                {
+                    manual.ResetAiming();
+                    manual.SetManual(true);
+
+                    ProjectCargo.Combat.PirateBoat aimAt = null;
+                    float best = float.PositiveInfinity;
+                    foreach (ProjectCargo.Combat.PirateBoat boat in squad.AliveBoats)
+                    {
+                        Vector3 vp = camera.WorldToViewportPoint(boat.transform.position);
+                        if (vp.z > 0f && vp.z < best) { best = vp.z; aimAt = boat; }
+                    }
+
+                    if (aimAt != null)
+                    {
+                        Vector3 vp = camera.WorldToViewportPoint(aimAt.transform.position);
+                        manual.AimViewport = new Vector2(vp.x, vp.y);
+                        manual.Advance(1f / 60f, firePressed: manualMode >= 2f);
+                        Debug.Log($"[캡처] 수동 조준 — 표적 {(manual.AimTarget != null ? manual.AimTarget.name : "없음")} / " +
+                                  $"발사 {manual.ShotsFired}발");
+                    }
+                }
+            }
+
+            // Overlay 캔버스는 RenderTexture에 안 잡힌다. 캡처 동안만 카메라 모드로 돌린다.
+            var hudCanvas = UnityEngine.Object.FindFirstObjectByType<Canvas>();
+            if (hudCanvas != null)
+            {
+                hudCanvas.renderMode = RenderMode.ScreenSpaceCamera;
+                hudCanvas.worldCamera = camera;
+                hudCanvas.planeDistance = 1f;
+            }
+
+            if (indicator != null)
+            {
+                indicator.Refresh();
+            }
+
+            var offscreen = UnityEngine.Object.FindFirstObjectByType<ProjectCargo.Combat.OffscreenTargetIndicator>();
+            if (offscreen != null)
+            {
+                UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate(offscreen.area);
+                offscreen.Refresh();
+
+                var ringIndicator = UnityEngine.Object.FindFirstObjectByType<ProjectCargo.Combat.TargetRingIndicator>();
+                ringIndicator?.Refresh();
+
+                // 재생 없이 뽑으므로 LateUpdate에 기대는 표시들은 직접 한 번 돌린다.
+                foreach (var board in UnityEngine.Object.FindObjectsByType<ProjectCargo.Combat.Billboard>(
+                             FindObjectsSortMode.None))
+                {
+                    board.targetCamera = camera;
+                    board.Apply();
+                }
+
+                foreach (var guardState in UnityEngine.Object.FindObjectsByType<ProjectCargo.Combat.GuardStateIndicator>(
+                             FindObjectsSortMode.None))
+                {
+                    guardState.Refresh();
+                }
+
+                foreach (var hook in UnityEngine.Object.FindObjectsByType<ProjectCargo.Combat.BoardingHook>(
+                             FindObjectsSortMode.None))
+                {
+                    hook.RefreshVisuals();
+                }
+
+                var alert = UnityEngine.Object.FindFirstObjectByType<ProjectCargo.Combat.BoardingAlert>();
+                alert?.Refresh(0f);
+
+                UnityEngine.Object.FindFirstObjectByType<ProjectCargo.Combat.HookGaugeIndicator>()?.Refresh();
+                UnityEngine.Object.FindFirstObjectByType<ProjectCargo.Combat.GuardStatusIndicator>()?.Refresh();
+
+                // 에디터에서는 UI 그래픽이 자동으로 리빌드되지 않아 메시가 비어 있다.
+                foreach (RectTransform marker in offscreen.markers)
+                {
+                    marker?.GetComponent<UnityEngine.UI.Graphic>()?.SetAllDirty();
+                }
+                if (ringIndicator != null)
+                {
+                    foreach (RectTransform ring in ringIndicator.rings)
+                    {
+                        ring?.GetComponent<UnityEngine.UI.Graphic>()?.SetAllDirty();
+                    }
+                }
+                Canvas.ForceUpdateCanvases();
+
+                int activeRings = 0;
+                if (ringIndicator != null)
+                {
+                    foreach (RectTransform ring in ringIndicator.rings)
+                    {
+                        if (ring != null && ring.gameObject.activeSelf) { activeRings++; }
+                    }
+                }
+                Debug.Log($"[캡처] 표적 링 {activeRings}개 표시");
+
+                int boatIndex = 0;
+                foreach (ProjectCargo.Combat.PirateBoat boat in squad.AliveBoats)
+                {
+                    Vector3 vp = camera.WorldToViewportPoint(boat.transform.position);
+                    bool inside = vp.z > 0f && vp.x >= 0f && vp.x <= 1f && vp.y >= 0f && vp.y <= 1f;
+                    Debug.Log($"[캡처] 보트 {boatIndex} 뷰포트 ({vp.x:F2}, {vp.y:F2}) 거리 {vp.z:F0} m / " +
+                              $"화면 안 {inside} / 붙음 {boat.IsAlongside}");
+                    boatIndex++;
+                }
+
+                int active = 0;
+                foreach (RectTransform marker in offscreen.markers)
+                {
+                    if (marker != null && marker.gameObject.activeSelf) { active++; }
+                }
+
+                var first = squad != null && squad.boats.Count > 0 ? squad.boats[0] : null;
+                Vector3 viewport = first != null
+                    ? camera.WorldToViewportPoint(first.transform.position)
+                    : Vector3.zero;
+                Debug.Log($"[캡처] 마커 영역 {offscreen.area.rect.size} / 활성 마커 {active}개 / " +
+                          $"0번 보트 뷰포트 ({viewport.x:F2}, {viewport.y:F2}, {viewport.z:F0})");
+            }
+
+            var texture = new RenderTexture(Width, Height, 24, RenderTextureFormat.ARGB32) { antiAliasing = 1 };
+            if (!TryRender(camera, texture))
+            {
+                UnityEngine.Object.DestroyImmediate(texture);
+                return;
+            }
+
+            RenderTexture previous = RenderTexture.active;
+            RenderTexture.active = texture;
+            var image = new Texture2D(Width, Height, TextureFormat.RGB24, false);
+            image.ReadPixels(new Rect(0, 0, Width, Height), 0, 0);
+            image.Apply();
+            RenderTexture.active = previous;
+
+            File.WriteAllBytes(outputPath, image.EncodeToPNG());
+            Debug.Log($"[캡처] 전투 화면 저장: {outputPath}");
+
+            UnityEngine.Object.DestroyImmediate(image);
+            UnityEngine.Object.DestroyImmediate(texture);
+        }
+
         [MenuItem("Tools/Voyage/Capture Voyage Screenshot")]
         public static void Capture()
         {
@@ -119,6 +383,12 @@ namespace ProjectCargo.VoyageEditor
             var remainingMesh = new Mesh { name = "Capture_Remaining" };
             VoyageMeshFactory.Fill(remainingMesh, remainingVertices, remainingTriangles);
             renderer.remainingFilter.sharedMesh = remainingMesh;
+        }
+
+        private static float ReadOverride(string variableName, float fallback)
+        {
+            string raw = Environment.GetEnvironmentVariable(variableName);
+            return !string.IsNullOrEmpty(raw) && float.TryParse(raw, out float value) ? value : fallback;
         }
 
         private static bool TryRender(Camera camera, RenderTexture texture)

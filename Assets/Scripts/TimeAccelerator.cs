@@ -55,8 +55,28 @@ namespace ProjectCargo.Voyage
                 return;
             }
 
+            // 복원할 배속은 여기서 기억한다. 전투 진입 시점에 읽으면 이미 1x로 내려간 뒤라 늦다.
+            IndexBeforeRealtime = CurrentIndex;
             Debug.Log($"[시간 가속] 이벤트로 1x 복귀 ({Multiplier:0.#}x → 1x): {reason}");
             SelectStep(0);
+        }
+
+        /// <summary>1x로 내려오기 직전의 단계. 복원할 것이 없으면 -1.</summary>
+        public int IndexBeforeRealtime { get; private set; } = -1;
+
+        /// <summary>이벤트 전 배속으로 되돌린다. 이동을 넘기는 게 기본이라 매번 다시 올리게 두지 않는다.</summary>
+        public void RestorePreviousStep(string reason)
+        {
+            if (IndexBeforeRealtime < 0)
+            {
+                Debug.Log($"[시간 가속] 복원할 배속이 없다. 1x 유지 — {reason}");
+                return;
+            }
+
+            int target = IndexBeforeRealtime;
+            IndexBeforeRealtime = -1;
+            SelectStep(target);
+            Debug.Log($"[시간 가속] 전투 전 배속으로 복원: {steps[target]:0.#}x — {reason}");
         }
 
         /// <summary>배속 단계를 고른다. 키 입력 외에 검증 코드에서도 호출한다.</summary>

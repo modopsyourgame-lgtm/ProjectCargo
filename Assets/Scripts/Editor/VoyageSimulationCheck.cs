@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using System.Linq;
+using ProjectCargo.Combat;
 using ProjectCargo.Voyage;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -17,6 +19,17 @@ namespace ProjectCargo.VoyageEditor
         private const float FixedStep = 1f / 60f;
         // 1x 완주가 2709초라 넉넉히 잡는다. 1/60초 스텝이라도 반복 자체는 순식간이다.
         private const float GuardSeconds = 4000f;
+
+        /// <summary>
+        /// 배치모드 진입점. Voyage 씬을 열고 재생 모드로 들어간다.
+        /// 전투 씬의 Additive 로드·언로드는 재생 중에만 일어나므로 여기서만 확인할 수 있다.
+        /// 실제 검증과 종료는 CombatRuntimeCheck가 맡는다(-quit 없이 실행할 것).
+        /// </summary>
+        public static void RunPlayModeCheck()
+        {
+            EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            EditorApplication.EnterPlaymode();
+        }
 
         [MenuItem("Tools/Voyage/Run Voyage Simulation Check")]
         public static void Run()
@@ -38,6 +51,7 @@ namespace ProjectCargo.VoyageEditor
             CheckHudLayout();
             CheckCameraControl();
             CheckEventHook(accelerator);
+            CheckCombatFlow(ship, accelerator, route);
             CheckArrival(ship, accelerator, route, 0, 1f);
             CheckArrival(ship, accelerator, route, 3, 8f);
             CheckHudText(ship, accelerator, hud, route);
@@ -105,6 +119,89 @@ namespace ProjectCargo.VoyageEditor
                 Debug.Log($"[시뮬] 이름표 '{label.text}' 화면 x {left:F0}~{right:F0} / y {top:F0}~{bottom:F0} / " +
                           $"HUD 패널과 겹침: {(overlaps ? "예" : "아니오")}");
             }
+        }
+
+        /// <summary>
+        /// 2-1 전환 골격 검증. 항해를 돌리면서 지정 진행도에서 전투가 열리고,
+        /// 전투 중에는 항로가 멈추고, 끝나면 진행도를 그대로 이어받는지 확인한다.
+        /// 씬 로드는 재생 중에만 되므로 여기서는 상태 전이만 본다(loadCombatScene = false).
+        /// </summary>
+        private static void CheckCombatFlow(ShipController ship, TimeAccelerator accelerator, VoyageRoute route)
+        {
+            var session = Object.FindFirstObjectByType<CombatSession>();
+            var scheduler = Object.FindFirstObjectByType<PirateEventScheduler>();
+            if (session == null || scheduler == null)
+            {
+                Debug.LogError("[시뮬] CombatSession 또는 PirateEventScheduler를 찾지 못했다.");
+                return;
+            }
+
+            bool originalLoadFlag = session.loadCombatScene;
+            session.loadCombatScene = false;
+
+            accelerator.SelectStep(3);
+            ship.ResetToStart();
+            scheduler.ResetTriggers();
+
+            var firedAtProgress = new List<float>();
+            var pausedDistances = new List<float>();
+            float guard = 0f;
+            int combatsSeen = 0;
+
+            while (!ship.IsDocked && guard < GuardSeconds)
+            {
+                scheduler.Evaluate();
+
+                if (session.Phase == VoyagePhase.Combat)
+                {
+                    combatsSeen++;
+                    firedAtProgress.Add(ship.TraveledDistance / route.Distance);
+
+                    // 전투가 열린 동안 항해가 정말 멈추는지 확인한다. 30초치를 흘려 본다.
+                    float before = ship.TraveledDistance;
+                    for (int i = 0; i < 1800; i++)
+                    {
+                        ship.Advance(FixedStep);
+                    }
+                    pausedDistances.Add(Mathf.Abs(ship.TraveledDistance - before));
+
+                    session.EndCombat("검증 종료");
+                    continue;
+                }
+
+                ship.Advance(FixedStep);
+                guard += FixedStep;
+            }
+
+            string progressText = string.Join(", ", firedAtProgress.Select(p => $"{p * 100f:F1}%"));
+            string driftText = string.Join(", ", pausedDistances.Select(d => $"{d:F4}"));
+
+            bool countOk = combatsSeen == scheduler.triggerProgress.Length;
+            bool pauseOk = pausedDistances.All(d => d < 0.0001f);
+            bool progressOk = firedAtProgress.Count == scheduler.triggerProgress.Length
+                              && firedAtProgress.Select((p, i) => Mathf.Abs(p - scheduler.triggerProgress[i]))
+                                                .All(diff => diff < 0.001f);
+
+            Debug.Log($"[시뮬] 전투 발동 {combatsSeen}회 (기대 {scheduler.triggerProgress.Length}회) / " +
+                      $"발동 진행도 {progressText} / {(countOk && progressOk ? "통과" : "실패")}");
+            Debug.Log($"[시뮬] 전투 중 항해 정지 — 30초 흘린 뒤 진행도 변화 {driftText} unit / " +
+                      $"{(pauseOk ? "통과" : "실패")}");
+            Debug.Log($"[시뮬] 전투 종료 후 상태 — Phase {session.Phase} / 시작 {session.CombatsStarted}회 / " +
+                      $"종료 {session.CombatsFinished}회 / 배 정지 플래그 {ship.IsPaused} / " +
+                      $"{(session.Phase == VoyagePhase.Sailing && !ship.IsPaused && session.CombatsStarted == session.CombatsFinished ? "통과" : "실패")}");
+            Debug.Log($"[시뮬] 정박 도달 {ship.IsDocked} / 최종 진행도 {ship.TraveledDistance:F1} unit " +
+                      $"(항로 {route.Distance:F1}) / {(ship.IsDocked ? "통과" : "실패")}");
+
+            // 중복 진입이 막히는지 확인한다.
+            session.BeginCombat("중복 진입 검증");
+            VoyagePhase afterFirst = session.Phase;
+            session.BeginCombat("중복 진입 검증 2회차");
+            Debug.Log($"[시뮬] 중복 진입 차단 — 1회차 후 {afterFirst} / 2회차 후 {session.Phase} / " +
+                      $"시작 횟수 {session.CombatsStarted} / " +
+                      $"{(session.CombatsStarted == scheduler.triggerProgress.Length + 1 ? "통과" : "실패")}");
+            session.EndCombat("정리");
+
+            session.loadCombatScene = originalLoadFlag;
         }
 
         /// <summary>

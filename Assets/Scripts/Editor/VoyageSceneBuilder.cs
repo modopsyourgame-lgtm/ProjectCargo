@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using ProjectCargo.Combat;
 using ProjectCargo.Voyage;
 using TMPro;
 using UnityEditor;
@@ -74,6 +75,13 @@ namespace ProjectCargo.VoyageEditor
         private const float RouteLineWidth = 0.3f * VisualScale;                  // 6.29
         private const float RouteDashLength = 2f * VisualScale;                   // 41.92
         private const float RouteGapLength = 1.5f * VisualScale;                  // 31.44
+
+        private const string CombatSceneName = "Combat";
+        private const float FadeDuration = 0.5f;
+
+        // 명세에 "항로 위 지정 지점"이라고만 되어 있어 항로를 넷으로 나눈 지점을 임시로 잡았다.
+        // 인스펙터(PirateEventScheduler)에서 바꿀 수 있다.
+        private static readonly float[] PirateTriggerProgress = { 0.25f, 0.5f, 0.75f };
 
         private const float BaseSpeed = 1f;
         private static readonly float[] SpeedSteps = { 1f, 2f, 4f, 8f };
@@ -157,9 +165,24 @@ namespace ProjectCargo.VoyageEditor
             eventHub.timeAccelerator = accelerator;
 
             ShipController ship = CreateShip(route, accelerator, eventHub, materials);
+
+            CombatSession combatSession = systemsObject.AddComponent<CombatSession>();
+            combatSession.ship = ship;
+            combatSession.timeAccelerator = accelerator;
+            combatSession.mapCameraObject = camera.gameObject;
+            combatSession.combatSceneName = CombatSceneName;
+            combatSession.fadeImage = CreateFadeOverlay();
+            combatSession.fadeDuration = FadeDuration;
+
+            PirateEventScheduler scheduler = systemsObject.AddComponent<PirateEventScheduler>();
+            scheduler.ship = ship;
+            scheduler.route = route;
+            scheduler.eventHub = eventHub;
+            scheduler.combatSession = combatSession;
+            scheduler.triggerProgress = PirateTriggerProgress;
             RouteRenderer routeRenderer = CreateRouteRenderer(routeObject, route, ship, materials);
 
-            CreateHud(ship, accelerator, font);
+            combatSession.sailingHudObject = CreateHud(ship, accelerator, font);
 
             TopDownCameraController cameraController = camera.gameObject.AddComponent<TopDownCameraController>();
             cameraController.targetCamera = camera;
@@ -348,6 +371,14 @@ namespace ProjectCargo.VoyageEditor
             camera.backgroundColor = ParseColor(BackgroundHex);
             camera.nearClipPlane = 0.3f;
             camera.farClipPlane = CameraFarClip;
+
+            // 전투 무대는 Additive로 같은 월드 좌표에 올라온다. 지도 카메라가 그걸 찍지 않도록 뺀다.
+            int combatLayer = VoyageAssetFactory.EnsureLayer(CombatSceneBuilder.CombatLayerName);
+            if (combatLayer >= 0)
+            {
+                camera.cullingMask &= ~(1 << combatLayer);
+            }
+
             return camera;
         }
 
@@ -501,7 +532,7 @@ namespace ProjectCargo.VoyageEditor
             return SaveMesh(mesh, mesh.name);
         }
 
-        private static void CreateHud(ShipController ship, TimeAccelerator accelerator, TMP_FontAsset font)
+        private static GameObject CreateHud(ShipController ship, TimeAccelerator accelerator, TMP_FontAsset font)
         {
             var canvasObject = new GameObject("HUD Canvas");
             Canvas canvas = canvasObject.AddComponent<Canvas>();
@@ -549,6 +580,33 @@ namespace ProjectCargo.VoyageEditor
             hud.timeAccelerator = accelerator;
             hud.bodyText = body;
             hud.speedMultiplierText = multiplier;
+            return canvasObject;
+        }
+
+        /// <summary>
+        /// 전환용 검정 오버레이. HUD 캔버스와 분리하고 sortingOrder를 높여
+        /// 페이드가 항상 모든 UI 위를 덮게 한다.
+        /// </summary>
+        private static Image CreateFadeOverlay()
+        {
+            var canvasObject = new GameObject("Fade Canvas");
+            Canvas canvas = canvasObject.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 100;
+
+            var imageObject = new GameObject("Fade", typeof(RectTransform));
+            imageObject.transform.SetParent(canvasObject.transform, false);
+
+            var rect = (RectTransform)imageObject.transform;
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+
+            Image image = imageObject.AddComponent<Image>();
+            image.color = new Color(0f, 0f, 0f, 0f);
+            image.raycastTarget = false;
+            return image;
         }
 
         private static TextMeshProUGUI CreateUguiText(Transform parent, string name, float fontSize, TMP_FontAsset font)
