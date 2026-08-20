@@ -1,0 +1,113 @@
+using System.Collections.Generic;
+using ProjectCargo.Voyage;
+using UnityEngine;
+
+namespace ProjectCargo.Combat
+{
+    /// <summary>
+    /// 계약 한 판의 수지를 계산한다. 전투 결과가 돈으로 환산되는 유일한 지점이다.
+    ///
+    /// 배분의 의도는 "가만히 있으면 남는 게 없고, 잘 막을수록 돈이 된다"이다 —
+    /// 무개입(약탈 3.3회)이면 거의 본전, 완벽 방어면 이송비의 절반쯤이 남고,
+    /// 다섯 번 넘게 털리면 적자다. 전투를 잘할 이유가 여기서 처음 생긴다.
+    ///
+    /// 수치는 전부 임시다. 5단계에서 화물 종류·위험도가 붙으면 다시 잡는다.
+    /// 돈은 아직 어디에도 누적되지 않는다 — 소지금은 항구·구매가 들어올 때의 몫이다.
+    /// </summary>
+    public class ContractLedger : MonoBehaviour
+    {
+        // ── 통화 ────────────────────────────────────────────────────────
+        // 바꿀 일이 생기면 여기만 고친다.
+        public const string CurrencySymbol = "$";
+        public const string CurrencyCode = "USD";
+
+        public ContractSummary summary;
+        public VoyageRoute route;
+
+        [Header("단가 (임시 — 5단계에서 재조정)")]
+        [Tooltip("이송비. 거리 km당. 나중에 화물 종류와 위험도가 여기에 곱해진다")]
+        public float shippingPerKm = 44f;
+
+        [Tooltip("연료비. 거리 km당. 이송비의 25%")]
+        public float fuelPerKm = 11f;
+
+        [Tooltip("승조원 인건비. 거리 km당. 이송비의 20%")]
+        public float crewPerKm = 8.8f;
+
+        [Tooltip("수리비. 선체 손상 1당. 지금은 손상원이 없어 항상 0이다")]
+        public float repairPerHullDamage = 600f;
+
+        [Tooltip("약탈 1회당 손실. 이송비의 15%")]
+        public float raidLossPerEvent = 18000f;
+
+        /// <summary>수지 한 줄. 부호는 금액에 그대로 들어 있다.</summary>
+        public readonly struct Line
+        {
+            public readonly string Label;
+            public readonly float Amount;
+
+            /// <summary>구분선인지. 금액 없이 가로줄만 그린다.</summary>
+            public readonly bool IsDivider;
+
+            /// <summary>결론 줄인지. 가장 크게 그린다.</summary>
+            public readonly bool IsTotal;
+
+            public Line(string label, float amount, bool isDivider = false, bool isTotal = false)
+            {
+                Label = label;
+                Amount = amount;
+                IsDivider = isDivider;
+                IsTotal = isTotal;
+            }
+        }
+
+        /// <summary>항로 거리 (km). 지도는 1 unit = 1 km다.</summary>
+        public float DistanceKm => route != null ? route.Distance : 0f;
+
+        public float Shipping => DistanceKm * shippingPerKm;
+        public float Fuel => DistanceKm * fuelPerKm;
+        public float Crew => DistanceKm * crewPerKm;
+        public float RaidLoss => (summary != null ? summary.TotalRaided : 0) * raidLossPerEvent;
+        public float Repair => (summary != null ? summary.TotalHullDamage : 0f) * repairPerHullDamage;
+
+        /// <summary>순수익. 양수면 남고 음수면 적자다.</summary>
+        public float Net => Shipping - RaidLoss - Fuel - Crew - Repair;
+
+        /// <summary>표시 순서대로 늘어놓은 수지. 패널과 로그가 같은 것을 읽는다.</summary>
+        public List<Line> BuildLines()
+        {
+            int raids = summary != null ? summary.TotalRaided : 0;
+
+            return new List<Line>
+            {
+                new Line("이송비", Shipping),
+                new Line($"약탈 손실 ({raids}회)", -RaidLoss),
+                new Line(string.Empty, 0f, isDivider: true),
+                new Line("연료비", -Fuel),
+                new Line("승조원 인건비", -Crew),
+                new Line("수리비", -Repair),
+                new Line(string.Empty, 0f, isDivider: true),
+                new Line("순수익", Net, isTotal: true),
+            };
+        }
+
+        /// <summary>
+        /// 금액을 부호와 함께 적는다.
+        /// 0을 비교로 판단하면 -0이 +0과 같다고 나와 지출인 수리비가 +$0으로 적힌다.
+        /// 부호 비트를 직접 봐야 -$0이 유지된다.
+        /// </summary>
+        public static string FormatAmount(float amount)
+        {
+            string sign = float.IsNegative(amount) ? "-" : "+";
+            return $"{sign}{CurrencySymbol}{Mathf.Abs(Mathf.Round(amount)):N0}";
+        }
+
+        /// <summary>콘솔용 한 줄 요약.</summary>
+        public string BuildOneLine()
+        {
+            return $"이송 {FormatAmount(Shipping)} / 약탈 {FormatAmount(-RaidLoss)} / " +
+                   $"연료 {FormatAmount(-Fuel)} / 인건 {FormatAmount(-Crew)} / " +
+                   $"수리 {FormatAmount(-Repair)} → 순수익 {FormatAmount(Net)} {CurrencyCode}";
+        }
+    }
+}

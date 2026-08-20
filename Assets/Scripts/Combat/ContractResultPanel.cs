@@ -1,0 +1,237 @@
+using TMPro;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace ProjectCargo.Combat
+{
+    /// <summary>
+    /// 정박하면 계약 결과를 화면 가운데에 띄운다.
+    ///
+    /// 콘솔 로그만으로는 플레이 중에 볼 수 없다 — 실제로 "결과가 안 나온다"로 읽혔다.
+    /// 계약이 끝났다는 신호는 화면에 있어야 하고, 그게 다음 계약으로 넘어가는 매듭이 된다.
+    /// </summary>
+    public class ContractResultPanel : MonoBehaviour
+    {
+        public ContractSummary summary;
+
+        [Tooltip("패널 전체. 켜고 끄는 대상이다")]
+        public GameObject panelRoot;
+
+        [Tooltip("제목 줄")]
+        public TMP_Text titleText;
+
+        [Tooltip("수지 계산")]
+        public ContractLedger ledger;
+
+        [Tooltip("수지 항목 이름. 왼쪽 정렬")]
+        public TMP_Text ledgerLabelText;
+
+        [Tooltip("수지 금액. 오른쪽 정렬 — 자릿수가 맞아야 읽힌다")]
+        public TMP_Text ledgerAmountText;
+
+        [Tooltip("본문. 시간·비율·전투별 요약이 들어간다")]
+        public TMP_Text bodyText;
+
+        [Header("색")]
+        [Tooltip("수입")]
+        public Color incomeColor = new Color(1f, 1f, 1f, 1f);
+
+        [Tooltip("지출")]
+        public Color expenseColor = new Color(0.761f, 0.227f, 0.227f, 1f); // #C23A3A
+
+        [Tooltip("순수익이 양수일 때")]
+        public Color profitColor = new Color(0.639f, 0.855f, 1f, 1f);      // #A3DAFF
+
+        [Tooltip("순수익 글자 배율 (%). 계약의 결론이라 가장 크다")]
+        public float totalScale = 170f;
+
+        [Tooltip("구분선 길이 (이름 쪽 글자 수)")]
+        public int dividerLabelChars = 12;
+
+        [Tooltip("구분선 길이 (금액 쪽 글자 수)")]
+        public int dividerAmountChars = 15;
+
+        [Tooltip("닫는 방법을 알리는 줄")]
+        public TMP_Text hintText;
+
+        [Tooltip("뜬 직후에는 입력을 받지 않는다. 전투에서 누르던 키가 그대로 닫아 버리기 때문이다")]
+        public float inputDelay = 0.4f;
+
+        /// <summary>지금 화면에 떠 있는지.</summary>
+        public bool IsShowing { get; private set; }
+
+        /// <summary>플레이어가 닫았는지. 다음 계약으로 넘어가는 신호가 될 값이다.</summary>
+        public bool WasDismissed { get; private set; }
+
+        private float shownFor;
+
+        private void Start()
+        {
+            Hide();
+        }
+
+        private void Update()
+        {
+            Advance(Time.unscaledDeltaTime, AnyKeyPressed());
+        }
+
+        /// <summary>한 스텝 진행한다. 재생 없이도 상태를 확인할 수 있게 Update와 분리했다.</summary>
+        public void Advance(float deltaTime, bool dismissPressed)
+        {
+            if (summary == null)
+            {
+                return;
+            }
+
+            if (!IsShowing)
+            {
+                // 계약이 끝나면 한 번만 띄운다. 닫은 뒤에는 다시 뜨지 않는다.
+                if (summary.IsFinished && !WasDismissed)
+                {
+                    Show();
+                }
+
+                return;
+            }
+
+            shownFor += deltaTime;
+
+            if (dismissPressed && shownFor >= inputDelay)
+            {
+                WasDismissed = true;
+                Hide();
+            }
+        }
+
+        /// <summary>결과를 채워 넣고 띄운다.</summary>
+        public void Show()
+        {
+            IsShowing = true;
+            shownFor = 0f;
+
+            if (titleText != null)
+            {
+                titleText.text = "계약 완료";
+            }
+
+            if (ledgerLabelText != null)
+            {
+                ledgerLabelText.text = BuildLedgerColumn(amounts: false);
+            }
+
+            if (ledgerAmountText != null)
+            {
+                ledgerAmountText.text = BuildLedgerColumn(amounts: true);
+            }
+
+            if (bodyText != null)
+            {
+                bodyText.text = BuildBody();
+            }
+
+            if (hintText != null)
+            {
+                hintText.text = "아무 키나 누르면 닫힙니다";
+            }
+
+            if (panelRoot != null)
+            {
+                panelRoot.SetActive(true);
+            }
+        }
+
+        public void Hide()
+        {
+            IsShowing = false;
+
+            if (panelRoot != null)
+            {
+                panelRoot.SetActive(false);
+            }
+        }
+
+        /// <summary>
+        /// 수지 한 컬럼. 이름과 금액을 따로 그려야 자릿수가 맞는다 —
+        /// 한 덩어리 문자열로는 비례폭 글꼴에서 숫자가 들쭉날쭉해진다.
+        /// </summary>
+        public string BuildLedgerColumn(bool amounts)
+        {
+            if (ledger == null)
+            {
+                return string.Empty;
+            }
+
+            var text = new System.Text.StringBuilder();
+
+            foreach (ContractLedger.Line line in ledger.BuildLines())
+            {
+                if (line.IsDivider)
+                {
+                    // 구분선을 한쪽에만 그리면 패널 절반에서 끊긴다. 양쪽에 나눠 그려
+                    // 왼쪽은 왼쪽 정렬, 오른쪽은 오른쪽 정렬로 이어 붙인다.
+                    text.AppendLine(new string('─', amounts ? dividerAmountChars : dividerLabelChars));
+                    continue;
+                }
+
+                string color = ColorUtility.ToHtmlStringRGB(ResolveLineColor(line));
+                string content = amounts ? ContractLedger.FormatAmount(line.Amount) : line.Label;
+
+                text.AppendLine(line.IsTotal
+                    ? $"<size={totalScale}%><color=#{color}>{content}</color></size>"
+                    : $"<color=#{color}>{content}</color>");
+            }
+
+            return text.ToString().TrimEnd();
+        }
+
+        /// <summary>수입은 흰색, 지출은 붉은색, 순수익은 남으면 하늘색 잃으면 붉은색.</summary>
+        private Color ResolveLineColor(ContractLedger.Line line)
+        {
+            if (line.IsTotal)
+            {
+                return line.Amount >= 0f ? profitColor : expenseColor;
+            }
+
+            return line.Amount >= 0f ? incomeColor : expenseColor;
+        }
+
+        /// <summary>패널 본문. 콘솔 요약과 같은 값을 화면용 서식으로 다시 짠다.</summary>
+        public string BuildBody()
+        {
+            var text = new System.Text.StringBuilder();
+
+            text.AppendLine($"총 소요   {Format(summary.TotalSeconds)}    " +
+                            $"이동 {Format(summary.SailingSeconds)} ({Ratio(summary.SailingSeconds):F0}%)    " +
+                            $"전투 {Format(summary.CombatSeconds)} ({Ratio(summary.CombatSeconds):F0}%)");
+            text.AppendLine();
+
+            foreach (ContractSummary.CombatRecord record in summary.Combats)
+            {
+                text.AppendLine($"전투 {record.Index}   {record.Seconds:F0}초   {record.Outcome}   " +
+                                $"약탈 {record.Raided} · 격파 {record.Destroyed} · 저지 {record.Suppressed}");
+            }
+
+            return text.ToString().TrimEnd();
+        }
+
+        private float Ratio(float seconds) =>
+            summary.TotalSeconds <= 0f ? 0f : seconds / summary.TotalSeconds * 100f;
+
+        private static string Format(float seconds)
+        {
+            int total = Mathf.RoundToInt(seconds);
+            return $"{total / 60}분 {total % 60:00}초";
+        }
+
+        /// <summary>아무 키나. 마우스 클릭도 받는다 — "아무 키"에 마우스가 빠지면 헷갈린다.</summary>
+        private static bool AnyKeyPressed()
+        {
+            if (Keyboard.current != null && Keyboard.current.anyKey.wasPressedThisFrame)
+            {
+                return true;
+            }
+
+            return Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame;
+        }
+    }
+}

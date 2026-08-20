@@ -27,6 +27,9 @@ namespace ProjectCargo.Combat
         public ShipController ship;
         public TimeAccelerator timeAccelerator;
 
+        [Tooltip("계약 한 판의 집계. 전투 결과를 무대가 내려가기 전에 넘긴다")]
+        public ContractSummary summary;
+
         [Tooltip("전투 중 끌 지도 카메라. 오브젝트째 끄면 줌·패닝 입력도 같이 멈춘다")]
         public GameObject mapCameraObject;
 
@@ -67,6 +70,7 @@ namespace ProjectCargo.Combat
 
             Phase = VoyagePhase.EnteringCombat;
             CombatsStarted++;
+            summary?.BeginCombatRecord();
             ProgressAtCombatStart = ship.TraveledDistance;
             ship.IsPaused = true;
 
@@ -92,6 +96,13 @@ namespace ProjectCargo.Combat
             }
 
             Phase = VoyagePhase.ExitingCombat;
+
+            // 무대가 내려가면 판정과 편대도 같이 사라진다. 지금 읽어 집계로 옮긴다.
+            //
+            // Update가 아직 판정을 못 잡았을 수 있다 — 컨텍스트 메뉴로 강제 종료하거나
+            // 전투가 첫 프레임에 끝나는 경우다. 그때 빈 기록이 남지 않게 여기서 한 번 더 찾는다.
+            resolution ??= FindFirstObjectByType<CombatResolution>();
+            summary?.EndCombatRecord(resolution, FindFirstObjectByType<PirateSquad>());
             resolution = null;
 
             if (loadCombatScene)

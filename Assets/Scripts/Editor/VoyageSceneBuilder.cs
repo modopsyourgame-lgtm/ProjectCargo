@@ -174,12 +174,28 @@ namespace ProjectCargo.VoyageEditor
             combatSession.fadeImage = CreateFadeOverlay();
             combatSession.fadeDuration = FadeDuration;
 
+            ContractSummary summary = systemsObject.AddComponent<ContractSummary>();
+            summary.ship = ship;
+            summary.timeAccelerator = accelerator;
+            summary.combatSession = combatSession;
+            combatSession.summary = summary;
+
+            CreateContractResultPanel(systemsObject, summary, route, font);
+
             PirateEventScheduler scheduler = systemsObject.AddComponent<PirateEventScheduler>();
             scheduler.ship = ship;
             scheduler.route = route;
             scheduler.eventHub = eventHub;
             scheduler.combatSession = combatSession;
             scheduler.triggerProgress = PirateTriggerProgress;
+
+            // 테스트 전용. 정식 빌드에서는 이 한 줄과 Assets/Scripts/TestOnly 폴더를 지우면 된다.
+            VoyageTestShortcuts shortcuts = systemsObject.AddComponent<VoyageTestShortcuts>();
+            shortcuts.ship = ship;
+            shortcuts.route = route;
+            shortcuts.scheduler = scheduler;
+            shortcuts.combatSession = combatSession;
+            shortcuts.enableShortcuts = true;
             RouteRenderer routeRenderer = CreateRouteRenderer(routeObject, route, ship, materials);
 
             combatSession.sailingHudObject = CreateHud(ship, accelerator, font);
@@ -587,6 +603,147 @@ namespace ProjectCargo.VoyageEditor
         /// 전환용 검정 오버레이. HUD 캔버스와 분리하고 sortingOrder를 높여
         /// 페이드가 항상 모든 UI 위를 덮게 한다.
         /// </summary>
+        // 정박 결과 패널. 해도 톤(#0E2A47)에 주황 테두리로, 항구·배속 표시와 같은 계열을 쓴다.
+        // 수지가 위, 시간·전투 요약이 아래다 — 계약의 결론이 먼저 읽혀야 한다.
+        private const float ResultPanelWidth = 560f;
+        private const float ResultPanelHeight = 600f;
+        private const float ResultPanelPadding = 28f;
+        private const float ResultTitleSize = 32f;
+        private const float ResultLedgerSize = 20f;
+        private const float ResultBodySize = 16f;
+        private const float ResultHintSize = 14f;
+        private const float ResultBorder = 2f;
+        private const string ResultPanelHex = "#0E2A47";
+        private const string ResultAccentHex = "#FFA23A";
+
+        // 수지 영역의 높이. 8줄에 순수익 한 줄이 1.7배라 넉넉히 잡는다.
+        private const float ResultLedgerHeight = 300f;
+
+        // 수입 / 지출 / 순수익(흑자) 색.
+        private const string LedgerIncomeHex = "#FFFFFF";
+        private const string LedgerExpenseHex = "#C23A3A";
+        private const string LedgerProfitHex = "#A3DAFF";
+        private const float LedgerTotalScale = 170f;
+
+        /// <summary>
+        /// 정박 결과를 화면 가운데에 띄우는 패널. 처음에는 꺼져 있다.
+        /// 전환 페이드(sortingOrder 100)보다 아래에 둬야 암전이 결과를 덮지 않는다.
+        /// </summary>
+        private static void CreateContractResultPanel(
+            GameObject systemsObject, ContractSummary summary, VoyageRoute route, TMP_FontAsset font)
+        {
+            var canvasObject = new GameObject("Result Canvas");
+            Canvas canvas = canvasObject.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 90;
+
+            CanvasScaler scaler = canvasObject.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ConstantPixelSize;
+            scaler.scaleFactor = 1f;
+
+            // 테두리를 별도 이미지로 두고 그 안에 본체를 넣는다. Image만으로는 외곽선이 안 나온다.
+            var borderObject = new GameObject("Panel", typeof(RectTransform));
+            borderObject.transform.SetParent(canvasObject.transform, false);
+
+            var borderRect = (RectTransform)borderObject.transform;
+            borderRect.anchorMin = new Vector2(0.5f, 0.5f);
+            borderRect.anchorMax = new Vector2(0.5f, 0.5f);
+            borderRect.pivot = new Vector2(0.5f, 0.5f);
+            borderRect.sizeDelta = new Vector2(ResultPanelWidth, ResultPanelHeight);
+            borderRect.anchoredPosition = Vector2.zero;
+
+            Image border = borderObject.AddComponent<Image>();
+            border.color = ParseColor(ResultAccentHex);
+            border.raycastTarget = false;
+
+            var backObject = new GameObject("Background", typeof(RectTransform));
+            backObject.transform.SetParent(borderObject.transform, false);
+
+            var backRect = (RectTransform)backObject.transform;
+            backRect.anchorMin = Vector2.zero;
+            backRect.anchorMax = Vector2.one;
+            backRect.offsetMin = new Vector2(ResultBorder, ResultBorder);
+            backRect.offsetMax = new Vector2(-ResultBorder, -ResultBorder);
+
+            Color panelColor = ParseColor(ResultPanelHex);
+            panelColor.a = 0.92f;
+
+            Image background = backObject.AddComponent<Image>();
+            background.color = panelColor;
+            background.raycastTarget = false;
+
+            TextMeshProUGUI title = CreateUguiText(backObject.transform, "Title", ResultTitleSize, font);
+            title.color = ParseColor(ResultAccentHex);
+            title.alignment = TextAlignmentOptions.TopLeft;
+            title.text = "계약 완료";
+            Stretch(title.rectTransform, ResultPanelPadding, ResultPanelPadding,
+                ResultPanelPadding, ResultPanelHeight - ResultPanelPadding - ResultTitleSize - 8f);
+
+            // 수지: 이름과 금액을 두 컬럼으로 나눈다. 한 덩어리로 그리면 비례폭 글꼴에서
+            // 자릿수가 어긋나 읽기 어렵다. 금액은 오른쪽 정렬이라 자리가 맞는다.
+            float ledgerTop = ResultPanelPadding + ResultTitleSize + 20f;
+
+            TextMeshProUGUI ledgerLabels =
+                CreateUguiText(backObject.transform, "LedgerLabels", ResultLedgerSize, font);
+            ledgerLabels.alignment = TextAlignmentOptions.TopLeft;
+            ledgerLabels.richText = true;
+            ledgerLabels.text = string.Empty;
+            Stretch(ledgerLabels.rectTransform, ResultPanelPadding, ResultPanelWidth * 0.5f,
+                ledgerTop, ResultPanelHeight - ledgerTop - ResultLedgerHeight);
+
+            TextMeshProUGUI ledgerAmounts =
+                CreateUguiText(backObject.transform, "LedgerAmounts", ResultLedgerSize, font);
+            ledgerAmounts.alignment = TextAlignmentOptions.TopRight;
+            ledgerAmounts.richText = true;
+            ledgerAmounts.text = string.Empty;
+            Stretch(ledgerAmounts.rectTransform, ResultPanelWidth * 0.4f, ResultPanelPadding,
+                ledgerTop, ResultPanelHeight - ledgerTop - ResultLedgerHeight);
+
+            TextMeshProUGUI body = CreateUguiText(backObject.transform, "Body", ResultBodySize, font);
+            body.alignment = TextAlignmentOptions.TopLeft;
+            body.text = string.Empty;
+            Stretch(body.rectTransform, ResultPanelPadding, ResultPanelPadding,
+                ledgerTop + ResultLedgerHeight, ResultPanelPadding + ResultHintSize + 12f);
+
+            TextMeshProUGUI hint = CreateUguiText(backObject.transform, "Hint", ResultHintSize, font);
+            Color hintColor = hint.color;
+            hintColor.a = 0.6f;
+            hint.color = hintColor;
+            hint.alignment = TextAlignmentOptions.BottomRight;
+            hint.text = "아무 키나 누르면 닫힙니다";
+            Stretch(hint.rectTransform, ResultPanelPadding, ResultPanelPadding,
+                ResultPanelHeight - ResultPanelPadding - ResultHintSize - 4f, ResultPanelPadding);
+
+            ContractLedger ledger = systemsObject.AddComponent<ContractLedger>();
+            ledger.summary = summary;
+            ledger.route = route;
+
+            ContractResultPanel panel = systemsObject.AddComponent<ContractResultPanel>();
+            panel.summary = summary;
+            panel.ledger = ledger;
+            panel.panelRoot = borderObject;
+            panel.titleText = title;
+            panel.ledgerLabelText = ledgerLabels;
+            panel.ledgerAmountText = ledgerAmounts;
+            panel.bodyText = body;
+            panel.hintText = hint;
+            panel.incomeColor = ParseColor(LedgerIncomeHex);
+            panel.expenseColor = ParseColor(LedgerExpenseHex);
+            panel.profitColor = ParseColor(LedgerProfitHex);
+            panel.totalScale = LedgerTotalScale;
+
+            borderObject.SetActive(false);
+        }
+
+        /// <summary>부모를 가득 채우되 네 방향으로 여백을 준다.</summary>
+        private static void Stretch(RectTransform rect, float left, float right, float top, float bottom)
+        {
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = new Vector2(left, bottom);
+            rect.offsetMax = new Vector2(-right, -top);
+        }
+
         private static Image CreateFadeOverlay()
         {
             var canvasObject = new GameObject("Fade Canvas");
