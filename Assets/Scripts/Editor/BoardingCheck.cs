@@ -112,7 +112,13 @@ namespace ProjectCargo.VoyageEditor
                 int before = responder.ShotsFired;
                 Step(helm, squad, team, boarding);
                 travel += FixedStep;
-                shotsWhileMoving += responder.ShotsFired - before;
+
+                // 도착하는 스텝에서는 쏘는 게 맞다. 그 한 발까지 "이동 중"으로 세면
+                // 멈춘 순간 사격이 재개되는 정상 동작이 실패로 잡힌다.
+                if (responder.IsMoving)
+                {
+                    shotsWhileMoving += responder.ShotsFired - before;
+                }
 
                 pathLength += Vector3.Distance(previous, responder.transform.localPosition);
                 previous = responder.transform.localPosition;
@@ -145,7 +151,7 @@ namespace ProjectCargo.VoyageEditor
             for (int i = 0; i < threshold; i++)
             {
                 squad.boats[i].gameObject.SetActive(true);
-                squad.boats[i].Ram();
+                squad.boats[i].TakeDamage(squad.boats[i].disableDamage);
                 resolution.Advance(FixedStep);
             }
 
@@ -161,7 +167,7 @@ namespace ProjectCargo.VoyageEditor
             for (int i = 0; i < threshold - 1; i++)
             {
                 squad.boats[i].gameObject.SetActive(true);
-                squad.boats[i].Ram();
+                squad.boats[i].TakeDamage(squad.boats[i].disableDamage);
                 resolution.Advance(FixedStep);
             }
 
@@ -175,7 +181,7 @@ namespace ProjectCargo.VoyageEditor
             for (int i = 0; i < threshold; i++)
             {
                 squad.boats[i].gameObject.SetActive(true);
-                squad.boats[i].Ram();
+                squad.boats[i].TakeDamage(squad.boats[i].disableDamage);
 
                 // 격파 사이에 창을 넘기는 간격을 둔다.
                 float gap = resolution.routWindow / (threshold - 1) + 1f;

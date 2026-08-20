@@ -33,12 +33,6 @@ namespace ProjectCargo.Combat
         [Tooltip("슬롯에서 이만큼 벌어지면 밀착이 풀려 처음부터 다시 접근한다")]
         public float detachDistance = 25f;
 
-        /// <summary>선체에 받혀 무력화됐는지.</summary>
-        public bool WasRammed { get; private set; }
-
-        /// <summary>지금 선체에 닿아 있는지. 양쪽이 함께 깎이는 중이라는 뜻이다.</summary>
-        public bool IsTouchingHull { get; set; }
-
         [Header("이탈")]
         [Tooltip("전장을 벗어났다고 볼 거리 (m)")]
         public float leaveDistance = 700f;
@@ -89,52 +83,10 @@ namespace ProjectCargo.Combat
         {
             Damage = 0;
             IsAlongside = false;
-            WasRammed = false;
             IsLeaving = false;
             HasLeft = false;
             LeaveReason = null;
-            contactBuffer = 0f;
-            IsTouchingHull = false;
         }
-
-        /// <summary>선체에 받혔다. 260 m 선박이 8 m 스키프를 치는 것이라 예외 없이 무력화된다.</summary>
-        public void Ram()
-        {
-            if (IsDestroyed)
-            {
-                return;
-            }
-
-            WasRammed = true;
-            TakeDamage(disableDamage - Damage);
-        }
-
-        /// <summary>
-        /// 선체에 닿아 있는 동안 계속 깎인다.
-        /// 즉시 격파로 두면 스치기만 해도 사라져 손맛이 없다. 눌러 붙이는 시간이 곧 판단이 된다.
-        /// </summary>
-        public void ApplyContactDamage(float amount)
-        {
-            if (IsDestroyed)
-            {
-                return;
-            }
-
-            WasRammed = true;
-            contactBuffer += amount;
-
-            // 손상은 정수 단위로 쌓인다. 소수점은 다음 프레임으로 넘긴다.
-            int whole = Mathf.FloorToInt(contactBuffer);
-            if (whole <= 0)
-            {
-                return;
-            }
-
-            contactBuffer -= whole;
-            TakeDamage(whole);
-        }
-
-        private float contactBuffer;
 
         /// <summary>손상을 누적한다. 한계를 넘으면 무력화되어 무대에서 빠진다.</summary>
         public void TakeDamage(int amount = 1)
@@ -195,8 +147,8 @@ namespace ProjectCargo.Combat
                 else
                 {
                     // 붙은 뒤에는 배와 나란히 달리기만 한다. 슬롯을 쫓아가지 않는 게 핵심이다.
-                    // 배가 선회하면 슬롯은 호를 그리는데 보트는 직진하므로, 안쪽 현측은 선체가
-                    // 덮쳐 오고 바깥쪽은 원심으로 벌어진다. 이게 들이받기가 성립하는 이유다.
+                    // 배가 선회하면 슬롯은 호를 그리는데 보트는 직진하므로 사이가 벌어진다.
+                    // 이게 조타로 갈고리를 끊을 수 있는 이유다.
                     Vector3 parallelRun = targetShip.transform.forward * targetShip.CurrentSpeed;
                     Vector3 error = slot - transform.position;
 

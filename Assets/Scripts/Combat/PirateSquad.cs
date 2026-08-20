@@ -22,7 +22,7 @@ namespace ProjectCargo.Combat
         public int boatsPerWave = 2;
 
         [Tooltip("파 사이 간격 (초)")]
-        public float waveInterval = 20f;
+        public float waveInterval = 15f;
 
         [Tooltip("좌현·우현 스폰 거리 범위 (m). 보안관 사거리 400 m 경계에 맞춘다")]
         public float spawnDistanceMin = 400f;
@@ -48,32 +48,12 @@ namespace ProjectCargo.Combat
         [Tooltip("보트 중심 높이. 수면 위로 절반만 올라온다")]
         public float slotHeight = 0.75f;
 
-        [Header("선체 충돌")]
+        [Header("선체 치수")]
         [Tooltip("선체 반길이 (m)")]
         public float hullHalfLength = 130f;
 
         [Tooltip("선체 반폭 (m)")]
         public float hullHalfWidth = 16f;
-
-        [Tooltip("보트의 외접 반지름. 물리를 쓰지 않으므로 배 로컬 좌표에서 이만큼 부풀려 검사한다")]
-        public float boatContactRadius = 4.19f;
-
-        [Tooltip("닿아 있는 동안 보트가 받는 초당 손상. 내구 22이므로 약 2.75초면 무력화된다")]
-        public float contactDamageToBoat = 8f;
-
-        [Tooltip("닿아 있는 동안 화물선이 받는 초당 손상. 보트의 약 3/8이라 한 척을 눌러 없애면 " +
-                 "8.25가 깎인다. 수리비는 항구에서야 나타나므로 판 안에서도 대가가 보여야 한다")]
-        public float contactDamageToShip = 3f;
-
-        [Tooltip("닿는 순간 화물선이 한 번에 받는 충격. 지속 손상만으로는 언제 깎이는지 알 수 없어, " +
-                 "접촉이 시작되는 지점을 이 값으로 찍는다. 끊겼다 다시 붙으면 또 들어간다")]
-        public float contactImpactToShip = 6f;
-
-        /// <summary>이번 전투에서 접촉이 새로 시작된 횟수. 충격이 들어간 횟수와 같다.</summary>
-        public int ImpactCount { get; private set; }
-
-        /// <summary>이번 전투에서 선체에 받혀 무력화된 척수.</summary>
-        public int RammedCount { get; private set; }
 
         [Header("간격 유지")]
         public float minSeparation = 12f;
@@ -176,8 +156,6 @@ namespace ProjectCargo.Combat
 
             ElapsedSinceStart = 0f;
             WavesSpawned = 0;
-            RammedCount = 0;
-            ImpactCount = 0;
             SpawnWave(0);
 
             Debug.Log($"[해적] 방향 순서 {SectorName(sectorOrder[0])} → {SectorName(sectorOrder[1])} → " +
@@ -204,65 +182,6 @@ namespace ProjectCargo.Combat
             }
 
             ResolveOverlaps();
-            CheckHullContact(deltaTime);
-        }
-
-        /// <summary>
-        /// 선체와 닿은 보트를 무력화한다.
-        /// 물리를 쓰지 않으므로 배 로컬 좌표에서 선체 상자를 보트 외접 반지름만큼 부풀려 검사한다.
-        /// </summary>
-        private void CheckHullContact(float deltaTime)
-        {
-            if (ship == null)
-            {
-                return;
-            }
-
-            for (int i = 0; i < ActiveCount; i++)
-            {
-                PirateBoat boat = boats[i];
-                if (!IsEngaged(boat))
-                {
-                    continue;
-                }
-
-                bool touching = IsInsideHull(boat.transform.position);
-                bool wasTouching = boat.IsTouchingHull;
-                boat.IsTouchingHull = touching;
-                if (!touching)
-                {
-                    continue;
-                }
-
-                // 닿기 시작하는 프레임에만 충격이 들어간다.
-                // 눌러 붙이는 것과 툭툭 치는 것이 이 한 번으로 갈린다.
-                if (!wasTouching)
-                {
-                    ImpactCount++;
-                    ship.TakeHullDamage(contactImpactToShip);
-                    Debug.Log($"[충돌] {boat.name} 충격 -{contactImpactToShip:F0} — " +
-                              $"선체 내구도 {ship.HullIntegrity:F0} ({ElapsedSinceStart:F0}초)");
-                }
-
-                boat.ApplyContactDamage(contactDamageToBoat * deltaTime);
-                ship.TakeHullDamage(contactDamageToShip * deltaTime);
-
-                if (boat.IsDestroyed)
-                {
-                    RammedCount++;
-                    Vector3 local = ship.transform.InverseTransformPoint(boat.transform.position);
-                    Debug.Log($"[충돌] {boat.name} 선체에 눌려 무력화 — 배 기준 {local.x:F1}, {local.z:F1} / " +
-                              $"선체 내구도 {ship.HullIntegrity:F1} ({ElapsedSinceStart:F0}초)");
-                }
-            }
-        }
-
-        /// <summary>선체 상자 안에 들어왔는지. 보트는 외접 반지름만큼 부풀려 본다.</summary>
-        public bool IsInsideHull(Vector3 worldPosition)
-        {
-            Vector3 local = ship.transform.InverseTransformPoint(worldPosition);
-            return Mathf.Abs(local.x) <= hullHalfWidth + boatContactRadius
-                   && Mathf.Abs(local.z) <= hullHalfLength + boatContactRadius;
         }
 
         /// <summary>

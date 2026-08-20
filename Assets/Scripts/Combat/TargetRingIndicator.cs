@@ -26,13 +26,7 @@ namespace ProjectCargo.Combat
         [Tooltip("링과 짝을 이루는 거리 바 묶음. 순서가 같아야 한다")]
         public List<DistanceBar> distanceBars = new List<DistanceBar>();
 
-        [Tooltip("접촉 중인 보트에 씌울 굵은 링. 없으면 링 굵기가 그대로다")]
-        public Sprite touchingRingSprite;
-
-        [Tooltip("평상시 링")]
-        public Sprite normalRingSprite;
-
-        [Tooltip("거리를 읽을 대상. 선체 표면까지의 거리를 여기서 가져온다")]
+        [Tooltip("갈고리 한계 거리를 읽을 대상. 거리 바가 이 값을 기준으로 찬다")]
         public BoardingSystem boarding;
 
         [Header("색 (명세에 없어 임시로 잡음)")]
@@ -41,15 +35,6 @@ namespace ProjectCargo.Combat
 
         [Tooltip("밀착한 보트의 링 색. 접근 중과 구분되어야 한다")]
         public Color alongsideColor = new Color(1f, 0.635f, 0.227f, 1f);   // #FFA23A
-
-        [Tooltip("지금 타각을 유지하면 선체에 닿을 보트")]
-        public Color closingColor = new Color(0.761f, 0.227f, 0.227f, 1f); // #C23A3A
-
-        [Tooltip("반대쪽으로 벌어지는 보트. 흐리게 둔다")]
-        public Color separatingColor = new Color(1f, 0.635f, 0.227f, 0.25f);
-
-        [Tooltip("접촉 예측. 없으면 밀착 여부만으로 색을 정한다")]
-        public RamPrediction prediction;
 
         /// <summary>링 하나에 딸린 체력바. 배경·소모분·남은 체력 세 겹이다.</summary>
         [System.Serializable]
@@ -90,27 +75,20 @@ namespace ProjectCargo.Combat
         }
 
         /// <summary>
-        /// 밀착 보트가 선체에서 얼마나 떨어져 있는지를 양방향으로 보여 주는 바.
+        /// 밀착 보트가 선체에서 얼마나 벌어졌는지를 갈고리 한계 거리 대비로 채우는 바.
         ///
-        /// 왼쪽 끝이 접촉(0 m), 오른쪽 끝이 끊김(한계 거리)이다. 마커가 왼쪽으로 가면 들이받는 중,
-        /// 오른쪽으로 가면 갈고리를 끊는 중이다. 조타를 걸었을 때 마커가 어느 쪽으로 움직이는지가
-        /// 곧 "지금 무엇을 하고 있는가"의 답이 된다 — 붉은 링은 결과만 알려 줄 뿐 진행을 못 보여줬다.
+        /// 끊기까지 9초 남짓이 걸리는데 그동안 아무 신호가 없으면 "되고 있는지"를 알 수 없다.
+        /// 가득 차는 순간이 곧 갈고리가 끊기는 순간이므로, 이 바가 조타를 계속 걸 이유가 된다.
         /// </summary>
         [System.Serializable]
         public class DistanceBar
         {
             public RectTransform root;
 
-            [Tooltip("현재 거리를 가리키는 눈금")]
-            public RectTransform marker;
+            [Tooltip("채움. 왼쪽을 고정하고 오른쪽으로 자란다")]
+            public RectTransform fill;
 
-            public UnityEngine.UI.Image markerImage;
-
-            [Tooltip("왼쪽 절반 (접촉 쪽)")]
-            public UnityEngine.UI.Image contactSideImage;
-
-            [Tooltip("오른쪽 절반 (끊김 쪽)")]
-            public UnityEngine.UI.Image tearSideImage;
+            public UnityEngine.UI.Image fillImage;
 
             [Tooltip("바 전체 폭 (px)")]
             public float width = 80f;
@@ -137,26 +115,8 @@ namespace ProjectCargo.Combat
         [Tooltip("링 아래로 띄울 거리 (px)")]
         public float distanceBarGap = 6f;
 
-        [Tooltip("이 거리 안이면 마커가 붉게 점멸한다 (m)")]
-        public float imminentDistance = 3f;
-
-        [Tooltip("마커 점멸 주기 (초)")]
-        public float imminentBlinkSeconds = 0.3f;
-
-        [Tooltip("평상시 마커 색")]
-        public Color markerColor = new Color(0.949f, 0.949f, 0.949f, 1f);   // #F2F2F2
-
-        [Tooltip("접촉 직전 마커 색")]
-        public Color imminentColor = new Color(0.761f, 0.227f, 0.227f, 1f); // #C23A3A
-
-        [Tooltip("어느 쪽으로 틀어도 못 미는 보트의 바 색. 조타로 할 게 없다는 뜻이다")]
-        public Color unreachableColor = new Color(0.478f, 0.522f, 0.565f, 1f); // #7A8590
-
-        [Tooltip("접촉 쪽 절반의 평상시 색")]
-        public Color contactSideColor = new Color(0.761f, 0.227f, 0.227f, 1f); // #C23A3A
-
-        [Tooltip("끊김 쪽 절반의 평상시 색")]
-        public Color tearSideColor = new Color(0.639f, 0.855f, 1f, 1f);        // #A3DAFF
+        [Tooltip("거리 바 색. 승선 게이지와 반대 방향의 소식이라 계열을 나눈다")]
+        public Color distanceColor = new Color(0.639f, 0.855f, 1f, 1f);  // #A3DAFF
 
         private void LateUpdate()
         {
@@ -215,14 +175,7 @@ namespace ProjectCargo.Combat
                 var image = ring.GetComponent<UnityEngine.UI.Image>();
                 if (image != null)
                 {
-                    image.color = ResolveColor(boat);
-
-                    // 닿아 있는 동안은 굵게. 손상이 들어가고 있다는 걸 링 자체가 말한다.
-                    Sprite wanted = boat.IsTouchingHull ? touchingRingSprite : normalRingSprite;
-                    if (wanted != null && image.sprite != wanted)
-                    {
-                        image.sprite = wanted;
-                    }
+                    image.color = boat.IsAlongside ? alongsideColor : approachingColor;
                 }
 
                 if (index < healthBars.Count)
@@ -264,8 +217,8 @@ namespace ProjectCargo.Combat
         }
 
         /// <summary>
-        /// 마커를 현재 거리에 놓는다. 밀착한 보트만 대상이다 —
-        /// 접근 중인 보트는 아직 들이받을 수도 갈고리를 끊을 수도 없다.
+        /// 바를 현재 거리에 맞춘다. 밀착한 보트만 대상이다 —
+        /// 접근 중인 보트는 아직 끊을 갈고리가 없다.
         /// </summary>
         private void UpdateDistanceBar(DistanceBar bar, PirateBoat boat, Vector2 anchoredPosition)
         {
@@ -288,68 +241,17 @@ namespace ProjectCargo.Combat
             float distance = squad.DistanceToHull(boat.transform.position);
             float ratio = Mathf.Clamp01(distance / limit);
 
-            if (bar.marker != null)
+            if (bar.fill != null)
             {
-                // 왼쪽 끝이 0 m, 오른쪽 끝이 한계 거리다.
-                bar.marker.anchoredPosition = new Vector2((ratio - 0.5f) * bar.width, 0f);
+                // 왼쪽을 고정하고 오른쪽으로 자란다. 가득 차면 갈고리가 끊긴다.
+                bar.fill.sizeDelta = new Vector2(bar.width * ratio, bar.height);
+                bar.fill.anchoredPosition = new Vector2(-bar.width * 0.5f * (1f - ratio), 0f);
             }
 
-            // 좌우 어느 쪽으로 틀어도 못 미는 자리면 바 전체를 죽인다.
-            bool unreachable = prediction != null && !prediction.CanReachWithAnyRudder(boat);
-
-            if (bar.contactSideImage != null)
+            if (bar.fillImage != null)
             {
-                bar.contactSideImage.color = unreachable ? unreachableColor : contactSideColor;
+                bar.fillImage.color = distanceColor;
             }
-
-            if (bar.tearSideImage != null)
-            {
-                bar.tearSideImage.color = unreachable ? unreachableColor : tearSideColor;
-            }
-
-            if (bar.markerImage != null)
-            {
-                bar.markerImage.color = unreachable ? unreachableColor : ResolveMarkerColor(distance);
-            }
-        }
-
-        /// <summary>닿기 직전이면 마커가 붉게 점멸한다.</summary>
-        private Color ResolveMarkerColor(float distance)
-        {
-            if (distance > imminentDistance)
-            {
-                return markerColor;
-            }
-
-            float phase = imminentBlinkSeconds <= 0f
-                ? 1f
-                : Mathf.PingPong(Time.unscaledTime * (2f / imminentBlinkSeconds), 1f);
-
-            return Color.Lerp(markerColor, imminentColor, phase);
-        }
-
-        /// <summary>
-        /// 링 색으로 "지금 틀면 어떻게 되는지"를 알린다.
-        /// 접근 중 → 흰색 / 밀착 → 주황 / 이대로 두면 닿음 → 붉은색 / 벌어짐 → 흐린 주황.
-        /// </summary>
-        private Color ResolveColor(PirateBoat boat)
-        {
-            if (!boat.IsAlongside)
-            {
-                return approachingColor;
-            }
-
-            if (prediction == null)
-            {
-                return alongsideColor;
-            }
-
-            return prediction.Evaluate(boat) switch
-            {
-                RamPrediction.Outlook.Closing => closingColor,
-                RamPrediction.Outlook.Separating => separatingColor,
-                _ => alongsideColor,
-            };
         }
 
         /// <summary>보트가 화면에서 차지하는 지름. 최소치보다 작아지지 않는다.</summary>

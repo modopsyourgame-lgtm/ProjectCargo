@@ -56,7 +56,7 @@ Material:
     - _Color: {r: 1, g: 0.63529414, b: 0.22745094, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1
---- !u!114 &4497160642474698468
+--- !u!114 &2429819162443480117
 MonoBehaviour:
   m_ObjectHideFlags: 11
   m_CorrespondingSourceObject: {fileID: 0}

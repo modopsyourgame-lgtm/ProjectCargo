@@ -7,7 +7,7 @@ namespace ProjectCargo.Combat
     /// 전투 무대에서의 화물선 조타. 물리를 쓰지 않고 좌표와 각도를 직접 적분한다.
     ///
     /// 이 배의 감각은 "입력이 곧바로 듣지 않는다"에 있다. 그래서 값이 두 겹으로 되어 있다.
-    ///   조타 : 입력 → 목표 타각 → (3초에 걸쳐) 현재 타각 → 선회 각속도
+    ///   조타 : 입력 → 목표 타각 → (2초에 걸쳐) 현재 타각 → 선회 각속도
     ///   속도 : 입력 → 목표 속도 단계 → (90초에 걸쳐) 현재 속도
     /// 목표와 현재를 모두 노출하는 이유는 화면에 둘을 같이 보여줘야 지연이 읽히기 때문이다.
     /// </summary>
@@ -28,16 +28,16 @@ namespace ProjectCargo.Combat
 
         [Header("조타")]
         [Tooltip("최대 타각에서의 선회 각속도 (도/초)")]
-        public float maxTurnRate = 2f;
+        public float maxTurnRate = 3f;
 
         [Tooltip("타가 중앙에서 최대까지 움직이는 데 걸리는 시간(초)")]
-        public float rudderTravelSeconds = 3f;
+        public float rudderTravelSeconds = 2f;
 
         [Tooltip("속도가 0이어도 남는 최소 선회 각속도 (도/초). 없으면 조작 불능 상태가 생긴다")]
         public float minTurnRate = 0.3f;
 
-        [Tooltip("최대 타각에서의 속도 배율. 들이받기가 공짜가 되지 않게 하는 대가다 — " +
-                 "계속 돌면 느려지고, 선회 각속도가 속도에 비례하므로 둔해지기까지 한다")]
+        [Tooltip("최대 타각에서의 속도 배율. 조타를 계속 쓰는 대가다 — " +
+                 "돌면 느려지고, 선회 각속도가 속도에 비례하므로 둔해지기까지 한다")]
         public float fullRudderSpeedFactor = 0.7f;
 
         /// <summary>수동 조준 중에는 조타와 속도 입력이 잠긴다.</summary>
@@ -47,10 +47,13 @@ namespace ProjectCargo.Combat
         [Tooltip("전투 시작 시 선체 내구도. 항구 수리비와 연결될 값이다")]
         public float maxHullIntegrity = 100f;
 
-        /// <summary>남은 선체 내구도. 0이 됐을 때의 처리는 아직 정하지 않았다.</summary>
+        /// <summary>
+        /// 남은 선체 내구도. 0이 되면 전투가 끝나고 화물을 전부 잃는다.
+        /// 지금은 깎는 쪽이 없다 — 폭풍 이벤트가 들어오면 그것이 손상원이 된다.
+        /// </summary>
         public float HullIntegrity { get; private set; }
 
-        /// <summary>들이받는 동안 이쪽도 깎인다. 아낀 화물을 수리비로 치르는 구조다.</summary>
+        /// <summary>선체를 깎는다. 0에서 멈추고, 그 판정은 CombatResolution이 맡는다.</summary>
         public void TakeHullDamage(float amount)
         {
             HullIntegrity = Mathf.Max(0f, HullIntegrity - amount);
@@ -149,7 +152,7 @@ namespace ProjectCargo.Combat
         /// <summary>한 스텝 전진한다. 재생 없이 조타 곡선을 검증하려고 Update와 분리했다.</summary>
         public void Advance(float deltaTime)
         {
-            // 타는 일정한 속도로 움직인다. 3초에 중앙↔최대이므로 좌현 최대에서 우현 최대까지는 6초다.
+            // 타는 일정한 속도로 움직인다. 2초에 중앙↔최대이므로 좌현 최대에서 우현 최대까지는 4초다.
             float rudderRate = rudderTravelSeconds <= 0f ? float.MaxValue : 1f / rudderTravelSeconds;
             CurrentRudder = Mathf.MoveTowards(CurrentRudder, TargetRudder, rudderRate * deltaTime);
 

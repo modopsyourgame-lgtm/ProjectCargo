@@ -14,6 +14,13 @@ namespace ProjectCargo.Combat
     {
         public CombatShipController helm;
 
+        [Tooltip("표시를 켤지. 지금은 깎는 쪽이 없어 100에서 고정이라 꺼 둔다 — " +
+                 "변하지 않는 숫자가 떠 있으면 노이즈다. 폭풍 이벤트가 들어오면 그때 켠다")]
+        public bool showIndicator;
+
+        [Tooltip("숫자와 감소량을 함께 담은 상자. 표시를 끄면 이것만 꺼진다")]
+        public RectTransform root;
+
         [Tooltip("내구도 숫자. 크게 둔다")]
         public TMP_Text valueText;
 
@@ -76,13 +83,27 @@ namespace ProjectCargo.Combat
             burstAmount = 0f;
             burstIdleTimer = float.PositiveInfinity;
             fadeTimer = float.PositiveInfinity;
-            Apply();
+
+            if (root != null)
+            {
+                root.gameObject.SetActive(showIndicator);
+            }
+
+            if (showIndicator)
+            {
+                Apply();
+            }
         }
 
         /// <summary>한 스텝 진행한다. 재생 없이 화면을 뽑을 때도 쓴다.</summary>
         public void Advance(float deltaTime)
         {
-            if (helm == null)
+            if (root != null && root.gameObject.activeSelf != showIndicator)
+            {
+                root.gameObject.SetActive(showIndicator);
+            }
+
+            if (helm == null || !showIndicator)
             {
                 return;
             }

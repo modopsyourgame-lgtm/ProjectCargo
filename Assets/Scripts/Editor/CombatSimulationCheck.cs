@@ -38,7 +38,7 @@ namespace ProjectCargo.VoyageEditor
             CheckGuardTargeting(helm);
             CheckFullEngagement(helm);
             CheckAppliedBalance(helm);
-            CheckRamming(helm);
+            CheckDetach(helm);
             CheckRudderDrag(helm);
             CheckManualAiming(helm);
         }
@@ -403,16 +403,13 @@ namespace ProjectCargo.VoyageEditor
             }
 
             int attachedCount = 0;
-            int rammedDuringApproach = 0;
             for (int i = 0; i < squad.ActiveCount; i++)
             {
                 if (squad.boats[i].IsAlongside) { attachedCount++; }
-                else if (squad.boats[i].WasRammed) { rammedDuringApproach++; }
             }
 
-            Debug.Log($"[해적검증] {label} — 결판 {arrived}/{squad.ActiveCount}척 (밀착 {attachedCount} · " +
-                      $"접근 중 선체에 받힘 {rammedDuringApproach}), 전체 {elapsed:F1}초 / " +
-                      $"{(arrived == squad.ActiveCount ? "통과" : "실패")}");
+            Debug.Log($"[해적검증] {label} — 결판 {arrived}/{squad.ActiveCount}척 (밀착 {attachedCount}), " +
+                      $"전체 {elapsed:F1}초 / {(arrived == squad.ActiveCount ? "통과" : "실패")}");
 
             for (int w = 0; w < squad.WaveCount; w++)
             {
@@ -448,8 +445,13 @@ namespace ProjectCargo.VoyageEditor
             }
 
             // 직진일 때는 슬롯에 붙어 있어야 하지만, 선회 중에는 어긋나는 게 정상이다.
-            // 붙은 보트는 조타를 놓고 나란히 달리기만 하므로 배가 돌면 벌어진다 — 들이받기의 전제다.
-            float limit = straightLine ? 0.5f : squad.boats[0].detachDistance;
+            // 붙은 보트는 조타를 놓고 나란히 달리기만 하므로 배가 돌면 벌어진다 — 갈고리를 끊는 원리다.
+            //
+            // 밀착 해제 판정은 움직이기 전 위치로 하므로, 한 스텝분은 한계를 넘어선 채로
+            // 측정된다. 그 한 프레임을 여유로 주지 않으면 정상 동작이 실패로 잡힌다.
+            float limit = straightLine
+                ? 0.5f
+                : squad.boats[0].detachDistance + helm.maxSpeed * FixedStep;
             Debug.Log($"[해적검증] {label} — 정착 5초 뒤 55초간 슬롯 이탈 최대 {maxDrift:F3} m " +
                       $"(허용 {limit:F1} m) / {(maxDrift <= limit ? "통과" : "실패")}");
             Debug.Log($"[해적검증] {label} — 전 구간 보트 간 최소 간격 {minPairDistance:F1} m (요구 12 m) / " +
@@ -751,8 +753,11 @@ namespace ProjectCargo.VoyageEditor
             }
         }
 
-        /// <summary>선회로 붙은 보트를 실제로 떼어낼 수 있는지, 몇 도를 돌아야 하는지.</summary>
-        private static void CheckRamming(CombatShipController helm)
+        /// <summary>
+        /// 선회로 붙은 보트가 실제로 떨어져 나가는지, 몇 초가 걸리는지.
+        /// 이게 성립해야 조타가 갈고리 대응 수단이 된다.
+        /// </summary>
+        private static void CheckDetach(CombatShipController helm)
         {
             var squad = Object.FindFirstObjectByType<PirateSquad>();
             var team = Object.FindFirstObjectByType<SecurityTeam>();
@@ -768,25 +773,20 @@ namespace ProjectCargo.VoyageEditor
 
             float settle = 0f;
             int attached = 0;
-            int settled = 0;
-            while (settled < squad.ActiveCount && settle < GuardSeconds)
+            while (attached < squad.ActiveCount && settle < GuardSeconds)
             {
                 helm.Advance(FixedStep);
                 squad.Advance(FixedStep);
                 settle += FixedStep;
 
                 attached = 0;
-                settled = 0;
                 for (int i = 0; i < squad.ActiveCount; i++)
                 {
-                    PirateBoat boat = squad.boats[i];
-                    if (boat.IsAlongside) { attached++; settled++; }
-                    else if (boat.IsDestroyed) { settled++; }
+                    if (squad.boats[i].IsAlongside) { attached++; }
                 }
             }
 
-            Debug.Log($"[충돌검증] 준비 — {attached}/{squad.ActiveCount}척 밀착 ({settle:F0}초, " +
-                      $"나머지는 접근 중 선체에 받힘)");
+            Debug.Log($"[선회검증] 준비 — {attached}/{squad.ActiveCount}척 밀착 ({settle:F0}초)");
 
             int portBefore = 0;
             int starboardBefore = 0;
@@ -795,54 +795,65 @@ namespace ProjectCargo.VoyageEditor
                 if (squad.boats[i].slotLocal.x < 0f) { portBefore++; } else { starboardBefore++; }
             }
 
-            // 우현으로 최대 타각. 우현에 붙은 보트가 선체에 밀려야 한다.
+            // 우현으로 최대 타각. 좌현에 붙은 보트가 벌어져야 한다.
             float startHeading = helm.transform.eulerAngles.y;
             helm.SetRudderInput(1f);
 
             float elapsed = 0f;
-            float firstRamAt = -1f;
-            float firstRamHeading = 0f;
             float firstDetachAt = -1f;
-            int rammedBefore = squad.RammedCount;
+            float firstDetachHeading = 0f;
+            float maxHullDistance = 0f;
 
-            while (elapsed < 120f)
+            // 끝 상태로 세면 안 된다 — 벌어졌던 보트가 다시 붙어 오므로, 60초 뒤에는
+            // 전부 밀착으로 돌아와 있다. 갈고리가 끊기는 건 "한 번이라도 벌어졌는가"다.
+            var everDetached = new bool[squad.ActiveCount];
+            var everBeyondLimit = new bool[squad.ActiveCount];
+            float limit = Object.FindFirstObjectByType<BoardingSystem>()?.hookMaxDistance ?? 0f;
+
+            while (elapsed < 60f)
             {
                 helm.Advance(FixedStep);
                 squad.Advance(FixedStep);
                 elapsed += FixedStep;
 
-                if (firstRamAt < 0f && squad.RammedCount > rammedBefore)
+                for (int i = 0; i < squad.ActiveCount; i++)
                 {
-                    firstRamAt = elapsed;
-                    firstRamHeading = Mathf.Abs(Mathf.DeltaAngle(startHeading, helm.transform.eulerAngles.y));
-                }
+                    PirateBoat boat = squad.boats[i];
+                    float hullDistance = squad.DistanceToHull(boat.transform.position);
+                    maxHullDistance = Mathf.Max(maxHullDistance, hullDistance);
 
-                if (firstDetachAt < 0f)
-                {
-                    for (int i = 0; i < squad.ActiveCount; i++)
+                    if (hullDistance > limit) { everBeyondLimit[i] = true; }
+
+                    if (!boat.IsAlongside)
                     {
-                        PirateBoat boat = squad.boats[i];
-                        if (!boat.IsDestroyed && !boat.IsAlongside) { firstDetachAt = elapsed; break; }
+                        everDetached[i] = true;
+
+                        if (firstDetachAt < 0f)
+                        {
+                            firstDetachAt = elapsed;
+                            firstDetachHeading =
+                                Mathf.Abs(Mathf.DeltaAngle(startHeading, helm.transform.eulerAngles.y));
+                        }
                     }
                 }
             }
 
-            int stillAlongside = 0;
-            int rammed = 0;
             int detached = 0;
+            int beyondLimit = 0;
             for (int i = 0; i < squad.ActiveCount; i++)
             {
-                PirateBoat boat = squad.boats[i];
-                if (boat.WasRammed) { rammed++; }
-                else if (boat.IsAlongside) { stillAlongside++; }
-                else { detached++; }
+                if (everDetached[i]) { detached++; }
+                if (everBeyondLimit[i]) { beyondLimit++; }
             }
 
-            Debug.Log($"[충돌검증] 우현 최대 타각 120초 — 받힘 {rammed}척 / 이탈 {detached}척 / 그대로 붙어 있음 {stillAlongside}척 " +
+            Debug.Log($"[선회검증] 우현 최대 타각 60초 — 한 번이라도 밀착이 풀린 보트 " +
+                      $"{detached}/{squad.ActiveCount}척 / 갈고리 한계 {limit:F0} m를 넘긴 보트 " +
+                      $"{beyondLimit}/{squad.ActiveCount}척 " +
                       $"(좌현 슬롯 {portBefore}척 · 우현 슬롯 {starboardBefore}척) / " +
-                      $"{(rammed > 0 ? "통과" : "실패")}");
-            Debug.Log($"[충돌검증] 첫 접촉 {firstRamAt:F1}초 / 그때까지 선회한 각도 {firstRamHeading:F1}° / " +
-                      $"첫 이탈 {firstDetachAt:F1}초");
+                      $"선체까지 최대 {maxHullDistance:F0} m / " +
+                      $"{(beyondLimit > 0 ? "통과" : "실패")}");
+            Debug.Log($"[선회검증] 첫 이탈 {firstDetachAt:F1}초 / " +
+                      $"그때까지 선회한 각도 {firstDetachHeading:F1}°");
         }
 
         /// <summary>최대 타각 유지 시 속도가 어디까지 떨어지고 회복에 얼마나 걸리는지.</summary>
@@ -867,7 +878,7 @@ namespace ProjectCargo.VoyageEditor
                 }
             }
 
-            Debug.Log($"[충돌검증] 최대 타각 감속 — {samples}바닥 {helm.CurrentSpeed:F2} m/s " +
+            Debug.Log($"[선회검증] 최대 타각 감속 — {samples}바닥 {helm.CurrentSpeed:F2} m/s " +
                       $"(최고의 {helm.CurrentSpeed / helm.maxSpeed * 100f:F0}%) 도달 {elapsed:F1}초 / " +
                       $"그때 선회 {helm.TurnRate:F2}°/s / " +
                       $"{(Mathf.Abs(helm.CurrentSpeed - floor) < 0.05f ? "통과" : "실패")}");
@@ -880,11 +891,14 @@ namespace ProjectCargo.VoyageEditor
                 recover += FixedStep;
             }
 
-            Debug.Log($"[충돌검증] 타 중앙 복귀 후 최고 속도 회복 {recover:F1}초 " +
+            Debug.Log($"[선회검증] 타 중앙 복귀 후 최고 속도 회복 {recover:F1}초 " +
                       $"(타가 중앙까지 오는 데 {helm.rudderTravelSeconds:F0}초 포함)");
         }
 
-        /// <summary>수동 조준 중 조종이 실제로 잠기는지, 그리고 들이받기와 효율 비교.</summary>
+        /// <summary>
+        /// 수동 조준 중 조종이 실제로 잠기는지, 그리고 밀착 보트를 얼마나 빨리 처리하는지.
+        /// 들이받기를 지운 뒤로 밀착 보트를 없앨 수단은 이것뿐이라 값이 중요해졌다.
+        /// </summary>
         private static void CheckManualAiming(CombatShipController helm)
         {
             var aiming = Object.FindFirstObjectByType<ManualAiming>();
@@ -967,8 +981,9 @@ namespace ProjectCargo.VoyageEditor
             Debug.Log($"[수동검증] 수동 사격만 90초 — {aiming.ShotsFired}발 중 {aiming.ShotsHit}발 명중 " +
                       $"(명중률 {(aiming.ShotsFired > 0 ? aiming.ShotsHit * 100f / aiming.ShotsFired : 0f):F0}%) / " +
                       $"격파 {manualKills}척");
-            Debug.Log($"[수동검증] 비교 — 들이받기는 첫 접촉까지 약 8초에 1척, 수동 사격은 " +
-                      $"내구 {squad.boats[0].disableDamage}발이라 1척에 최소 {squad.boats[0].disableDamage * aiming.fireInterval:F0}초");
+            Debug.Log($"[수동검증] 한 척 처리 시간 — 내구 {squad.boats[0].disableDamage}발 × 간격 " +
+                      $"{aiming.fireInterval:F1}초 = 최소 {squad.boats[0].disableDamage * aiming.fireInterval:F0}초 / " +
+                      $"갈고리 게이지 100까지 20초라 한 척에 매달리면 다른 갈고리를 놓친다");
 
             aiming.SetManual(false);
         }

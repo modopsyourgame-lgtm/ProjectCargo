@@ -6,7 +6,7 @@ namespace ProjectCargo.Combat
     /// <summary>
     /// Tab으로 켜는 수동 조준. 화면 중앙 십자선 아래의 보트를 좌클릭으로 쏜다.
     ///
-    /// 수동 중에는 배 조종이 잠긴다. 조타로 들이받는 것과 직접 쏘는 것 중 하나를 골라야 하고,
+    /// 수동 중에는 배 조종이 잠긴다. 조타로 갈고리를 끊는 것과 직접 쏘는 것 중 하나를 골라야 하고,
     /// 그 선택이 이 단계의 핵심이다. 명중 판정은 자동 사격과 같은 곡선을 쓴다.
     /// </summary>
     public class ManualAiming : MonoBehaviour

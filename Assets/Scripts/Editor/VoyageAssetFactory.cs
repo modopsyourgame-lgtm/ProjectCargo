@@ -179,55 +179,6 @@ namespace ProjectCargo.VoyageEditor
             return AssetDatabase.LoadAssetAtPath<Sprite>(path);
         }
 
-        /// <summary>
-        /// 가장자리만 물드는 사각 비네트. 가운데는 완전히 비어 있어 선체를 가리지 않는다.
-        /// 접촉처럼 "지금 일어났다"만 알리면 되는 신호에 쓴다 — 시선을 옮기지 않아도 주변시로 잡힌다.
-        /// </summary>
-        public static Sprite CreateVignetteSprite(
-            string folder, string assetName, int size, float edgeFraction)
-        {
-            EnsureFolder(folder);
-            string path = $"{folder}/{assetName}.png";
-
-            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false);
-            var pixels = new Color32[size * size];
-            float edge = Mathf.Max(1f, size * edgeFraction);
-
-            for (int y = 0; y < size; y++)
-            {
-                for (int x = 0; x < size; x++)
-                {
-                    // 네 변에서의 거리 중 가장 가까운 값. 안으로 들어올수록 투명해진다.
-                    float toEdge = Mathf.Min(
-                        Mathf.Min(x + 0.5f, size - 0.5f - x),
-                        Mathf.Min(y + 0.5f, size - 0.5f - y));
-
-                    float alpha = 1f - Mathf.Clamp01(toEdge / edge);
-
-                    // 제곱해서 가장자리에 몰아준다. 선형이면 화면 전체가 붉어져 답답하다.
-                    alpha *= alpha;
-                    pixels[y * size + x] = new Color32(255, 255, 255, (byte)(alpha * 255f));
-                }
-            }
-
-            texture.SetPixels32(pixels);
-            texture.Apply();
-
-            File.WriteAllBytes(path, texture.EncodeToPNG());
-            Object.DestroyImmediate(texture);
-
-            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
-
-            var importer = (TextureImporter)AssetImporter.GetAtPath(path);
-            importer.textureType = TextureImporterType.Sprite;
-            importer.spriteImportMode = SpriteImportMode.Single;
-            importer.alphaIsTransparency = true;
-            importer.mipmapEnabled = false;
-            importer.SaveAndReimport();
-
-            return AssetDatabase.LoadAssetAtPath<Sprite>(path);
-        }
-
         public static Mesh SaveMesh(Mesh mesh, string folder, string assetName)
         {
             string path = $"{folder}/{assetName}.mesh";

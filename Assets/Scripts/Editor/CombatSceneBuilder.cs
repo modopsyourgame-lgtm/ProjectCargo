@@ -53,8 +53,12 @@ namespace ProjectCargo.VoyageEditor
         // ── 조타 (명세 지정) ────────────────────────────────────────────
         private const float MaxSpeed = 8f;
         private const float SecondsToMaxSpeed = 90f;
-        private const float MaxTurnRate = 2f;
-        private const float RudderTravelSeconds = 3f;
+
+        // 들이받기를 지우면서 조타의 용도가 갈고리 끊기 하나로 줄었다.
+        // 2.0°/초·3초 지연으로는 한 번 끊는 데 9~12초가 걸려 손이 답답했다.
+        // 2-3에서 잡은 "무거운 대형선" 감각을 일부 포기한 값이다 — 지금은 조작감이 먼저다.
+        private const float MaxTurnRate = 3f;
+        private const float RudderTravelSeconds = 2f;
         private const int StartSpeedStage = 4;
         private const float MinTurnRate = 0.3f;
         private static readonly float[] SpeedStages = { 0f, 0.25f, 0.5f, 0.75f, 1f };
@@ -74,7 +78,8 @@ namespace ProjectCargo.VoyageEditor
         private const float BoatMinSeparation = 12f;
 
         private const int BoatsPerWave = 2;
-        private const float BoatWaveInterval = 20f;
+        // 20초는 전투가 116초까지 늘어졌다. 목표는 90초 근처다.
+        private const float BoatWaveInterval = 15f;
         private const float BoatSpawnDistanceMin = 400f;
         private const float BoatSpawnDistanceMax = 450f;
 
@@ -172,22 +177,16 @@ namespace ProjectCargo.VoyageEditor
         // 700 m로 두면 결판난 보트가 멀어지는 데만 47초가 걸려 전투가 늘어졌다.
         private const float BoatLeaveDistance = 250f;
 
-        // ── 들이받기 ────────────────────────────────────────────────────
+        // ── 밀착 ────────────────────────────────────────────────────────
         private const float RudderSpeedFactor = 0.7f;
-        private const float BoatContactRadius = 4.19f;   // 8 × 2.5 m 상자의 외접 반지름
         private const float BoatAlongsideCorrection = 1f;
         private const float BoatDetachDistance = 25f;
 
-        // 접촉이 유지되는 동안 양쪽이 함께 깎인다. 즉시 격파는 손맛이 없었다.
-        private const float ContactDamageToBoat = 8f;
-        private const float ContactDamageToShip = 3f;
-        private const float MaxHullIntegrity = 100f;
-
-        // 닿는 순간의 충격. 지속 손상만으로는 언제 깎이는지 읽히지 않는다.
-        private const float ContactImpactToShip = 6f;
-
         // ── 화물선 내구도 표시 ──────────────────────────────────────────
-        // 하단 구석에서는 찾지 못한다는 판단이 나와 상단 중앙으로 올리고 크게 키웠다.
+        // 값과 로직은 살아 있지만 지금은 깎는 쪽이 없어 100에서 고정이다.
+        // 변하지 않는 숫자를 띄워 두면 노이즈라 꺼 둔다 — 폭풍 이벤트가 들어올 때 켠다.
+        private const bool ShowHullIndicator = false;
+        private const float MaxHullIntegrity = 100f;
         private const float HullTopMargin = 28f;
         private const float HullPanelWidth = 320f;
         private const float HullPanelHeight = 52f;
@@ -199,8 +198,9 @@ namespace ProjectCargo.VoyageEditor
         private const float HullDeltaFadeSeconds = 0.8f;
         private const float HullDeltaRise = 24f;
 
-        // 마커가 이 표시 위로 올라오지 않게 비워 둘 높이.
-        private const float HudTopReserve = HullTopMargin + HullPanelHeight + 16f;
+        // 마커가 이 표시 위로 올라오지 않게 비워 둘 높이. 표시를 끄면 비울 이유도 없다.
+        private const float HudTopReserve =
+            ShowHullIndicator ? HullTopMargin + HullPanelHeight + 16f : 0f;
 
         // 이 아래로 떨어지면 화면에서 경고한다.
         private const float HullWarnThreshold = 20f;
@@ -217,25 +217,10 @@ namespace ProjectCargo.VoyageEditor
         private const string TornOffHex = "#A3DAFF";
 
         // 끊기까지 9초 남짓 걸린다. 그동안 진행이 보여야 조타를 계속 걸 이유가 생긴다.
-        // 왼쪽 끝이 접촉, 오른쪽 끝이 끊김이라 마커가 가는 방향이 곧 지금 하는 일이다.
+        // 0 m에서 비고 한계 거리에서 가득 찬다 — 가득 차는 순간이 끊기는 순간이다.
         private const float DistanceBarWidth = 80f;
         private const float DistanceBarHeight = 4f;
         private const float DistanceBarGap = 6f;
-        private const float DistanceMarkerWidth = 3f;
-        private const float DistanceMarkerHeight = 10f;
-        private const float ImminentContactDistance = 3f;
-        private const float ImminentBlinkSeconds = 0.3f;
-
-        // 선회 축 근처라 어느 쪽으로 틀어도 못 미는 자리. 조타로 할 게 없다는 걸 색으로 말한다.
-        private const string UnreachableHex = "#7A8590";
-
-        // 접촉 순간의 화면 가장자리 번쩍임.
-        private const float ContactFlashSeconds = 0.15f;
-        private const float ContactFlashAlpha = 0.55f;
-        private const float ContactVignetteEdge = 0.18f;
-
-        // 닿아 있는 동안 씌울 굵은 링. 평상시 2 px에서 4 px로 두꺼워진다.
-        private const float TouchingRingBand = 4f;
 
         // ── 화면 밖 적 마커 (명세 지정 색) ──────────────────────────────
         private const string MarkerHex = "#C23A3A";
@@ -465,10 +450,6 @@ namespace ProjectCargo.VoyageEditor
             squad.minSeparation = BoatMinSeparation;
             squad.hullHalfLength = HullLength * 0.5f;
             squad.hullHalfWidth = HullWidth * 0.5f;
-            squad.boatContactRadius = BoatContactRadius;
-            squad.contactDamageToBoat = ContactDamageToBoat;
-            squad.contactDamageToShip = ContactDamageToShip;
-            squad.contactImpactToShip = ContactImpactToShip;
             squad.boats.Clear();
 
             for (int i = 0; i < BoatPoolSize; i++)
@@ -836,47 +817,11 @@ namespace ProjectCargo.VoyageEditor
             CreateHookGauges(canvasObject, boarding, camera);
             CreateGuardDots(canvasObject, boarding.team, camera);
             CreateTargetRings(canvasObject, squad, camera, boarding);
-            CreateContactFlash(canvasObject, squad);
 
             // 겹칠 때의 순서. 뒤로 보낼수록 위에 그려진다.
-            // 접촉 번쩍임 < 보안관 점 < 보트 링·체력바·거리 바 < 배너 < 게이지 < 십자선
-            Order(canvasObject, "ContactFlash", "GuardDots", "TargetRings",
-                "BoardingAlert", "HookGauges", "ManualAim");
+            // 보안관 점 < 보트 링·체력바·거리 바 < 배너 < 게이지 < 십자선
+            Order(canvasObject, "GuardDots", "TargetRings", "BoardingAlert", "HookGauges", "ManualAim");
             VerifyIndicatorGlyphs(font);
-        }
-
-        /// <summary>
-        /// 접촉 순간의 화면 가장자리 번쩍임.
-        ///
-        /// 들이받는 순간 시선은 보트에 가 있어 상단 숫자를 못 본다.
-        /// 가운데를 비운 비네트라 선체를 가리지 않으면서 주변시로 잡힌다.
-        /// </summary>
-        private static void CreateContactFlash(GameObject canvasObject, PirateSquad squad)
-        {
-            var holder = new GameObject("ContactFlash", typeof(RectTransform));
-            holder.transform.SetParent(canvasObject.transform, false);
-
-            var rect = (RectTransform)holder.transform;
-            rect.anchorMin = Vector2.zero;
-            rect.anchorMax = Vector2.one;
-            rect.offsetMin = Vector2.zero;
-            rect.offsetMax = Vector2.zero;
-
-            Sprite vignette = VoyageAssetFactory.CreateVignetteSprite(
-                SpriteFolder, "ContactVignette", 256, ContactVignetteEdge);
-
-            Image image = holder.AddComponent<Image>();
-            image.sprite = vignette;
-            image.color = VoyageAssetFactory.ParseColor(HullWarnHex);
-            image.raycastTarget = false;
-            holder.SetActive(false);
-
-            ContactFlash flash = canvasObject.AddComponent<ContactFlash>();
-            flash.squad = squad;
-            flash.vignette = image;
-            flash.flashSeconds = ContactFlashSeconds;
-            flash.peakAlpha = ContactFlashAlpha;
-            flash.flashColor = VoyageAssetFactory.ParseColor(HullWarnHex);
         }
 
         /// <summary>
@@ -933,6 +878,8 @@ namespace ProjectCargo.VoyageEditor
 
             HullIndicator hull = canvasObject.AddComponent<HullIndicator>();
             hull.helm = helm;
+            hull.showIndicator = ShowHullIndicator;
+            hull.root = holderRect;
             hull.valueText = valueText;
             hull.punchRoot = valueRect;
             hull.deltaText = deltaText;
@@ -946,6 +893,7 @@ namespace ProjectCargo.VoyageEditor
             hull.warnThreshold = HullWarnThreshold;
             hull.warnBlinkSeconds = HullWarnBlinkSeconds;
             hull.warnMinAlpha = HullWarnMinAlpha;
+            holder.SetActive(ShowHullIndicator);
         }
 
         /// <summary>
@@ -1189,28 +1137,12 @@ namespace ProjectCargo.VoyageEditor
             rings.targetSize = BoatLength;
             rings.boarding = boarding;
             rings.rings.Clear();
-            rings.closingColor = VoyageAssetFactory.ParseColor(GaugeFillHex);
             rings.alongsideColor = VoyageAssetFactory.ParseColor(GuardHex);
-
-            Color separating = VoyageAssetFactory.ParseColor(GuardHex);
-            separating.a = 0.25f;
-            rings.separatingColor = separating;
-
-            RamPrediction prediction = canvasObject.AddComponent<RamPrediction>();
-            prediction.ship = squad.ship;
-            prediction.squad = squad;
-            rings.prediction = prediction;
 
             // 흰 띠 2 px에 검정 외곽선 1 px. 알파는 스프라이트에 구워 넣으므로 색은 흰색 그대로 쓴다.
             Sprite ringSprite = VoyageAssetFactory.CreateRingSprite(
                 SpriteFolder, "TargetRing", 128, RingMinDiameter, 2f, 1f, RingAlpha);
             Color ringColor = VoyageAssetFactory.ParseColor(RingHex);
-
-            // 닿아 있는 동안 씌울 굵은 링. 손상이 들어가는 중이라는 걸 링 자체가 말한다.
-            Sprite touchingSprite = VoyageAssetFactory.CreateRingSprite(
-                SpriteFolder, "TargetRingTouching", 128, RingMinDiameter, TouchingRingBand, 1f, 1f);
-            rings.normalRingSprite = ringSprite;
-            rings.touchingRingSprite = touchingSprite;
 
             for (int i = 0; i < squad.boats.Count; i++)
             {
@@ -1268,27 +1200,15 @@ namespace ProjectCargo.VoyageEditor
         }
 
         /// <summary>
-        /// 밀착 보트마다 붙는 양방향 거리 바.
-        ///
-        /// 왼쪽 절반이 접촉 쪽(#C23A3A), 오른쪽 절반이 끊김 쪽(#A3DAFF)이다.
-        /// 경계는 한계 거리의 절반으로 잡았다 — 어느 쪽이 가까운지가 한눈에 갈리는 유일한 지점이다.
+        /// 밀착 보트마다 붙는 거리 바. 갈고리를 안 건 보트에도 붙는다.
+        /// 0 m에서 비고 한계 거리에서 가득 찬다 — 가득 차는 순간이 갈고리가 끊기는 순간이다.
         /// </summary>
         private static void CreateDistanceBars(
             Transform holder, TargetRingIndicator rings, int count)
         {
             rings.distanceBars.Clear();
             rings.distanceBarGap = DistanceBarGap;
-            rings.imminentDistance = ImminentContactDistance;
-            rings.imminentBlinkSeconds = ImminentBlinkSeconds;
-            rings.markerColor = VoyageAssetFactory.ParseColor(HudCurrentHex);
-            rings.imminentColor = VoyageAssetFactory.ParseColor(HullWarnHex);
-            rings.unreachableColor = VoyageAssetFactory.ParseColor(UnreachableHex);
-            rings.contactSideColor = VoyageAssetFactory.ParseColor(HullWarnHex);
-            rings.tearSideColor = VoyageAssetFactory.ParseColor(TornOffHex);
-
-            Color contactSide = VoyageAssetFactory.ParseColor(HullWarnHex);
-            Color tearSide = VoyageAssetFactory.ParseColor(TornOffHex);
-            float half = DistanceBarWidth * 0.5f;
+            rings.distanceColor = VoyageAssetFactory.ParseColor(TornOffHex);
 
             for (int i = 0; i < count; i++)
             {
@@ -1298,36 +1218,18 @@ namespace ProjectCargo.VoyageEditor
                 root.anchorMax = new Vector2(0.5f, 0.5f);
                 root.pivot = new Vector2(0.5f, 0.5f);
 
-                RectTransform left = CreateUiImage(root, "ContactSide",
-                    new Vector2(half, DistanceBarHeight), contactSide);
-                left.anchorMin = new Vector2(0.5f, 0.5f);
-                left.anchorMax = new Vector2(0.5f, 0.5f);
-                left.pivot = new Vector2(0.5f, 0.5f);
-                left.anchoredPosition = new Vector2(-half * 0.5f, 0f);
-
-                RectTransform right = CreateUiImage(root, "TearSide",
-                    new Vector2(half, DistanceBarHeight), tearSide);
-                right.anchorMin = new Vector2(0.5f, 0.5f);
-                right.anchorMax = new Vector2(0.5f, 0.5f);
-                right.pivot = new Vector2(0.5f, 0.5f);
-                right.anchoredPosition = new Vector2(half * 0.5f, 0f);
-
-                // 마커는 바보다 높게 만들어 위아래로 삐져나오게 한다. 4 px 안에 두면 묻힌다.
-                RectTransform marker = CreateUiImage(root, "Marker",
-                    new Vector2(DistanceMarkerWidth, DistanceMarkerHeight),
-                    VoyageAssetFactory.ParseColor(HudCurrentHex));
-                marker.anchorMin = new Vector2(0.5f, 0.5f);
-                marker.anchorMax = new Vector2(0.5f, 0.5f);
-                marker.pivot = new Vector2(0.5f, 0.5f);
+                RectTransform fill = CreateUiImage(root, "Fill",
+                    new Vector2(0f, DistanceBarHeight), VoyageAssetFactory.ParseColor(TornOffHex));
+                fill.anchorMin = new Vector2(0.5f, 0.5f);
+                fill.anchorMax = new Vector2(0.5f, 0.5f);
+                fill.pivot = new Vector2(0.5f, 0.5f);
 
                 root.gameObject.SetActive(false);
                 rings.distanceBars.Add(new TargetRingIndicator.DistanceBar
                 {
                     root = root,
-                    marker = marker,
-                    markerImage = marker.GetComponent<Image>(),
-                    contactSideImage = left.GetComponent<Image>(),
-                    tearSideImage = right.GetComponent<Image>(),
+                    fill = fill,
+                    fillImage = fill.GetComponent<Image>(),
                     width = DistanceBarWidth,
                     height = DistanceBarHeight,
                 });
