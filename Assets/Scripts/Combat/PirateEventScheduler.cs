@@ -6,6 +6,9 @@ namespace ProjectCargo.Combat
     /// <summary>
     /// 항로 진행도가 지정 지점을 지나면 해적 이벤트를 발동한다.
     /// 발동 지점을 시간이 아니라 진행도로 잡는 이유는, 배속을 바꿔도 같은 위치에서 나야 하기 때문이다.
+    ///
+    /// 몇 번 나올지는 위험 구역이 정한다 — 구역을 얼마나 가로지르느냐가 곧 횟수다.
+    /// 위험 구역이 없으면 예전처럼 고정된 지점 목록을 그대로 쓴다.
     /// </summary>
     public class PirateEventScheduler : MonoBehaviour
     {
@@ -14,13 +17,23 @@ namespace ProjectCargo.Combat
         public VoyageEventHub eventHub;
         public CombatSession combatSession;
 
-        [Tooltip("항로 진행도(0~1) 기준 발동 지점")]
+        [Tooltip("위험 구역. 붙어 있으면 조우 횟수를 여기서 가져온다")]
+        public DangerZone dangerZone;
+
+        [Tooltip("위험 구역이 없을 때 쓸 항로 진행도(0~1) 기준 발동 지점")]
         public float[] triggerProgress = { 0.25f, 0.5f, 0.75f };
 
         private bool[] fired;
 
+        // 마지막으로 발동 지점을 깔았을 때의 예상 횟수. -1이면 아직 한 번도 깔지 않았다.
+        private int plannedWhenLaid = -1;
+
         /// <summary>지금까지 발동한 횟수.</summary>
         public int FiredCount { get; private set; }
+
+        /// <summary>지금 항로 기준으로 이번 계약에서 나올 총 횟수.</summary>
+        public int PlannedEvents =>
+            dangerZone != null ? dangerZone.ExpectedEvents : triggerProgress.Length;
 
         private void Start()
         {
@@ -37,6 +50,7 @@ namespace ProjectCargo.Combat
         {
             fired = new bool[triggerProgress.Length];
             FiredCount = 0;
+            plannedWhenLaid = -1;
         }
 
         /// <summary>진행도를 확인하고 필요하면 이벤트를 발동한다. Update와 분리해 재생 없이도 돌린다.</summary>
@@ -44,7 +58,7 @@ namespace ProjectCargo.Combat
         {
             if (fired == null || fired.Length != triggerProgress.Length)
             {
-                ResetTriggers();
+                fired = new bool[triggerProgress.Length];
             }
 
             // 전투 중에는 항해가 멈춰 있지만, 상태가 확실할 때만 다음 발동을 허용한다.
@@ -53,12 +67,19 @@ namespace ProjectCargo.Combat
                 return;
             }
 
-            if (route.Distance <= 0f)
+            if (route.ContractDistance <= 0f)
             {
                 return;
             }
 
-            float progress = ship.TraveledDistance / route.Distance;
+            // 진행도는 배에게 묻는다. 직선 항로에서는 예전과 같은 값이고,
+            // 수동으로 항로를 잃은 뒤에도 뜻이 유지된다.
+            float progress = ship.Progress;
+
+            if (dangerZone != null)
+            {
+                RebuildFromZone(progress);
+            }
 
             for (int i = 0; i < triggerProgress.Length; i++)
             {
@@ -70,7 +91,7 @@ namespace ProjectCargo.Combat
                 fired[i] = true;
                 FiredCount++;
 
-                string reason = $"해적 조우 #{i + 1} (진행도 {triggerProgress[i] * 100f:F0}%)";
+                string reason = $"해적 조우 #{FiredCount} (진행도 {triggerProgress[i] * 100f:F0}%)";
 
                 // 허브가 배속을 1x로 되돌리고, 그다음 전투로 들어간다.
                 if (eventHub != null)
@@ -86,6 +107,50 @@ namespace ProjectCargo.Combat
                 // 한 프레임에 하나만 발동시킨다. 진행도가 크게 뛰어도 전투가 겹치지 않는다.
                 return;
             }
+        }
+
+        /// <summary>
+        /// 남은 발동 지점을 지금 항로에 맞춰 다시 깐다.
+        ///
+        /// 항해 도중에 항로를 바꿔도 즉시 반영된다 — 지금 우회하면 남은 조우가 줄어야
+        /// "위험을 피한다"는 말이 성립한다. 계약 시작 때 한 번만 정하면, 구역에 들어간 뒤
+        /// 빠져나오는 판단이 아무 의미가 없어진다.
+        ///
+        /// 이미 발동한 것은 건드리지 않고, 남은 몫만 지금 위치와 도착 사이에 고르게 편다.
+        /// 출항 직후(진행도 0, 3회)에는 0.25 · 0.5 · 0.75가 나와 예전과 같다.
+        ///
+        /// 횟수가 바뀔 때만 다시 깐다. 매 프레임 다시 깔면 남은 지점이 배보다 항상 앞에 놓여
+        /// 진행도가 영원히 따라잡지 못한다 — 이벤트가 한 번도 발동하지 않는다.
+        /// </summary>
+        private void RebuildFromZone(float progress)
+        {
+            int planned = dangerZone.ExpectedEvents;
+            if (planned == plannedWhenLaid)
+            {
+                return;
+            }
+
+            plannedWhenLaid = planned;
+            int remaining = Mathf.Max(0, planned - FiredCount);
+
+            // 발동한 만큼은 자리를 지켜야 fired 배열의 뜻이 유지된다.
+            var next = new float[FiredCount + remaining];
+            var nextFired = new bool[next.Length];
+
+            for (int i = 0; i < FiredCount; i++)
+            {
+                next[i] = i < triggerProgress.Length ? triggerProgress[i] : 0f;
+                nextFired[i] = true;
+            }
+
+            float span = 1f - progress;
+            for (int i = 0; i < remaining; i++)
+            {
+                next[FiredCount + i] = progress + span * (i + 1f) / (remaining + 1f);
+            }
+
+            triggerProgress = next;
+            fired = nextFired;
         }
     }
 }

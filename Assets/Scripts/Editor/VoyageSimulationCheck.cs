@@ -124,7 +124,7 @@ namespace ProjectCargo.VoyageEditor
         /// <summary>
         /// 2-1 전환 골격 검증. 항해를 돌리면서 지정 진행도에서 전투가 열리고,
         /// 전투 중에는 항로가 멈추고, 끝나면 진행도를 그대로 이어받는지 확인한다.
-        /// 씬 로드는 재생 중에만 되므로 여기서는 상태 전이만 본다(loadCombatScene = false).
+        /// 씬 로드는 재생 중에만 되므로 여기서는 상태 전이만 본다(instantTransitions = true).
         /// </summary>
         private static void CheckCombatFlow(ShipController ship, TimeAccelerator accelerator, VoyageRoute route)
         {
@@ -136,8 +136,8 @@ namespace ProjectCargo.VoyageEditor
                 return;
             }
 
-            bool originalLoadFlag = session.loadCombatScene;
-            session.loadCombatScene = false;
+            bool originalLoadFlag = session.instantTransitions;
+            session.instantTransitions = true;
 
             accelerator.SelectStep(3);
             ship.ResetToStart();
@@ -201,7 +201,7 @@ namespace ProjectCargo.VoyageEditor
                       $"{(session.CombatsStarted == scheduler.triggerProgress.Length + 1 ? "통과" : "실패")}");
             session.EndCombat("정리");
 
-            session.loadCombatScene = originalLoadFlag;
+            session.instantTransitions = originalLoadFlag;
         }
 
         /// <summary>

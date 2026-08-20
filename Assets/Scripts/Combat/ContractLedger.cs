@@ -24,6 +24,9 @@ namespace ProjectCargo.Combat
         public ContractSummary summary;
         public VoyageRoute route;
 
+        [Tooltip("실제로 지나온 거리를 읽을 곳. 수동으로 돌아다닌 몫까지 연료가 든다")]
+        public ShipController ship;
+
         [Header("단가 (임시 — 5단계에서 재조정)")]
         [Tooltip("이송비. 거리 km당. 나중에 화물 종류와 위험도가 여기에 곱해진다")]
         public float shippingPerKm = 44f;
@@ -61,12 +64,28 @@ namespace ProjectCargo.Combat
             }
         }
 
-        /// <summary>항로 거리 (km). 지도는 1 unit = 1 km다.</summary>
-        public float DistanceKm => route != null ? route.Distance : 0f;
+        /// <summary>
+        /// 계약 거리 (km). 두 항구 사이 직선이라 우회해도 변하지 않는다.
+        /// 이송비는 "이만큼 옮겨 주기로 한 계약"의 대가지 실제로 몇 km를 달렸는지가 아니다.
+        /// </summary>
+        public float ContractKm => route != null ? route.ContractDistance : 0f;
 
-        public float Shipping => DistanceKm * shippingPerKm;
-        public float Fuel => DistanceKm * fuelPerKm;
-        public float Crew => DistanceKm * crewPerKm;
+        /// <summary>
+        /// 항행 거리 (km). 경유점을 찍어 우회하면 늘어난다.
+        ///
+        /// 실제로 지나온 거리가 있으면 그걸 쓴다 — 수동으로 헤맨 몫까지 연료가 들기 때문이다.
+        /// 아직 출항 전이면 계획된 항로 길이로 대신한다(경유점을 찍는 동안의 예상치).
+        /// </summary>
+        public float SailedKm => ship != null && ship.TotalSailedDistance > 0f
+            ? ship.TotalSailedDistance
+            : (route != null ? route.Distance : 0f);
+
+        /// <summary>우회로 늘어난 거리 (km).</summary>
+        public float DetourKm => Mathf.Max(0f, SailedKm - ContractKm);
+
+        public float Shipping => ContractKm * shippingPerKm;
+        public float Fuel => SailedKm * fuelPerKm;
+        public float Crew => SailedKm * crewPerKm;
         public float RaidLoss => (summary != null ? summary.TotalRaided : 0) * raidLossPerEvent;
         public float Repair => (summary != null ? summary.TotalHullDamage : 0f) * repairPerHullDamage;
 
@@ -105,7 +124,8 @@ namespace ProjectCargo.Combat
         /// <summary>콘솔용 한 줄 요약.</summary>
         public string BuildOneLine()
         {
-            return $"이송 {FormatAmount(Shipping)} / 약탈 {FormatAmount(-RaidLoss)} / " +
+            return $"계약 {ContractKm:F0} km · 항행 {SailedKm:F0} km / " +
+                   $"이송 {FormatAmount(Shipping)} / 약탈 {FormatAmount(-RaidLoss)} / " +
                    $"연료 {FormatAmount(-Fuel)} / 인건 {FormatAmount(-Crew)} / " +
                    $"수리 {FormatAmount(-Repair)} → 순수익 {FormatAmount(Net)} {CurrencyCode}";
         }

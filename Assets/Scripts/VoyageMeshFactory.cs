@@ -155,6 +155,86 @@ namespace ProjectCargo.Voyage
             }
         }
 
+        /// <summary>
+        /// 폴리라인의 [startDistance, endDistance] 구간을 사각형들로 채운다.
+        /// 꺾이는 지점에서 잘라 구간마다 하나씩 만든다 — 직선 하나로 이으면 코너를 가로질러 버린다.
+        /// </summary>
+        public static void AppendPolylineQuads(
+            List<Vector3> vertices,
+            List<int> triangles,
+            IReadOnlyList<Vector3> points,
+            IReadOnlyList<float> cumulative,
+            float startDistance,
+            float endDistance,
+            float width)
+        {
+            if (points.Count < 2 || endDistance <= startDistance)
+            {
+                return;
+            }
+
+            for (int i = 0; i < points.Count - 1; i++)
+            {
+                float segStart = cumulative[i];
+                float segEnd = cumulative[i + 1];
+                float length = segEnd - segStart;
+                if (length <= 1e-6f)
+                {
+                    continue;
+                }
+
+                float from = Mathf.Max(segStart, startDistance);
+                float to = Mathf.Min(segEnd, endDistance);
+                if (to <= from)
+                {
+                    continue;
+                }
+
+                Vector3 a = Vector3.Lerp(points[i], points[i + 1], (from - segStart) / length);
+                Vector3 b = Vector3.Lerp(points[i], points[i + 1], (to - segStart) / length);
+                AppendQuad(vertices, triangles, a, b, width);
+            }
+        }
+
+        /// <summary>
+        /// 폴리라인 위에 점선을 놓는다.
+        /// 대시 위상은 항로 시작점부터의 호 길이로 잡는다 — 꺾여도 주기가 이어진다.
+        /// </summary>
+        public static void AppendPolylineDashes(
+            List<Vector3> vertices,
+            List<int> triangles,
+            IReadOnlyList<Vector3> points,
+            IReadOnlyList<float> cumulative,
+            float startDistance,
+            float endDistance,
+            float dashLength,
+            float gapLength,
+            float width)
+        {
+            float period = dashLength + gapLength;
+            if (period <= 0f || endDistance <= startDistance)
+            {
+                return;
+            }
+
+            int firstDash = Mathf.FloorToInt(startDistance / period);
+            for (int i = firstDash; ; i++)
+            {
+                float dashStart = i * period;
+                if (dashStart >= endDistance)
+                {
+                    break;
+                }
+
+                float from = Mathf.Max(dashStart, startDistance);
+                float to = Mathf.Min(dashStart + dashLength, endDistance);
+                if (to > from)
+                {
+                    AppendPolylineQuads(vertices, triangles, points, cumulative, from, to, width);
+                }
+            }
+        }
+
         /// <summary>메시 내용을 교체한다. 런타임에서 매 프레임 재사용할 수 있도록 Clear부터 한다.</summary>
         public static void Fill(Mesh mesh, List<Vector3> vertices, List<int> triangles)
         {

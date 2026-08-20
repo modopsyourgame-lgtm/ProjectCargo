@@ -13,6 +13,12 @@ namespace ProjectCargo.Combat
 
         private void LateUpdate()
         {
+            Apply();
+        }
+
+        /// <summary>배 밑으로 옮긴다. 재생 없이도 확인할 수 있게 분리했다.</summary>
+        public void Apply()
+        {
             if (target == null)
             {
                 return;

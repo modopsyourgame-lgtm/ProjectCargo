@@ -190,10 +190,11 @@ namespace ProjectCargo.Combat
                     return;
                 }
 
-                float km = ledger.DistanceKm;
-                float expectedShipping = km * ledger.shippingPerKm;
-                float expectedFuel = km * ledger.fuelPerKm;
-                float expectedCrew = km * ledger.crewPerKm;
+                float contractKm = ledger.ContractKm;
+                float sailedKm = ledger.SailedKm;
+                float expectedShipping = contractKm * ledger.shippingPerKm;
+                float expectedFuel = sailedKm * ledger.fuelPerKm;
+                float expectedCrew = sailedKm * ledger.crewPerKm;
                 float expectedRaid = panel.summary.TotalRaided * ledger.raidLossPerEvent;
                 float expectedNet = expectedShipping - expectedRaid - expectedFuel - expectedCrew
                                     - panel.summary.TotalHullDamage * ledger.repairPerHullDamage;
@@ -204,7 +205,7 @@ namespace ProjectCargo.Combat
                           && Mathf.Abs(ledger.RaidLoss - expectedRaid) < 1f
                           && Mathf.Abs(ledger.Net - expectedNet) < 1f;
 
-                Debug.Log($"[계약런타임] 수지 — 거리 {km:F1} km / {ledger.BuildOneLine()} / " +
+                Debug.Log($"[계약런타임] 수지 — {ledger.BuildOneLine()} / " +
                           $"{(ok ? "통과" : "실패 — 단가와 안 맞는다")}");
 
                 // 수리비는 깎는 쪽이 없어 0이어야 한다. 폭풍이 들어오면 여기가 움직인다.

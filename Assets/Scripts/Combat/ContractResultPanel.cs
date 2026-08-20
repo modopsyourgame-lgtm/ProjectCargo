@@ -200,6 +200,18 @@ namespace ProjectCargo.Combat
         {
             var text = new System.Text.StringBuilder();
 
+            if (ledger != null)
+            {
+                // 우회하면 수입은 그대로인데 비용만 는다 — 그게 화면에서 읽혀야 한다.
+                string detour = ledger.DetourKm >= 1f
+                    ? $"   (우회 +{ledger.DetourKm:N0} km)"
+                    : string.Empty;
+
+                text.AppendLine($"계약 거리 {ledger.ContractKm:N0} km   /   " +
+                                $"항행 거리 {ledger.SailedKm:N0} km{detour}");
+                text.AppendLine();
+            }
+
             text.AppendLine($"총 소요   {Format(summary.TotalSeconds)}    " +
                             $"이동 {Format(summary.SailingSeconds)} ({Ratio(summary.SailingSeconds):F0}%)    " +
                             $"전투 {Format(summary.CombatSeconds)} ({Ratio(summary.CombatSeconds):F0}%)");

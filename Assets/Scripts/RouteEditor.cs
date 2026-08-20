@@ -1,0 +1,374 @@
+using System.Collections.Generic;
+using ProjectCargo.Combat;
+using TMPro;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace ProjectCargo.Voyage
+{
+    /// <summary>
+    /// 전체 화면 지도에서 경유점을 찍어 항로를 바꾼다.
+    ///
+    /// 순서를 고르게 하지 않는다 — 새 점은 가장 가까운 구간에 끼워 넣는다.
+    /// 그러면 "항로 중간을 집어 당긴다"는 조작이 되고, 순서라는 개념 자체가 사라진다.
+    ///
+    /// 우회의 대가는 찍는 순간 보여야 판단이 된다. 그래서 편집이 가능한 동안에는
+    /// 항행 거리와 추가 비용을 계속 띄워 둔다 — 드래그 중에만 보여주면 이미 늦다.
+    /// </summary>
+    public class RouteEditor : MonoBehaviour
+    {
+        public VoyageRoute route;
+        public TopDownCameraController mapController;
+        public MinimapView minimap;
+        public ContractLedger ledger;
+        public CombatSession session;
+        public SailingControl sailing;
+
+        [Tooltip("위험 구역. 예상 조우 횟수를 여기서 가져온다")]
+        public DangerZone dangerZone;
+
+        [Tooltip("경유점 표시. 상한만큼 미리 만들어 두고 켜고 끈다")]
+        public List<Transform> markers = new List<Transform>();
+
+        [Tooltip("항행 거리와 추가 비용을 적을 곳")]
+        public TMP_Text readoutText;
+
+        [Header("규칙")]
+        [Tooltip("경유점 상한. 넘으면 새로 찍히지 않는다")]
+        public int maxWaypoints = 5;
+
+        [Tooltip("경유점을 집을 수 있는 화면상 반경 (px). 줌과 무관하게 일정해야 한다")]
+        public float grabRadiusPixels = 14f;
+
+        [Header("색")]
+        public Color markerColor = new Color(0.639f, 0.855f, 1f, 1f);   // #A3DAFF
+        public Color draggingColor = new Color(1f, 0.635f, 0.227f, 1f); // #FFA23A
+        public Color warningColor = new Color(0.761f, 0.227f, 0.227f, 1f); // #C23A3A
+        public Color readoutColor = new Color(0.949f, 0.949f, 0.949f, 1f);
+
+        [Tooltip("상한 초과 알림이 떠 있는 시간 (초)")]
+        public float warningSeconds = 1.6f;
+
+        /// <summary>지금 편집할 수 있는 상태인지. 전체 화면 지도이고 전투 중이 아니어야 한다.</summary>
+        public bool CanEdit => minimap != null && minimap.IsFullScreen
+                               && (session == null || session.Phase == VoyagePhase.Sailing);
+
+        /// <summary>드래그 중인 경유점 인덱스. 없으면 -1.</summary>
+        public int DraggingIndex { get; private set; } = -1;
+
+        private float warningTimer;
+
+        // 필드 초기값으로 만들면 MonoBehaviour 생성자에서 불려 Unity가 거부한다.
+        private MaterialPropertyBlock block;
+
+        private void Update()
+        {
+            warningTimer = Mathf.Max(0f, warningTimer - Time.unscaledDeltaTime);
+
+            if (CanEdit)
+            {
+                HandleInput();
+            }
+            else
+            {
+                DraggingIndex = -1;
+            }
+
+            RefreshMarkers();
+            RefreshReadout();
+        }
+
+        private void HandleInput()
+        {
+            Mouse mouse = Mouse.current;
+            if (mouse == null)
+            {
+                return;
+            }
+
+            Vector2 screenPoint = mouse.position.ReadValue();
+
+            if (mouse.leftButton.wasPressedThisFrame)
+            {
+                int hit = FindWaypointAt(screenPoint);
+                if (hit >= 0)
+                {
+                    // 집었다. 놓을 때까지 삭제인지 이동인지 모른다.
+                    DraggingIndex = hit;
+                    dragMoved = false;
+                    dragStart = screenPoint;
+                }
+                else
+                {
+                    AddWaypoint(GroundAt(screenPoint));
+                }
+
+                return;
+            }
+
+            if (DraggingIndex >= 0 && mouse.leftButton.isPressed)
+            {
+                if ((screenPoint - dragStart).sqrMagnitude > grabRadiusPixels * grabRadiusPixels)
+                {
+                    dragMoved = true;
+                }
+
+                if (dragMoved)
+                {
+                    route.waypoints[DraggingIndex] = GroundAt(screenPoint);
+                    RebuildRoute();
+                }
+
+                return;
+            }
+
+            if (DraggingIndex >= 0 && mouse.leftButton.wasReleasedThisFrame)
+            {
+                // 움직이지 않았으면 삭제, 움직였으면 이동으로 끝난다.
+                if (!dragMoved)
+                {
+                    Vector3 removed = route.waypoints[DraggingIndex];
+                    route.waypoints.RemoveAt(DraggingIndex);
+                    RebuildRoute();
+                    Debug.Log($"[항로] 경유점 삭제 — ({removed.x:F0}, {removed.z:F0}) / " +
+                              $"남은 {route.waypoints.Count}개");
+                }
+                else
+                {
+                    Debug.Log($"[항로] 경유점 이동 — 항행 {route.Distance:F0} unit " +
+                              $"(우회 +{route.DetourDistance:F0})");
+                }
+
+                DraggingIndex = -1;
+            }
+        }
+
+        /// <summary>가장 가까운 구간에 끼워 넣는다. 순서를 고를 필요가 없어진다.</summary>
+        public void AddWaypoint(Vector3 groundPoint)
+        {
+            if (route.waypoints.Count >= maxWaypoints)
+            {
+                warningTimer = warningSeconds;
+                Debug.Log($"[항로] 경유점 상한 {maxWaypoints}개 — 더 찍을 수 없다");
+                return;
+            }
+
+            // 수동 중이었다면 경유점을 찍는 순간 자동으로 돌아간다.
+            sailing?.ResumeAuto();
+
+            // 구간을 찾기 전에 출발점부터 배로 옮긴다. 옮기기 전의 구간 번호는
+            // 이미 지나온 길까지 포함해 센 것이라, 배 뒤쪽 구간에 점이 끼워질 수 있다.
+            // 여기서 정리된 점은 여기서 알려야 한다 — 뒤의 RebuildRoute는 이미 0을 본다.
+            ShipController ship = sailing != null ? sailing.ship : null;
+            if (ship != null)
+            {
+                int dropped = ship.RebaseRouteToShip();
+                if (dropped > 0)
+                {
+                    sailing.ShowInfo($"지나온 경유점 {dropped}개 정리됨");
+                }
+            }
+
+            int segment = FindNearestSegment(groundPoint);
+            route.waypoints.Insert(segment, new Vector3(groundPoint.x, 0f, groundPoint.z));
+            RebuildRoute();
+
+            Debug.Log($"[항로] 경유점 추가 — 구간 {segment}에 삽입 / {route.waypoints.Count}개 / " +
+                      $"항행 {route.Distance:F0} unit (우회 +{route.DetourDistance:F0})");
+        }
+
+        /// <summary>
+        /// 항로를 고친 뒤 반드시 거쳐야 하는 자리. 경유점을 바꾼 모든 경로가 여기로 모인다.
+        ///
+        /// 항로만 새로 잇고 끝내면 배가 튄다 — 자동 항행 중 배의 좌표는
+        /// PointAtDistance(누적 거리)로 되짚어 낸 값이라, 항로가 바뀌면 같은 누적 거리가
+        /// 다른 자리로 풀린다. 그래서 새 항로의 출발점을 배가 있는 자리로 옮기고 누적 거리를 0으로 둔다.
+        ///
+        /// 자동이든 수동이든 똑같이 한다. 3-5에서는 수동에서 돌아올 때만 이 처리를 했는데,
+        /// 자동 항행 중에 경유점을 찍는 길에는 그게 빠져 있었다.
+        ///
+        /// 부르는 쪽에서 route를 만진 뒤 같은 호출 안에서 이어 불러야 한다.
+        /// 사이에 프레임이 끼면 그 한 프레임 동안 배가 옛 누적 거리로 새 항로 위에 찍힌다.
+        /// </summary>
+        private void RebuildRoute()
+        {
+            route.Invalidate();
+
+            ShipController ship = sailing != null ? sailing.ship : null;
+            if (ship == null)
+            {
+                return;
+            }
+
+            int dropped = ship.RebaseRouteToShip();
+            if (dropped > 0)
+            {
+                // 플레이어가 직접 찍은 점이 말없이 사라지면 조작이 씹힌 것으로 읽힌다.
+                sailing.ShowInfo($"지나온 경유점 {dropped}개 정리됨");
+            }
+        }
+
+        /// <summary>이 점에서 가장 가까운 구간의 인덱스. 그 구간 앞에 끼워 넣으면 된다.</summary>
+        public int FindNearestSegment(Vector3 groundPoint)
+        {
+            IReadOnlyList<Vector3> points = route.Points;
+            float best = float.PositiveInfinity;
+            int bestIndex = 0;
+
+            for (int i = 0; i < points.Count - 1; i++)
+            {
+                float distance = DistanceToSegment(groundPoint, points[i], points[i + 1]);
+                if (distance < best)
+                {
+                    best = distance;
+                    bestIndex = i;
+                }
+            }
+
+            return bestIndex;
+        }
+
+        /// <summary>선분까지의 최단 거리. 높이는 무시한다.</summary>
+        private static float DistanceToSegment(Vector3 point, Vector3 a, Vector3 b)
+        {
+            Vector2 p = new Vector2(point.x, point.z);
+            Vector2 s = new Vector2(a.x, a.z);
+            Vector2 e = new Vector2(b.x, b.z);
+
+            Vector2 delta = e - s;
+            float lengthSquared = delta.sqrMagnitude;
+            if (lengthSquared < 1e-8f)
+            {
+                return Vector2.Distance(p, s);
+            }
+
+            float t = Mathf.Clamp01(Vector2.Dot(p - s, delta) / lengthSquared);
+            return Vector2.Distance(p, s + delta * t);
+        }
+
+        /// <summary>화면 지점 아래에 있는 경유점. 없으면 -1.</summary>
+        public int FindWaypointAt(Vector2 screenPoint)
+        {
+            Camera camera = mapController.targetCamera;
+            float radiusSquared = grabRadiusPixels * grabRadiusPixels;
+
+            for (int i = 0; i < route.waypoints.Count; i++)
+            {
+                Vector3 world = route.waypoints[i];
+                Vector3 screen = camera.WorldToScreenPoint(
+                    new Vector3(world.x, route.lineHeight, world.z));
+
+                if (((Vector2)screen - screenPoint).sqrMagnitude <= radiusSquared)
+                {
+                    return i;
+                }
+            }
+
+            return -1;
+        }
+
+        private Vector3 GroundAt(Vector2 screenPoint)
+        {
+            return mapController.ViewportToGround(mapController.ToViewport(screenPoint));
+        }
+
+        private void RefreshMarkers()
+        {
+            for (int i = 0; i < markers.Count; i++)
+            {
+                Transform marker = markers[i];
+                if (marker == null)
+                {
+                    continue;
+                }
+
+                bool used = CanEdit && i < route.waypoints.Count;
+                if (marker.gameObject.activeSelf != used)
+                {
+                    marker.gameObject.SetActive(used);
+                }
+
+                if (!used)
+                {
+                    continue;
+                }
+
+                Vector3 world = route.waypoints[i];
+                marker.position = new Vector3(world.x, route.lineHeight + 0.5f, world.z);
+
+                var renderer = marker.GetComponent<Renderer>();
+                if (renderer != null)
+                {
+                    block ??= new MaterialPropertyBlock();
+                    renderer.GetPropertyBlock(block);
+                    block.SetColor("_BaseColor", i == DraggingIndex ? draggingColor : markerColor);
+                    renderer.SetPropertyBlock(block);
+                }
+            }
+        }
+
+        private void RefreshReadout()
+        {
+            if (readoutText == null)
+            {
+                return;
+            }
+
+            bool show = CanEdit;
+            if (readoutText.gameObject.activeSelf != show)
+            {
+                readoutText.gameObject.SetActive(show);
+            }
+
+            if (!show)
+            {
+                return;
+            }
+
+            if (warningTimer > 0f)
+            {
+                readoutText.color = warningColor;
+                readoutText.text = $"경유점은 {maxWaypoints}개까지";
+                return;
+            }
+
+            readoutText.color = readoutColor;
+            readoutText.text = BuildReadout();
+        }
+
+        /// <summary>
+        /// 지금 항로의 대가. 검증도 같은 문자열을 읽는다.
+        ///
+        /// 우회의 대가(추가 비용)와 이득(줄어든 조우)이 같은 줄에 있어야 판단이 된다 —
+        /// 따로 떨어져 있으면 둘을 견주는 일이 플레이어의 암산이 되어 버린다.
+        /// </summary>
+        public string BuildReadout()
+        {
+            float sailed = route.Distance;
+            float detour = route.DetourDistance;
+            string encounters = dangerZone != null
+                ? $"   ·   예상 조우 {dangerZone.ExpectedEvents}회"
+                : string.Empty;
+
+            if (detour < 1f)
+            {
+                return $"항행 거리 {sailed:N0} km   ·   " +
+                       $"경유점 {route.waypoints.Count}/{maxWaypoints}{encounters}";
+            }
+
+            float extraCost = ledger != null ? ExtraCost() : 0f;
+            return $"항행 거리 {sailed:N0} km (+{detour:N0} km)   ·   " +
+                   $"추가 비용 {ContractLedger.FormatAmount(-extraCost)}   ·   " +
+                   $"경유점 {route.waypoints.Count}/{maxWaypoints}{encounters}";
+        }
+
+        /// <summary>우회로 더 드는 돈. 이송비는 계약 거리 기준이라 늘지 않는다.</summary>
+        public float ExtraCost()
+        {
+            return route.DetourDistance * (ledger.fuelPerKm + ledger.crewPerKm);
+        }
+
+        private Vector2 dragStart;
+        private bool dragMoved;
+    }
+}

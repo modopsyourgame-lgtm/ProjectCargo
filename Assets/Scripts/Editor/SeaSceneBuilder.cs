@@ -16,10 +16,10 @@ namespace ProjectCargo.VoyageEditor
     /// 지도 씬(1 unit = 1 km)과 Additive로 같은 공간에 올라오므로,
     /// 서로 보이지 않게 하는 것은 Combat 레이어와 카메라 culling mask다.
     /// </summary>
-    public static class CombatSceneBuilder
+    public static class SeaSceneBuilder
     {
-        public const string ScenePath = "Assets/Scenes/Combat.unity";
-        public const string CombatLayerName = "Combat";
+        public const string ScenePath = "Assets/Scenes/Sea.unity";
+        public const string SeaLayerName = "Sea";
 
         private const string MaterialFolder = "Assets/Materials/Combat";
         private const string SpriteFolder = "Assets/UI";
@@ -48,7 +48,39 @@ namespace ProjectCargo.VoyageEditor
         private const float StackGapZ = 0.5f;
 
         // 바다 평면. 보안관 사거리 400 m보다 충분히 넓게 잡은 임시값이다.
-        private const float SeaSize = 4000f;
+        // 바다 평면은 SeaFollow가 배 밑에 붙여 두므로, 필요한 건 "한 화면에 담기는 넓이"뿐이다.
+        //
+        // 지금 카메라(내려보기 50°)로는 배 기준 뒤 150 m ~ 앞 364 m, 좌우 ±788 m(21:9 기준)면
+        // 충분하다 — 1,576 m면 된다.
+        //
+        // 그런데 항해용 카메라를 24°로 들면 화면 위쪽이 수평선을 넘어서고,
+        // 그때부터는 물이 수평선까지 이어진다. 어떤 유한한 평면도 그걸 덮지 못한다.
+        // 그래서 거리 안개로 물을 하늘색에 녹여 평면 가장자리를 감추는 쪽으로 간다.
+        // 지금 4,000 m를 1,576 m로 줄였다가 카메라를 든 뒤 다시 늘릴 이유가 없어 한 번에 잡는다.
+        private const float SeaSize = 8000f;
+
+        // ── 수면 ────────────────────────────────────────────────────────
+        // 6 m 간격을 지키면서 정점 총량을 1만으로 묶으면 한 변이 100개, 폭 594 m가 된다.
+        private const float SurfaceSpan = 594f;
+        private const int SurfaceVerticesPerSide = 100;   // 100 × 100 = 10,000 정점
+        private const float SurfaceLift = 0.05f;
+
+        private const float WaveAmplitude = 1.5f;
+        private const float WaveLength = 60f;
+        private const float WaveSpeed = 7f;
+        private const float WaveDirection = 20f;
+
+        // ── 빛 (낮) ─────────────────────────────────────────────────────
+        // 승인된 값 그대로다. 시간대 곡선의 낮 지점으로 들어간다.
+        private static readonly Vector3 SunAngles = new Vector3(50f, -30f, 0f);
+        private const float SunIntensity = 1.2f;
+        private const string AmbientHex = "#0E141C";
+
+        // 조명을 받은 결과가 #0E2A47로 읽히도록 잡은 albedo. 렌더해서 픽셀로 맞춘 값이다.
+        private const string SeaAlbedoHex = "#002547";
+
+        // 8 km 평면의 가장자리를 하늘에 녹인다. ExponentialSquared 기준.
+        private const float FogDensity = 0.00035f;
 
         // ── 조타 (명세 지정) ────────────────────────────────────────────
         private const float MaxSpeed = 8f;
@@ -264,7 +296,7 @@ namespace ProjectCargo.VoyageEditor
         [MenuItem("Tools/Voyage/Rebuild Combat Scene")]
         public static void BuildCombatScene()
         {
-            int combatLayer = VoyageAssetFactory.EnsureLayer(CombatLayerName);
+            int combatLayer = VoyageAssetFactory.EnsureLayer(SeaLayerName);
             if (combatLayer < 0)
             {
                 return;
@@ -272,7 +304,8 @@ namespace ProjectCargo.VoyageEditor
 
             VoyageAssetFactory.EnsureFolder(MaterialFolder);
 
-            Material sea = VoyageAssetFactory.CreateUnlit(MaterialFolder, "CombatSea", SeaHex);
+            // 바다만 Unlit이면 배와 라이팅이 어긋난다. 정점을 출렁이게 해도 단색이라 보이지도 않는다.
+            Material sea = VoyageAssetFactory.CreateLit(MaterialFolder, "CombatSea", SeaHex);
             Material hull = VoyageAssetFactory.CreateLit(MaterialFolder, "Hull", HullHex);
             Material containerA = VoyageAssetFactory.CreateLit(MaterialFolder, "ContainerA", ContainerHexA);
             Material containerB = VoyageAssetFactory.CreateLit(MaterialFolder, "ContainerB", ContainerHexB);
@@ -281,7 +314,8 @@ namespace ProjectCargo.VoyageEditor
 
             var root = new GameObject("CombatStage");
             GameObject seaObject = CreateSea(root.transform, sea);
-            CreateSun(root.transform);
+            GameObject surfaceObject = CreateSeaSurface(root.transform, sea);
+            Light sun = CreateSun(root.transform);
             GameObject ship = CreateCargoShip(root.transform, hull, containerA, containerB);
             CombatCameraRig rig = CreateCamera(root.transform, ship.transform, combatLayer);
 
@@ -297,6 +331,27 @@ namespace ProjectCargo.VoyageEditor
             helm.maxHullIntegrity = MaxHullIntegrity;
 
             seaObject.AddComponent<SeaFollow>().target = ship.transform;
+            surfaceObject.GetComponent<SeaSurface>().target = ship.transform;
+
+            // 조명·안개·수면·하늘을 한 곡선에서 뽑는다. 지금은 낮에 고정이고,
+            // 시간대 단계에서 time을 항로 진행도에 물리면 곡선이 그대로 이어진다.
+            TimeOfDay timeOfDay = root.AddComponent<TimeOfDay>();
+            timeOfDay.sun = sun;
+            timeOfDay.seaCamera = rig.GetComponent<Camera>();
+            timeOfDay.seaRenderers = new[]
+            {
+                seaObject.GetComponent<Renderer>(),
+                surfaceObject.GetComponent<Renderer>(),
+            };
+            timeOfDay.day.sunAngles = SunAngles;
+            timeOfDay.day.sunIntensity = SunIntensity;
+            timeOfDay.day.skyColor = VoyageAssetFactory.ParseColor(SkyHex);
+            timeOfDay.day.seaColor = VoyageAssetFactory.ParseColor(SeaAlbedoHex);
+            timeOfDay.day.ambientColor = VoyageAssetFactory.ParseColor(AmbientHex);
+            timeOfDay.day.fogDensity = FogDensity;
+            timeOfDay.day.reflectionIntensity = 0f;
+            timeOfDay.time = 0f;
+            timeOfDay.Apply();
 
             Material boatMaterial = VoyageAssetFactory.CreateLit(MaterialFolder, "PirateBoat", BoatHex);
             PirateSquad squad = CreatePirateSquad(root.transform, helm, boatMaterial);
@@ -311,9 +366,42 @@ namespace ProjectCargo.VoyageEditor
             resolution.routWindow = RoutWindow;
             resolution.routFraction = RoutFraction;
             resolution.endDelay = CombatEndDelay;
-            CreateHelmIndicator(root.transform, helm, squad, rig.GetComponent<Camera>(), boarding);
+            CreateHelmIndicator(root.transform, helm, squad, rig.GetComponent<Camera>(), boarding,
+                out GameObject shipHud, out GameObject combatHud);
+
+            // 무대는 항해 내내 떠 있고 전투 계통만 켜고 끈다.
+            // 컴포넌트를 꺼 두면 Start도 안 돌아서, 보트가 출항과 함께 나타나는 일이 없다.
+            SeaStage stage = root.AddComponent<SeaStage>();
+            stage.helm = helm;
+            stage.squad = squad;
+            stage.team = team;
+            stage.boarding = boarding;
+            stage.resolution = resolution;
+            stage.aiming = Object.FindFirstObjectByType<ManualAiming>();
+            stage.combatHud = combatHud;
+            stage.shipHud = shipHud;
+
+            squad.enabled = false;
+            team.enabled = false;
+            boarding.enabled = false;
+            resolution.enabled = false;
+            if (stage.aiming != null) { stage.aiming.enabled = false; }
 
             VoyageAssetFactory.SetLayerRecursively(root, combatLayer);
+
+            // 빌드 중 검증이 첫 파를 스폰해 둔다. 그대로 저장하면 출항하자마자
+            // 보트 두 척이 바다에 떠 있게 된다 — 저장 직전에 전부 재운다.
+            foreach (PirateBoat boat in squad.boats)
+            {
+                if (boat != null)
+                {
+                    boat.gameObject.SetActive(false);
+                }
+            }
+
+            // 전투 UI도 같은 이유로 재운다. Awake의 ApplyMode가 어차피 꺼 주지만,
+            // 켜진 채로 저장하면 씬을 열어 봤을 때 화면이 실제와 달라 판단을 흐린다.
+            combatHud.SetActive(false);
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             RegisterInBuildSettings();
@@ -335,19 +423,52 @@ namespace ProjectCargo.VoyageEditor
         }
 
         /// <summary>
+        /// 배 주위의 출렁이는 격자. 평평한 바다 평면 바로 위에 겹쳐 깐다.
+        ///
+        /// 두 겹인 이유는 정점 비용 때문이다. 8 km를 6 m 간격으로 채우면 176만 정점이 되는데,
+        /// 셰이더 없이 CPU로 출렁이는 구조라 그건 감당할 수 없다.
+        /// 멀리 있는 물은 화면에서 몇 픽셀이라 평평해도 모르고, 경계는 거리 안개가 덮는다.
+        /// </summary>
+        private static GameObject CreateSeaSurface(Transform parent, Material material)
+        {
+            var surface = new GameObject("SeaSurface");
+            surface.transform.SetParent(parent, false);
+
+            // 평면과 같은 높이면 z-fighting이 난다. 파고보다 낮게 살짝 띄운다.
+            surface.transform.localPosition = new Vector3(0f, SurfaceLift, 0f);
+            surface.AddComponent<MeshFilter>();
+
+            MeshRenderer renderer = surface.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = material;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+
+            SeaSurface waves = surface.AddComponent<SeaSurface>();
+            waves.span = SurfaceSpan;
+            waves.verticesPerSide = SurfaceVerticesPerSide;
+            waves.amplitude = WaveAmplitude;
+            waves.wavelength = WaveLength;
+            waves.speed = WaveSpeed;
+            waves.direction = WaveDirection;
+            waves.Build();
+
+            return surface;
+        }
+
+        /// <summary>
         /// 선체와 컨테이너에 Lit 머티리얼을 쓰므로 방향광이 필요하다.
         /// 각도는 명세에 없어 임시로 잡았다.
         /// </summary>
-        private static void CreateSun(Transform parent)
+        private static Light CreateSun(Transform parent)
         {
             var sunObject = new GameObject("Sun");
             sunObject.transform.SetParent(parent, false);
-            sunObject.transform.rotation = Quaternion.Euler(50f, -30f, 0f);
+            sunObject.transform.rotation = Quaternion.Euler(SunAngles);
 
             Light sun = sunObject.AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.intensity = 1.2f;
+            sun.intensity = SunIntensity;
             sun.shadows = LightShadows.Soft;
+            return sun;
         }
 
         /// <summary>선수는 +Z를 향한다. 지도 씬의 배 아이콘과 방향 규칙을 맞춘 것이다.</summary>
@@ -555,6 +676,25 @@ namespace ProjectCargo.VoyageEditor
         }
 
         /// <summary>이름 순서대로 형제 순번을 다시 매긴다. UI는 뒤에 있는 것이 위에 그려진다.</summary>
+        /// <summary>
+        /// 화면 전체를 덮는 빈 묶음. 자식들이 자기 앵커로 자리를 잡으므로
+        /// 부모는 화면과 같은 크기여야 위치가 달라지지 않는다.
+        /// </summary>
+        private static GameObject CreateFullRect(Transform parent, string name)
+        {
+            var holder = new GameObject(name, typeof(RectTransform));
+            holder.transform.SetParent(parent, false);
+
+            var rect = (RectTransform)holder.transform;
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.pivot = new Vector2(0.5f, 0.5f);
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+
+            return holder;
+        }
+
         private static void Order(GameObject canvasObject, params string[] names)
         {
             foreach (string name in names)
@@ -741,10 +881,23 @@ namespace ProjectCargo.VoyageEditor
             return tracer;
         }
 
+        /// <summary>
+        /// 바다 무대의 화면 표시를 만든다. 두 묶음으로 나눠 돌려준다.
+        ///
+        /// shipHud   — 타각 막대·속도·내구도. 3인칭에서 배 상태를 읽는 것들이다.
+        ///             지도를 펴면 숨긴다(하단 항로 문구와 겹친다).
+        /// combatHud — 표적 링·게이지·배너·조준선. 항해 중에는 통째로 끈다.
+        ///
+        /// 묶음으로 나누지 않으면 끄고 켜는 쪽이 개별 오브젝트를 이름으로 찾아야 하고,
+        /// 새 표시를 추가할 때마다 그 목록을 같이 고쳐야 한다 — 빠뜨리면 조용히 남는다.
+        /// </summary>
         private static void CreateHelmIndicator(
             Transform parent, CombatShipController helm, PirateSquad squad, Camera camera,
-            BoardingSystem boarding)
+            BoardingSystem boarding, out GameObject shipHud, out GameObject combatHud)
         {
+            shipHud = null;
+            combatHud = null;
+
             TMP_FontAsset font = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(FontAssetPath);
             if (font == null)
             {
@@ -761,8 +914,11 @@ namespace ProjectCargo.VoyageEditor
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ConstantPixelSize;
             scaler.scaleFactor = 1f;
 
+            shipHud = CreateFullRect(canvasObject.transform, "ShipHud");
+            combatHud = CreateFullRect(canvasObject.transform, "CombatOnly");
+
             // 트랙: 화면 하단 중앙에서 40 px 띄운다.
-            var track = CreateUiImage(canvasObject.transform, "RudderTrack",
+            var track = CreateUiImage(shipHud.transform, "RudderTrack",
                 new Vector2(TrackWidth, TrackHeight), new Color(0f, 0f, 0f, 0.5f));
             track.anchorMin = new Vector2(0.5f, 0f);
             track.anchorMax = new Vector2(0.5f, 0f);
@@ -809,18 +965,18 @@ namespace ProjectCargo.VoyageEditor
 
             indicator.speedBoxes = SpeedStages.Length - 1;
 
-            CreateHullIndicator(canvasObject, helm, font);
+            CreateHullIndicator(shipHud, helm, font);
 
-            CreateOffscreenMarkers(canvasObject, squad, camera);
-            CreateManualAiming(canvasObject, squad, camera, helm);
-            CreateBoardingAlert(canvasObject, boarding, camera);
-            CreateHookGauges(canvasObject, boarding, camera);
-            CreateGuardDots(canvasObject, boarding.team, camera);
-            CreateTargetRings(canvasObject, squad, camera, boarding);
+            CreateOffscreenMarkers(combatHud, squad, camera);
+            CreateManualAiming(combatHud, squad, camera, helm);
+            CreateBoardingAlert(combatHud, boarding, camera);
+            CreateHookGauges(combatHud, boarding, camera);
+            CreateGuardDots(combatHud, boarding.team, camera);
+            CreateTargetRings(combatHud, squad, camera, boarding);
 
             // 겹칠 때의 순서. 뒤로 보낼수록 위에 그려진다.
             // 보안관 점 < 보트 링·체력바·거리 바 < 배너 < 게이지 < 십자선
-            Order(canvasObject, "GuardDots", "TargetRings", "BoardingAlert", "HookGauges", "ManualAim");
+            Order(combatHud, "GuardDots", "TargetRings", "BoardingAlert", "HookGauges", "ManualAim");
             VerifyIndicatorGlyphs(font);
         }
 

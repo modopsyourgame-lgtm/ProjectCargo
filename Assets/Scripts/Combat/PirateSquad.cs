@@ -123,10 +123,8 @@ namespace ProjectCargo.Combat
             }
         }
 
-        private void Start()
-        {
-            Spawn();
-        }
+        // Start에서 자동 스폰하지 않는다. 바다 무대가 상시 떠 있게 되면
+        // 항해 시작과 동시에 보트가 나타난다. 스폰은 SeaStage가 전투를 열 때만 부른다.
 
         private void Update()
         {

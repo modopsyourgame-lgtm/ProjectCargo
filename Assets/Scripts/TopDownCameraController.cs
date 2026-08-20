@@ -15,6 +15,9 @@ namespace ProjectCargo.Voyage
         public Camera targetCamera;
         public VoyageRoute route;
 
+        [Tooltip("끄면 줌·패닝·F 리셋이 전부 멈춘다. 미니맵일 때는 클릭만 받아야 한다")]
+        public bool inputEnabled = true;
+
         [Header("줌 범위 (orthographic size)")]
         public float minSize = 20f;
         public float maxSize = 100f;
@@ -42,8 +45,9 @@ namespace ProjectCargo.Voyage
 
         private void Update()
         {
-            if (targetCamera == null || Screen.width <= 0 || Screen.height <= 0)
+            if (targetCamera == null || !inputEnabled || Screen.width <= 0 || Screen.height <= 0)
             {
+                isPanning = false;
                 return;
             }
 
@@ -187,9 +191,30 @@ namespace ProjectCargo.Voyage
                 (viewportPoint.y * 2f - 1f) * halfHeight);
         }
 
-        private static Vector2 ToViewport(Vector2 screenPosition)
+        /// <summary>
+        /// 화면 픽셀을 이 카메라의 뷰포트 좌표(0~1)로 바꾼다.
+        ///
+        /// 화면을 꽉 채울 때는 화면 크기로 나누면 됐지만, 미니맵처럼 구석에 그릴 때는
+        /// 카메라의 rect 안에서의 상대 위치를 내야 한다. 화면 크기로 나누면
+        /// 커서가 미니맵 왼쪽 위에 있어도 뷰포트로는 오른쪽 위가 되어 줌·패닝이 엉뚱한 곳을 잡는다.
+        /// </summary>
+        public Vector2 ToViewport(Vector2 screenPosition)
         {
-            return new Vector2(screenPosition.x / Screen.width, screenPosition.y / Screen.height);
+            Rect pixels = targetCamera.pixelRect;
+            if (pixels.width <= 0f || pixels.height <= 0f)
+            {
+                return Vector2.zero;
+            }
+
+            return new Vector2(
+                (screenPosition.x - pixels.x) / pixels.width,
+                (screenPosition.y - pixels.y) / pixels.height);
+        }
+
+        /// <summary>커서가 이 카메라가 그려지는 영역 안에 있는지.</summary>
+        public bool ContainsScreenPoint(Vector2 screenPosition)
+        {
+            return targetCamera != null && targetCamera.pixelRect.Contains(screenPosition);
         }
     }
 }

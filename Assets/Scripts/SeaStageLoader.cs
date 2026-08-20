@@ -1,0 +1,89 @@
+using System.Collections;
+using ProjectCargo.Combat;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+namespace ProjectCargo.Voyage
+{
+    /// <summary>
+    /// 바다 무대를 출항과 함께 올리고 계약이 끝날 때까지 내리지 않는다.
+    ///
+    /// 3단계 전에는 전투 때만 올렸다 내렸다. 3인칭이 기본이 되면서 무대가 항상 필요해졌다.
+    /// 지도와 바다는 월드 좌표를 공유하지만 축척이 다르다(1 unit이 각각 1 km와 1 m) —
+    /// 서로 보이지 않는 것은 좌표가 아니라 레이어와 카메라 culling mask가 보장한다.
+    /// </summary>
+    public class SeaStageLoader : MonoBehaviour
+    {
+        [Tooltip("Additive로 올릴 바다 씬 이름. 빌드 세팅에 등록돼 있어야 한다")]
+        public string seaSceneName = "Sea";
+
+        [Tooltip("무대가 올라온 뒤 연결해 줄 대상")]
+        public CombatSession session;
+
+        public ViewDirector viewDirector;
+
+        [Tooltip("수동 조종 방향을 바다 무대의 조타에서 가져오게 연결한다")]
+        public ShipController voyageShip;
+
+        /// <summary>무대가 올라와 준비됐는지.</summary>
+        public bool IsReady { get; private set; }
+
+        /// <summary>올라온 무대. 씬이 다르므로 빌드 시점에는 연결할 수 없다.</summary>
+        public SeaStage Stage { get; private set; }
+
+        public bool IsStageLoaded => SceneManager.GetSceneByName(seaSceneName).isLoaded;
+
+        private IEnumerator Start()
+        {
+            // 에디터에서 두 씬을 함께 열어 둔 채 재생하면 이미 올라와 있다.
+            if (!IsStageLoaded)
+            {
+                AsyncOperation operation = SceneManager.LoadSceneAsync(seaSceneName, LoadSceneMode.Additive);
+                if (operation == null)
+                {
+                    Debug.LogError($"[바다] 무대를 올리지 못했다: {seaSceneName} (빌드 세팅 등록 확인)");
+                    yield break;
+                }
+
+                while (!operation.isDone)
+                {
+                    yield return null;
+                }
+            }
+
+            // 무대의 부품은 씬이 올라온 뒤에야 찾을 수 있다.
+            yield return null;
+            Bind();
+        }
+
+        /// <summary>무대의 부품을 항해 쪽에 연결한다.</summary>
+        public void Bind()
+        {
+            var stage = FindFirstObjectByType<SeaStage>(FindObjectsInactive.Include);
+            if (stage == null)
+            {
+                Debug.LogError("[바다] 무대는 올라왔는데 SeaStage를 찾지 못했다.");
+                return;
+            }
+
+            Stage = stage;
+
+            if (session != null)
+            {
+                session.stage = stage;
+            }
+
+            // 방향 주인은 하나다. 수동 조종 중 지도 위 배는 이 조타의 방향을 따른다.
+            if (voyageShip != null)
+            {
+                voyageShip.helm = stage.helm;
+            }
+
+            viewDirector?.ApplyImmediate();
+            IsReady = true;
+
+            Debug.Log($"[바다] 무대 준비 완료 — 모드 {stage.Mode} / " +
+                      $"시점 {(viewDirector != null ? viewDirector.Mode.ToString() : "미연결")}");
+        }
+    }
+}

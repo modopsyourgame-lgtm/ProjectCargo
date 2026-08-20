@@ -20,7 +20,7 @@ namespace ProjectCargo.VoyageEditor
         [MenuItem("Tools/Voyage/Run Hook Steering Check")]
         public static void Run()
         {
-            EditorSceneManager.OpenScene(CombatSceneBuilder.ScenePath, OpenSceneMode.Single);
+            EditorSceneManager.OpenScene(SeaSceneBuilder.ScenePath, OpenSceneMode.Single);
 
             var helm = Object.FindFirstObjectByType<CombatShipController>();
             var squad = Object.FindFirstObjectByType<PirateSquad>();

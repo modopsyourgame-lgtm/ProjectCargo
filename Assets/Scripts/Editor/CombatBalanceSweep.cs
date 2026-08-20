@@ -29,7 +29,7 @@ namespace ProjectCargo.VoyageEditor
         [MenuItem("Tools/Voyage/Run Combat Balance Sweep")]
         public static void Run()
         {
-            EditorSceneManager.OpenScene(CombatSceneBuilder.ScenePath, OpenSceneMode.Single);
+            EditorSceneManager.OpenScene(SeaSceneBuilder.ScenePath, OpenSceneMode.Single);
 
             var helm = Object.FindFirstObjectByType<CombatShipController>();
             var squad = Object.FindFirstObjectByType<PirateSquad>();

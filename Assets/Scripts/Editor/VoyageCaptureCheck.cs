@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
 using ProjectCargo.Voyage;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -31,7 +32,7 @@ namespace ProjectCargo.VoyageEditor
                 outputPath = Path.Combine(Path.GetTempPath(), "combat_capture.png");
             }
 
-            EditorSceneManager.OpenScene("Assets/Scenes/Combat.unity", OpenSceneMode.Single);
+            EditorSceneManager.OpenScene("Assets/Scenes/Sea.unity", OpenSceneMode.Single);
 
             var camera = UnityEngine.Object.FindFirstObjectByType<Camera>();
             if (camera == null)
@@ -204,10 +205,11 @@ namespace ProjectCargo.VoyageEditor
                     guardState.Refresh();
                 }
 
-                foreach (var hook in UnityEngine.Object.FindObjectsByType<ProjectCargo.Combat.BoardingHook>(
+                // 배치모드에서는 LateUpdate가 돌지 않아 수면이 평평한 채로 찍힌다.
+                foreach (var surface in UnityEngine.Object.FindObjectsByType<ProjectCargo.Combat.SeaSurface>(
                              FindObjectsSortMode.None))
                 {
-                    hook.RefreshVisuals();
+                    surface.Displace(12.3f);
                 }
 
                 var alert = UnityEngine.Object.FindFirstObjectByType<ProjectCargo.Combat.BoardingAlert>();
@@ -389,6 +391,126 @@ namespace ProjectCargo.VoyageEditor
         {
             string raw = Environment.GetEnvironmentVariable(variableName);
             return !string.IsNullOrEmpty(raw) && float.TryParse(raw, out float value) ? value : fallback;
+        }
+
+        /// <summary>
+        /// 경유점을 크게 꺾어 놓고 그 코너를 확대해 찍는다.
+        /// 폴리라인은 구간마다 사각형을 이어 붙이므로 바깥쪽에 홈이 남는데,
+        /// 실제로 보이는 크기인지는 값으로 잴 수 없어 그림으로 확인해야 한다.
+        /// </summary>
+        [MenuItem("Tools/Voyage/Capture Route Corner")]
+        public static void CaptureRouteCorner()
+        {
+            string outputPath = Environment.GetEnvironmentVariable("VOYAGE_CAPTURE_PATH");
+            if (string.IsNullOrEmpty(outputPath))
+            {
+                outputPath = Path.Combine(Path.GetTempPath(), "route_corner.png");
+            }
+
+            EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+
+            var route = UnityEngine.Object.FindFirstObjectByType<VoyageRoute>();
+            var renderer = UnityEngine.Object.FindFirstObjectByType<RouteRenderer>();
+            var ship = UnityEngine.Object.FindFirstObjectByType<ShipController>();
+            var camera = UnityEngine.Object.FindFirstObjectByType<Camera>();
+            if (route == null || renderer == null || camera == null)
+            {
+                Debug.LogError("[캡처] 항로 구성 요소를 찾지 못했다.");
+                return;
+            }
+
+            // 90도에 가깝게 꺾어 홈이 가장 커지는 상황을 만든다.
+            Vector3 start = route.StartPoint;
+            Vector3 end = route.EndPoint;
+            // 코너가 대시 사이 빈틈에 놓이면 홈이 아예 안 보인다. 최악의 경우를 봐야 하므로
+            // 꼭짓점까지의 호 길이가 대시 한가운데에 오도록 옆으로 밀어 가며 맞춘다.
+            float period = renderer.dashLength + renderer.gapLength;
+            float wanted = renderer.dashLength * 0.5f;
+            Vector3 corner = Vector3.Lerp(start, end, 0.5f) + new Vector3(0f, 0f, 700f);
+            float bestError = float.PositiveInfinity;
+            Vector3 bestCorner = corner;
+
+            for (int i = 0; i < 400; i++)
+            {
+                Vector3 candidate = Vector3.Lerp(start, end, 0.5f) + new Vector3(0f, 0f, 700f + i * 0.25f);
+                route.SetWaypoints(new[] { candidate });
+
+                float phase = route.CumulativeDistances[1] % period;
+                float error = Mathf.Abs(phase - wanted);
+                if (error < bestError)
+                {
+                    bestError = error;
+                    bestCorner = candidate;
+                }
+            }
+
+            corner = bestCorner;
+            route.SetWaypoints(new[] { corner });
+            Debug.Log($"[캡처] 코너 위상 — 꼭짓점까지 {route.CumulativeDistances[1]:F1} unit, " +
+                      $"주기 {period:F1} 안에서 {route.CumulativeDistances[1] % period:F1} " +
+                      $"(대시 한가운데 {wanted:F1} 목표, 오차 {bestError:F2})");
+
+            // 배는 출발지에 두고 항로 전체가 점선으로 남게 한다.
+            if (ship != null)
+            {
+                ship.ResetToStart();
+            }
+
+            // 재생 중이 아니면 RouteRenderer의 런타임 메시가 없다(Awake가 안 돈다).
+            // 같은 팩토리로 직접 구워 필터에 끼운다 — 재생 때 나오는 것과 같은 형상이다.
+            var vertices = new List<Vector3>();
+            var triangles = new List<int>();
+            VoyageMeshFactory.AppendPolylineDashes(
+                vertices, triangles, route.Points, route.CumulativeDistances,
+                0f, route.Distance, renderer.dashLength, renderer.gapLength, renderer.lineWidth);
+
+            var dashMesh = new Mesh { name = "RouteCornerPreview" };
+            VoyageMeshFactory.Fill(dashMesh, vertices, triangles);
+            renderer.remainingFilter.sharedMesh = dashMesh;
+
+            var emptyMesh = new Mesh { name = "RouteCornerEmpty" };
+            renderer.traveledFilter.sharedMesh = emptyMesh;
+
+            // 코너를 화면 가운데에 두고 바짝 당긴다.
+            camera.orthographicSize = 120f;
+            camera.transform.position = new Vector3(corner.x, camera.transform.position.y, corner.z);
+            camera.rect = new Rect(0f, 0f, 1f, 1f);
+
+            var texture = new RenderTexture(Width, Height, 24, RenderTextureFormat.ARGB32)
+            {
+                antiAliasing = 1,
+            };
+
+            if (!TryRender(camera, texture))
+            {
+                UnityEngine.Object.DestroyImmediate(texture);
+                return;
+            }
+
+            RenderTexture previous = RenderTexture.active;
+            RenderTexture.active = texture;
+
+            var image = new Texture2D(Width, Height, TextureFormat.RGB24, false);
+            image.ReadPixels(new Rect(0, 0, Width, Height), 0, 0);
+            image.Apply();
+            RenderTexture.active = previous;
+
+            File.WriteAllBytes(outputPath, image.EncodeToPNG());
+
+            float angle = Vector3.Angle(corner - start, end - corner);
+            Debug.Log($"[캡처] 코너 저장 완료: {outputPath} / 꺾인 각 {angle:F0}° / " +
+                      $"카메라 size {camera.orthographicSize:F0} (선 굵기 {renderer.lineWidth:F1} unit)");
+
+            ReportPixel(image, "코너 바깥쪽", Width / 2 + 40, Height / 2 + 40);
+            ReportPixel(image, "코너 안쪽", Width / 2 - 40, Height / 2 - 40);
+            ReportPixel(image, "선 위", Width / 2, Height / 2);
+
+            UnityEngine.Object.DestroyImmediate(image);
+            UnityEngine.Object.DestroyImmediate(texture);
+            UnityEngine.Object.DestroyImmediate(dashMesh);
+            UnityEngine.Object.DestroyImmediate(emptyMesh);
+
+            route.ClearWaypoints();
         }
 
         private static bool TryRender(Camera camera, RenderTexture texture)

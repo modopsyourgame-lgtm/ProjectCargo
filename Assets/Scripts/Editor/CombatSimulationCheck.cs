@@ -17,7 +17,7 @@ namespace ProjectCargo.VoyageEditor
         [MenuItem("Tools/Voyage/Run Combat Simulation Check")]
         public static void Run()
         {
-            EditorSceneManager.OpenScene(CombatSceneBuilder.ScenePath, OpenSceneMode.Single);
+            EditorSceneManager.OpenScene(SeaSceneBuilder.ScenePath, OpenSceneMode.Single);
 
             var helm = Object.FindFirstObjectByType<CombatShipController>();
             var rig = Object.FindFirstObjectByType<CombatCameraRig>();

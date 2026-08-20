@@ -53,20 +53,22 @@ namespace ProjectCargo.Voyage
 
         private void Rebuild(float traveledDistance)
         {
-            Vector3 origin = route.StartPoint;
-            Vector3 direction = route.Direction;
+            var points = route.Points;
+            var cumulative = route.CumulativeDistances;
             float total = route.Distance;
             float traveled = Mathf.Clamp(traveledDistance, 0f, total);
 
             vertices.Clear();
             triangles.Clear();
-            VoyageMeshFactory.AppendQuad(vertices, triangles, origin, origin + direction * traveled, lineWidth);
+            VoyageMeshFactory.AppendPolylineQuads(
+                vertices, triangles, points, cumulative, 0f, traveled, lineWidth);
             VoyageMeshFactory.Fill(traveledMesh, vertices, triangles);
 
             vertices.Clear();
             triangles.Clear();
-            VoyageMeshFactory.AppendDashes(
-                vertices, triangles, origin, direction, traveled, total, dashLength, gapLength, lineWidth);
+            VoyageMeshFactory.AppendPolylineDashes(
+                vertices, triangles, points, cumulative, traveled, total,
+                dashLength, gapLength, lineWidth);
             VoyageMeshFactory.Fill(remainingMesh, vertices, triangles);
         }
 

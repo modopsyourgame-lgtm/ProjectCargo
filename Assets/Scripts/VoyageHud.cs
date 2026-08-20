@@ -36,9 +36,10 @@ namespace ProjectCargo.Voyage
                 ? "정박 완료"
                 : FormatDuration(ship.EstimatedSecondsRemaining);
 
+            // 속도는 선속만 적는다. 남은 시간은 배속이 반영된 값이라 실제로 줄어든다.
             return $"남은 거리   {ship.RemainingDistance:F1} unit\n" +
                    $"남은 시간   {remainingTime}\n" +
-                   $"현재 속도   {ship.CurrentSpeed:F1} unit/s";
+                   $"현재 속도   {ship.CruiseSpeed:F1} unit/s";
         }
 
         /// <summary>초를 분:초로 표시한다. 1x에서 139초가 나오므로 초만 쓰면 읽기 불편하다.</summary>

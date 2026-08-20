@@ -76,18 +76,48 @@ namespace ProjectCargo.VoyageEditor
         private const float RouteDashLength = 2f * VisualScale;                   // 41.92
         private const float RouteGapLength = 1.5f * VisualScale;                  // 31.44
 
-        private const string CombatSceneName = "Combat";
+        private const string SeaSceneName = "Sea";
         private const float FadeDuration = 0.5f;
 
-        // 명세에 "항로 위 지정 지점"이라고만 되어 있어 항로를 넷으로 나눈 지점을 임시로 잡았다.
-        // 인스펙터(PirateEventScheduler)에서 바꿀 수 있다.
+        // 위험 구역이 없을 때의 대비책. 평소에는 DangerZone이 이 목록을 덮어쓴다.
         private static readonly float[] PirateTriggerProgress = { 0.25f, 0.5f, 0.75f };
+
+        // ── 위험 구역 ───────────────────────────────────────────────────
+        // 구역 셋. 직진하면 2519 km를 지나 3회, 하나만 피하면 2회, 둘을 피하면 1회다.
+        //
+        // 바깥 둘을 항구 가까이(17%·83%) 붙인 것이 핵심이다. 항로 한가운데 놓인 구역은
+        // 지렛대가 길어 거의 공짜로 비켜 갈 수 있다 — 25/50/75%에 고르게 두면
+        // 완전 우회 비용이 $1,365까지 떨어져 누구에게나 우회가 정답이 된다.
+        //
+        // 셋을 항로에서 서로 다르게 어긋내지 않으면 하나의 긴 띠와 같아져 부분 우회가 사라진다.
+        private static readonly float[] DangerFractions = { 0.17f, 0.50f, 0.83f };
+        private static readonly float[] DangerOffsets = { 60f, 260f, -60f };
+        private static readonly float[] DangerRadii = { 450f, 450f, 450f };
+        private static readonly string[] DangerNames = { "싱가포르 앞바다", "벵골만 중앙", "콜롬보 앞바다" };
+
+        private const float DangerKilometresPerEvent = 890f;
+        private const int DangerBaseEvents = 1;
+        private const int DangerMaxEvents = 4;
+        private const string DangerZoneHex = "#C23A3A";
+        private const float DangerZoneAlpha = 0.2f;
 
         private const float BaseSpeed = 1f;
         private static readonly float[] SpeedSteps = { 1f, 2f, 4f, 8f };
 
-        // 이동은 넘기는 게 이 게임의 전제라 최대 배속이 기본값이다.
-        private const int StartSpeedIndex = 3;
+        // 3단계부터 배속이 곧 시점이다. 출항은 3인칭으로 바다를 보면서 시작하고,
+        // 지루해지면 올려서 넘긴다. 넘기는 것이 기본이라는 전제는 그대로다.
+        private const int StartSpeedIndex = 0;
+
+        // 이 배속을 넘으면 지도로 넘어간다.
+        private const float MapViewThreshold = 2f;
+
+        // ── 미니맵 ──────────────────────────────────────────────────────
+        // 정사각형이라 카메라 aspect가 1이 된다. 항로 가로 반경 1330이 들어가야 하므로
+        // orthographic size도 그만큼 필요하다(세로 ±308은 여유롭게 들어간다).
+        private const float MinimapSize = 260f;
+        private const float MinimapMargin = 16f;
+        private const float MinimapOrthoSize = 1330f + CameraFocusMargin;   // 1525
+        private const float MinimapCameraDepth = 10f;
 
         private const float CameraMinSize = 20f * VisualScale;                    // 419.17
         private const float CameraMaxSize = 100f * VisualScale;                   // 2095.83
@@ -107,9 +137,11 @@ namespace ProjectCargo.VoyageEditor
         // HUD는 화면 픽셀 기준이라 축척과 무관하다.
         private const float HudBodyFontSize = 16f;
         private const float HudMultiplierFontSize = 32f;
+        private const float HudStateFontSize = 18f;
         private const float HudMargin = 16f;
 
         // ── 높이 레이어 (겹침 순서) ─────────────────────────────────────
+        private const float DangerZoneHeight = 0.02f * VisualScale;               // 0.42
         private const float RouteHeight = 0.05f * VisualScale;                    // 1.05
         private const float PortHeight = 0.10f * VisualScale;                     // 2.10
         private const float ShipHeight = 0.20f * VisualScale;                     // 4.19
@@ -169,10 +201,24 @@ namespace ProjectCargo.VoyageEditor
             CombatSession combatSession = systemsObject.AddComponent<CombatSession>();
             combatSession.ship = ship;
             combatSession.timeAccelerator = accelerator;
-            combatSession.mapCameraObject = camera.gameObject;
-            combatSession.combatSceneName = CombatSceneName;
-            combatSession.fadeImage = CreateFadeOverlay();
-            combatSession.fadeDuration = FadeDuration;
+
+            // 페이드는 전투 진입과 시점 전환이 함께 쓴다. 각자 들고 있으면 겹칠 때 깜빡인다.
+            ScreenFader fader = CreateFader(systemsObject);
+            combatSession.fader = fader;
+
+            // 배속이 곧 시점이다. 1x·2x는 3인칭, 4x·8x는 지도.
+            ViewDirector viewDirector = systemsObject.AddComponent<ViewDirector>();
+            viewDirector.timeAccelerator = accelerator;
+            viewDirector.mapThreshold = MapViewThreshold;
+            viewDirector.fader = fader;
+            combatSession.viewDirector = viewDirector;
+
+            // 바다 무대는 출항과 함께 올라와 계약이 끝날 때까지 남는다.
+            SeaStageLoader loader = systemsObject.AddComponent<SeaStageLoader>();
+            loader.voyageShip = ship;
+            loader.seaSceneName = SeaSceneName;
+            loader.session = combatSession;
+            loader.viewDirector = viewDirector;
 
             ContractSummary summary = systemsObject.AddComponent<ContractSummary>();
             summary.ship = ship;
@@ -180,13 +226,17 @@ namespace ProjectCargo.VoyageEditor
             summary.combatSession = combatSession;
             combatSession.summary = summary;
 
-            CreateContractResultPanel(systemsObject, summary, route, font);
+            ContractLedger ledger = CreateContractResultPanel(systemsObject, summary, route, font);
+
+            // 위험 구역이 조우 횟수를 정한다. 직진은 지름을 통째로 지나 3회, 완전 우회는 1회다.
+            DangerZone dangerZone = CreateDangerZone(systemsObject, route);
 
             PirateEventScheduler scheduler = systemsObject.AddComponent<PirateEventScheduler>();
             scheduler.ship = ship;
             scheduler.route = route;
             scheduler.eventHub = eventHub;
             scheduler.combatSession = combatSession;
+            scheduler.dangerZone = dangerZone;
             scheduler.triggerProgress = PirateTriggerProgress;
 
             // 테스트 전용. 정식 빌드에서는 이 한 줄과 Assets/Scripts/TestOnly 폴더를 지우면 된다.
@@ -198,7 +248,8 @@ namespace ProjectCargo.VoyageEditor
             shortcuts.enableShortcuts = true;
             RouteRenderer routeRenderer = CreateRouteRenderer(routeObject, route, ship, materials);
 
-            combatSession.sailingHudObject = CreateHud(ship, accelerator, font);
+            combatSession.sailingHudObject =
+                CreateHud(ship, accelerator, font, out TextMeshProUGUI sailingStateText);
 
             TopDownCameraController cameraController = camera.gameObject.AddComponent<TopDownCameraController>();
             cameraController.targetCamera = camera;
@@ -209,6 +260,57 @@ namespace ProjectCargo.VoyageEditor
             cameraController.mapCenter = Vector2.zero;
             cameraController.mapHalfSize = MapSize / 2f;
             cameraController.focusMargin = CameraFocusMargin;
+
+            // 미니맵은 지도 카메라를 우측 상단으로 줄여 그린 것이다. 카메라를 하나 더 두면
+            // 항로·항구·배가 두 번 그려지고 둘의 상태를 계속 맞춰 줘야 한다.
+            // 3인칭 위에 겹쳐 그려야 하므로 바다 카메라(depth 0)보다 위로 올린다.
+            camera.depth = MinimapCameraDepth;
+            camera.clearFlags = CameraClearFlags.SolidColor;
+
+            MinimapView minimap = systemsObject.AddComponent<MinimapView>();
+            minimap.mapController = cameraController;
+            minimap.viewDirector = viewDirector;
+            minimap.route = route;
+            minimap.session = combatSession;
+            minimap.size = MinimapSize;
+            minimap.margin = MinimapMargin;
+            minimap.minimapOrthoSize = MinimapOrthoSize;
+
+            // A/D를 잡아 자동 항행과 수동 조종을 가른다. 방향 자체는 바다 무대의 조타가 들고 있다.
+            SailingControl sailing = systemsObject.AddComponent<SailingControl>();
+            sailing.ship = ship;
+            sailing.route = route;
+            sailing.timeAccelerator = accelerator;
+            sailing.session = combatSession;
+            sailing.stateText = sailingStateText;
+            sailing.noticeText = CreateCenterText(font, "Route Notice Canvas", "Notice",
+                ManualNoticeFontSize, ManualNoticeOffset, 85);
+            sailing.driftText = CreateCenterText(font, "Drift Warning Canvas", "Drift",
+                DriftWarningFontSize, DriftWarningOffset, 84);
+            sailing.driftSecondsToWarn = DriftSecondsToWarn;
+            sailing.driftDistanceToWarn = DriftDistanceToWarn;
+            sailing.driftColor = ParseColor(ManualNoticeHex);
+
+            CreateMinimapShipMarker(systemsObject, minimap, cameraController, ship.transform);
+            sailing.autoColor = ParseColor(AutoSailingHex);
+            sailing.manualColor = ParseColor(PortHex);
+            sailing.noticeColor = ParseColor(ManualNoticeHex);
+
+            // 경유점 정리는 손해가 아니라 정리다. 자동 항행 표시와 같은 정보 계열 색을 쓴다.
+            sailing.infoColor = ParseColor(AutoSailingHex);
+            sailing.noticeSeconds = ManualNoticeSeconds;
+
+            ledger.ship = ship;
+
+            RouteEditor editor = CreateRouteEditor(systemsObject, route, cameraController, minimap,
+                ledger, combatSession, materials, font);
+            editor.sailing = sailing;
+            editor.dangerZone = dangerZone;
+
+            // 지도를 펴면 조타 막대를 숨긴다. 하단 항로 문구와 겹치는 자리다.
+            ShipHudGate hudGate = systemsObject.AddComponent<ShipHudGate>();
+            hudGate.minimap = minimap;
+            hudGate.loader = loader;
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             RegisterInBuildSettings();
@@ -389,7 +491,7 @@ namespace ProjectCargo.VoyageEditor
             camera.farClipPlane = CameraFarClip;
 
             // 전투 무대는 Additive로 같은 월드 좌표에 올라온다. 지도 카메라가 그걸 찍지 않도록 뺀다.
-            int combatLayer = VoyageAssetFactory.EnsureLayer(CombatSceneBuilder.CombatLayerName);
+            int combatLayer = VoyageAssetFactory.EnsureLayer(SeaSceneBuilder.SeaLayerName);
             if (combatLayer >= 0)
             {
                 camera.cullingMask &= ~(1 << combatLayer);
@@ -548,7 +650,9 @@ namespace ProjectCargo.VoyageEditor
             return SaveMesh(mesh, mesh.name);
         }
 
-        private static GameObject CreateHud(ShipController ship, TimeAccelerator accelerator, TMP_FontAsset font)
+        private static GameObject CreateHud(
+            ShipController ship, TimeAccelerator accelerator, TMP_FontAsset font,
+            out TextMeshProUGUI stateText)
         {
             var canvasObject = new GameObject("HUD Canvas");
             Canvas canvas = canvasObject.AddComponent<Canvas>();
@@ -587,9 +691,16 @@ namespace ProjectCargo.VoyageEditor
             multiplier.alignment = TextAlignmentOptions.TopLeft;
             multiplier.text = $"{SpeedSteps[StartSpeedIndex]:0.#}x";
 
+            // 자동/수동은 배속 바로 아래다. 항상 떠 있어야 지금 어느 쪽인지 알 수 있다.
+            TextMeshProUGUI state = CreateUguiText(panelObject.transform, "SailingState", HudStateFontSize, font);
+            state.alignment = TextAlignmentOptions.TopLeft;
+            state.text = "자동 항행";
+
             TextMeshProUGUI body = CreateUguiText(panelObject.transform, "Body", HudBodyFontSize, font);
             body.alignment = TextAlignmentOptions.TopLeft;
             body.text = "남은 거리   0.0 unit\n남은 시간   00:00\n현재 속도   0.0 unit/s";
+
+            stateText = state;
 
             VoyageHud hud = canvasObject.AddComponent<VoyageHud>();
             hud.ship = ship;
@@ -629,7 +740,218 @@ namespace ProjectCargo.VoyageEditor
         /// 정박 결과를 화면 가운데에 띄우는 패널. 처음에는 꺼져 있다.
         /// 전환 페이드(sortingOrder 100)보다 아래에 둬야 암전이 결과를 덮지 않는다.
         /// </summary>
-        private static void CreateContractResultPanel(
+        // ── 경유점 편집 ─────────────────────────────────────────────────
+        // 경유점은 항구(주황)와 헷갈리면 안 된다. 플레이어가 놓은 것이라는 뜻으로 하늘색을 쓴다.
+        private const string WaypointHex = "#A3DAFF";
+        private const float WaypointDiameter = 1.5f * VisualScale;    // 31.4 — 항구 안쪽 점보다 조금 크다
+        private const float WaypointGrabPixels = 14f;
+        private const int MaxWaypoints = 5;
+
+        // 자동/수동 표시와 항로 취소 알림.
+        private const string AutoSailingHex = "#A3DAFF";
+        private const string ManualNoticeHex = "#C23A3A";
+        private const float ManualNoticeSeconds = 1.6f;
+        private const float ManualNoticeFontSize = 26f;
+        private const float ManualNoticeOffset = 120f;
+
+        // 항로 이탈 경고. 수동일 때만 본다 — 경유점 우회는 값을 보고 고른 선택이다.
+        // 1x에서 초당 1 km라 90초는 90 km다. 180도 선회(60초)에는 안 뜨는 값이다.
+        private const float DriftSecondsToWarn = 90f;
+        private const float DriftDistanceToWarn = 100f;
+        private const float DriftWarningFontSize = 22f;
+        private const float DriftWarningOffset = 72f;
+
+        // 미니맵 밖으로 나간 배를 가리키는 마커.
+        private const string SpriteFolder = "Assets/UI";
+        private const float MinimapMarkerWidth = 16f;
+        private const float MinimapMarkerHeight = 18f;
+        private const float MinimapMarkerEdgeMargin = 14f;
+        private const int MinimapMarkerSortingOrder = 95;
+        private const float RouteReadoutFontSize = 20f;
+        private const float RouteReadoutBottomMargin = 32f;
+
+        /// <summary>
+        /// 위험 구역과 그 표시. 지도와 미니맵이 같은 카메라라 원판 하나면 양쪽에 다 나온다.
+        ///
+        /// 항로보다 낮게 깔아 둔다 — 위험 구역은 배경이고, 그 위에 그은 항로가 읽혀야 한다.
+        /// </summary>
+        private static DangerZone CreateDangerZone(GameObject systemsObject, VoyageRoute route)
+        {
+            DangerZone zone = systemsObject.AddComponent<DangerZone>();
+            zone.route = route;
+            zone.kilometresPerEvent = DangerKilometresPerEvent;
+            zone.baseEvents = DangerBaseEvents;
+            zone.maxEvents = DangerMaxEvents;
+            zone.PlaceOnRoute(DangerFractions, DangerOffsets, DangerRadii, DangerNames);
+
+            var holder = new GameObject("Danger Zones");
+            Material material = CreateUnlit("DangerZone", DangerZoneHex, DangerZoneAlpha);
+
+            for (int i = 0; i < zone.circles.Count; i++)
+            {
+                DangerZone.Circle circle = zone.circles[i];
+
+                // 반경이 다르면 메시도 따로 저장해야 한다. 같은 이름으로 저장하면
+                // 뒤에 만든 쪽이 앞선 에셋을 지우고 앞선 구역의 참조가 끊긴다.
+                var disc = new GameObject($"Danger Zone {i + 1}");
+                disc.transform.SetParent(holder.transform, false);
+                disc.transform.position =
+                    new Vector3(circle.center.x, DangerZoneHeight, circle.center.z);
+                disc.AddComponent<MeshFilter>().sharedMesh =
+                    SaveMesh(VoyageMeshFactory.CreateDisc(circle.radius * 2f), $"DangerZone_{i + 1}");
+
+                MeshRenderer renderer = disc.AddComponent<MeshRenderer>();
+                renderer.sharedMaterial = material;
+                renderer.shadowCastingMode = ShadowCastingMode.Off;
+                renderer.receiveShadows = false;
+            }
+
+            return zone;
+        }
+
+        /// <summary>
+        /// 경유점 표시와 편집기. 표시는 상한만큼 미리 만들어 두고 켜고 끈다.
+        /// </summary>
+        private static RouteEditor CreateRouteEditor(
+            GameObject systemsObject, VoyageRoute route, TopDownCameraController mapController,
+            MinimapView minimap, ContractLedger ledger, CombatSession session,
+            Materials materials, TMP_FontAsset font)
+        {
+            var holder = new GameObject("Waypoints");
+            Mesh dotMesh = SaveMesh(VoyageMeshFactory.CreateDisc(WaypointDiameter), "WaypointDot");
+            Material material = CreateUnlit("Waypoint", WaypointHex, 1f);
+
+            RouteEditor editor = systemsObject.AddComponent<RouteEditor>();
+            editor.route = route;
+            editor.mapController = mapController;
+            editor.minimap = minimap;
+            editor.ledger = ledger;
+            editor.session = session;
+            editor.maxWaypoints = MaxWaypoints;
+            editor.grabRadiusPixels = WaypointGrabPixels;
+            editor.markerColor = ParseColor(WaypointHex);
+            editor.draggingColor = ParseColor(PortHex);
+            editor.markers.Clear();
+
+            for (int i = 0; i < MaxWaypoints; i++)
+            {
+                var marker = new GameObject($"Waypoint_{i}");
+                marker.transform.SetParent(holder.transform, false);
+                marker.AddComponent<MeshFilter>().sharedMesh = dotMesh;
+
+                MeshRenderer renderer = marker.AddComponent<MeshRenderer>();
+                renderer.sharedMaterial = material;
+                renderer.shadowCastingMode = ShadowCastingMode.Off;
+                renderer.receiveShadows = false;
+
+                marker.SetActive(false);
+                editor.markers.Add(marker.transform);
+            }
+
+            // 우회의 대가는 찍는 순간 보여야 한다. 화면 하단 가운데에 늘 띄워 둔다.
+            var canvasObject = new GameObject("Route Readout Canvas");
+            Canvas canvas = canvasObject.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 80;
+
+            CanvasScaler scaler = canvasObject.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ConstantPixelSize;
+            scaler.scaleFactor = 1f;
+
+            TextMeshProUGUI readout =
+                CreateUguiText(canvasObject.transform, "Readout", RouteReadoutFontSize, font);
+            readout.alignment = TextAlignmentOptions.Bottom;
+            readout.text = string.Empty;
+
+            var rect = readout.rectTransform;
+            rect.anchorMin = new Vector2(0f, 0f);
+            rect.anchorMax = new Vector2(1f, 0f);
+            rect.pivot = new Vector2(0.5f, 0f);
+            rect.sizeDelta = new Vector2(0f, 40f);
+            rect.anchoredPosition = new Vector2(0f, RouteReadoutBottomMargin);
+
+            editor.readoutText = readout;
+            editor.readoutColor = ParseColor(RemainingHex);
+            editor.warningColor = ParseColor(ManualNoticeHex);
+            readout.gameObject.SetActive(false);
+            return editor;
+        }
+
+        /// <summary>화면 가운데 문구. 항로 취소 알림과 이탈 경고가 같은 틀을 쓴다.</summary>
+        private static TextMeshProUGUI CreateCenterText(
+            TMP_FontAsset font, string canvasName, string textName,
+            float fontSize, float verticalOffset, int sortingOrder)
+        {
+            var canvasObject = new GameObject(canvasName);
+            Canvas canvas = canvasObject.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = sortingOrder;
+
+            CanvasScaler scaler = canvasObject.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ConstantPixelSize;
+            scaler.scaleFactor = 1f;
+
+            TextMeshProUGUI text = CreateUguiText(canvasObject.transform, textName, fontSize, font);
+            text.alignment = TextAlignmentOptions.Center;
+            text.text = string.Empty;
+
+            // 화면 가운데서 위아래로 조금. 정가운데에 두면 3인칭에서 배와 겹친다.
+            var rect = text.rectTransform;
+            rect.anchorMin = new Vector2(0f, 0.5f);
+            rect.anchorMax = new Vector2(1f, 0.5f);
+            rect.pivot = new Vector2(0.5f, 0.5f);
+            rect.sizeDelta = new Vector2(0f, 48f);
+            rect.anchoredPosition = new Vector2(0f, verticalOffset);
+
+            text.gameObject.SetActive(false);
+            return text;
+        }
+
+        /// <summary>
+        /// 배가 미니맵 밖으로 나갔을 때 가장자리에 띄울 방향 마커.
+        /// 전투의 화면 밖 적 마커와 같은 삼각형이고, 색만 배와 같은 흰색이다.
+        /// </summary>
+        private static void CreateMinimapShipMarker(
+            GameObject systemsObject, MinimapView minimap,
+            TopDownCameraController mapController, Transform ship)
+        {
+            var canvasObject = new GameObject("Minimap Marker Canvas");
+            Canvas canvas = canvasObject.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = MinimapMarkerSortingOrder;
+
+            CanvasScaler scaler = canvasObject.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ConstantPixelSize;
+            scaler.scaleFactor = 1f;
+
+            Sprite triangle = VoyageAssetFactory.CreateTriangleSprite(
+                SpriteFolder, "MinimapShipMarker", 64);
+
+            var markerObject = new GameObject("ShipMarker", typeof(RectTransform));
+            markerObject.transform.SetParent(canvasObject.transform, false);
+
+            // 화면 좌하단을 원점으로 두고 픽셀 좌표를 그대로 쓴다.
+            var rect = (RectTransform)markerObject.transform;
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.zero;
+            rect.pivot = new Vector2(0.5f, 0.5f);
+            rect.sizeDelta = new Vector2(MinimapMarkerWidth, MinimapMarkerHeight);
+
+            Image image = markerObject.AddComponent<Image>();
+            image.sprite = triangle;
+            image.color = ParseColor(ShipHex);
+            image.raycastTarget = false;
+            markerObject.SetActive(false);
+
+            MinimapShipMarker component = systemsObject.AddComponent<MinimapShipMarker>();
+            component.minimap = minimap;
+            component.mapController = mapController;
+            component.ship = ship;
+            component.marker = rect;
+            component.edgeMargin = MinimapMarkerEdgeMargin;
+        }
+
+        private static ContractLedger CreateContractResultPanel(
             GameObject systemsObject, ContractSummary summary, VoyageRoute route, TMP_FontAsset font)
         {
             var canvasObject = new GameObject("Result Canvas");
@@ -733,6 +1055,7 @@ namespace ProjectCargo.VoyageEditor
             panel.totalScale = LedgerTotalScale;
 
             borderObject.SetActive(false);
+            return ledger;
         }
 
         /// <summary>부모를 가득 채우되 네 방향으로 여백을 준다.</summary>
@@ -742,6 +1065,15 @@ namespace ProjectCargo.VoyageEditor
             rect.anchorMax = Vector2.one;
             rect.offsetMin = new Vector2(left, bottom);
             rect.offsetMax = new Vector2(-right, -top);
+        }
+
+        /// <summary>전투 진입과 시점 전환이 함께 쓰는 페이드.</summary>
+        private static ScreenFader CreateFader(GameObject systemsObject)
+        {
+            ScreenFader fader = systemsObject.AddComponent<ScreenFader>();
+            fader.image = CreateFadeOverlay();
+            fader.halfDuration = FadeDuration * 0.5f;
+            return fader;
         }
 
         private static Image CreateFadeOverlay()
@@ -860,7 +1192,12 @@ namespace ProjectCargo.VoyageEditor
             }
             Debug.Log($"[검증] 머티리얼 참조 끊김 {brokenRenderers}건");
 
-            const string hudCharacters = "남은거리시간속도현재정박완료unit/s0123456789.:x ";
+            // HUD와 알림 문구에 실제로 쓰는 글자를 전부 넣는다. 한글 글리프가 빠지면
+            // 콘솔에는 아무 말도 없이 화면에만 빈 사각형이 나온다.
+            const string hudCharacters = "남은거리시간속도현재정박완료unit/s0123456789.:x "
+                                         + "수동조종항로취소됨멀어지고있다"
+                                         + "지나경유점개정리자행"
+                                         + "예상우회비용추가—·()+";
             Debug.Log(font.TryAddCharacters(hudCharacters, out string missing)
                 ? $"[검증] HUD 글자 {hudCharacters.Length}자 전부 렌더 가능 (폰트 {font.name})"
                 : $"[검증] 폰트에 없는 글자 있음: '{missing}'");

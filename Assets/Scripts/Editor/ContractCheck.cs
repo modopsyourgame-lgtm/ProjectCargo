@@ -21,7 +21,7 @@ namespace ProjectCargo.VoyageEditor
     public static class ContractCheck
     {
         private const float FixedStep = 1f / 60f;
-        private const string CombatScenePath = "Assets/Scenes/Combat.unity";
+        private const string CombatScenePath = "Assets/Scenes/Sea.unity";
         private const string VoyageScenePath = "Assets/Scenes/Voyage.unity";
 
         [MenuItem("Tools/Voyage/Run Contract Check")]
@@ -219,7 +219,7 @@ namespace ProjectCargo.VoyageEditor
             Stage stage, int trial)
         {
             // 씬은 이미 함께 열어 두었으므로 로드·언로드만 끈다. 상태 전이는 그대로 돈다.
-            session.loadCombatScene = false;
+            session.instantTransitions = true;
 
             ship.ResetToStart();
             scheduler.ResetTriggers();
@@ -235,7 +235,7 @@ namespace ProjectCargo.VoyageEditor
             float slowWindow = 0f;
             float slowWhileSailing = 0f;
             float transition = 0f;
-            float halfFade = session.fadeDuration * 0.5f;
+            float halfFade = session.fader != null ? session.fader.halfDuration : 0.25f;
 
             while (!ship.IsDocked && guard < 3600f)
             {
@@ -341,8 +341,9 @@ namespace ProjectCargo.VoyageEditor
 
             Debug.Log($"[계약검증] 항로 {route.Distance:F1} unit / 1x {ship.baseSpeed:F1} unit/s / " +
                       $"최대 배속 {maxMultiplier:F0}x → 이동만 {Format(sailSeconds)}");
-            Debug.Log($"[계약검증] 전환 페이드 {session.fadeDuration:F1}초 / 전투 1회당 " +
-                      $"진입 {session.fadeDuration:F1}초 + 복귀 {session.fadeDuration:F1}초");
+            float half = session.fader != null ? session.fader.halfDuration : 0.25f;
+            Debug.Log($"[계약검증] 전환 페이드 반쪽 {half:F2}초 / 전투 1회당 " +
+                      $"진입 {half * 2f:F1}초 + 복귀 {half * 2f:F1}초");
         }
 
         private static void ReportAverages(
