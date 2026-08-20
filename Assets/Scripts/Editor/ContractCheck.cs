@@ -223,6 +223,11 @@ namespace ProjectCargo.VoyageEditor
 
             ship.ResetToStart();
             scheduler.ResetTriggers();
+
+            // 선체는 계약 단위 자원이다. 전투마다가 아니라 여기서 한 번만 채운다 —
+            // 전투 시작마다 채우면 폭풍·전투 손상이 다음 사건에서 지워져 누적을 잴 수 없다.
+            stage.Helm.RestoreHull();
+            summary.helm = stage.Helm;
             summary.ResetContract();
             accelerator.SelectStep(accelerator.steps.Length - 1);
 

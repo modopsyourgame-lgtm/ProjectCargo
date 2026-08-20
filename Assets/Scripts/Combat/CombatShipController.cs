@@ -102,6 +102,7 @@ namespace ProjectCargo.Combat
 
         private void Start()
         {
+            RestoreHull();
             ResetToCruise();
         }
 
@@ -111,16 +112,28 @@ namespace ProjectCargo.Combat
             Advance(Time.deltaTime);
         }
 
-        /// <summary>전투 시작 상태. 최고 속도로 항행 중이고 타는 중앙이다.</summary>
+        /// <summary>
+        /// 전투 시작 상태. 최고 속도로 항행 중이고 타는 중앙이다.
+        ///
+        /// 내구도는 건드리지 않는다. 선체는 계약 한 판을 통틀어 하나뿐인 자원이고,
+        /// 전투마다 새것으로 돌려놓으면 폭풍이든 전투든 손상이 다음 사건에서 지워진다.
+        /// 실제로 그 탓에 수리비 칸이 계약 내내 $0이었다.
+        /// </summary>
         public void ResetToCruise()
         {
             SpeedStage = Mathf.Clamp(startStage, 0, speedStages.Length - 1);
             CurrentSpeed = TargetSpeed;
             CurrentRudder = 0f;
             TargetRudder = 0f;
-            HullIntegrity = maxHullIntegrity;
 
-            Debug.Log($"[조타] 전투 시작 — 속도 단계 {SpeedStage} ({CurrentSpeed:F1} m/s), 타 중앙");
+            Debug.Log($"[조타] 전투 시작 — 속도 단계 {SpeedStage} ({CurrentSpeed:F1} m/s), " +
+                      $"타 중앙 / 선체 {HullIntegrity:F0}/{maxHullIntegrity:F0}");
+        }
+
+        /// <summary>선체를 새것으로 되돌린다. 계약이 시작될 때만 부른다.</summary>
+        public void RestoreHull()
+        {
+            HullIntegrity = maxHullIntegrity;
         }
 
         /// <summary>

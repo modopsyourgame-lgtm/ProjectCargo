@@ -508,6 +508,7 @@ namespace ProjectCargo.VoyageEditor
             CombatShipController helm, PirateSquad squad, SecurityTeam team, BoardingSystem boarding, int seed)
         {
             helm.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+            helm.RestoreHull();
             helm.ResetToCruise();
 
             squad.sectorSeed = seed;

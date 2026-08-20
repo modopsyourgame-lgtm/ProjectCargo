@@ -85,21 +85,62 @@ namespace ProjectCargo.VoyageEditor
         // ── 위험 구역 ───────────────────────────────────────────────────
         // 구역 셋. 직진하면 2519 km를 지나 3회, 하나만 피하면 2회, 둘을 피하면 1회다.
         //
-        // 바깥 둘을 항구 가까이(17%·83%) 붙인 것이 핵심이다. 항로 한가운데 놓인 구역은
-        // 지렛대가 길어 거의 공짜로 비켜 갈 수 있다 — 25/50/75%에 고르게 두면
-        // 완전 우회 비용이 $1,365까지 떨어져 누구에게나 우회가 정답이 된다.
+        // 우회 비용은 '내가 설계한 항로'가 아니라 '경유점 5개로 낼 수 있는 최저 비용'으로 재야 한다.
+        // 그 기준으로 다시 풀어 나온 배치다. 앞선 배치(17/50/83%, 반경 450)는
+        // 완전 우회가 $5,520까지 떨어져 직진이 상위 3%만의 선택이었다.
         //
-        // 셋을 항로에서 서로 다르게 어긋내지 않으면 하나의 긴 띠와 같아져 부분 우회가 사라진다.
-        private static readonly float[] DangerFractions = { 0.17f, 0.50f, 0.83f };
-        private static readonly float[] DangerOffsets = { 60f, 260f, -60f };
-        private static readonly float[] DangerRadii = { 450f, 450f, 450f };
-        private static readonly string[] DangerNames = { "싱가포르 앞바다", "벵골만 중앙", "콜롬보 앞바다" };
+        // 작은 원 여섯 개를 항로 좌우로 엇갈리게 흩뿌린다. 큰 원 세 개가 겹쳐 붉은 띠가 되는 것이
+        // 시각적으로 걸린다는 판단에 따른 배치다 — 하나당 화면폭이 36%에서 19%로 줄었다.
+        //
+        // 대가는 분명하다. 원이 작으면 조금만 비켜도 벗어나 직진의 이점이 사라진다
+        // (직진이 유리해지는 문턱 84% -> 97%). 대신 여섯 개를 전부 벗어나기는 어려워
+        // 부분 우회가 최적인 구간이 세 배 넓어진다(폭 0.11 -> 0.35).
+        // 자주 마주치는 선택이 실제로 갈리는 쪽을 골랐다.
+        //
+        // 통과 거리는 합집합으로 세므로 겹친 자리를 두 번 세지 않는다.
+        //
+        // 우회가 싼 근본 원인은 항로가 길다는 것이고, 그건 5단계에서 계약이 여러 개
+        // 생기면 짧은 항로가 나오면서 자연히 풀린다. 지금 항로 길이나 단가를 건드리지 않는다.
+        private static readonly float[] DangerFractions =
+            { 0.13f, 0.23f, 0.53f, 0.52f, 0.84f, 0.91f };
+        private static readonly float[] DangerOffsets =
+            { 329f, -122f, -344f, 372f, 121f, -440f };
+        private static readonly float[] DangerRadii =
+            { 325f, 325f, 325f, 325f, 325f, 325f };
+        private static readonly string[] DangerNames =
+        {
+            "말라카 해협", "수마트라 앞바다", "벵골만 동부",
+            "벵골만 서부", "스리랑카 동쪽", "콜롬보 앞바다",
+        };
 
-        private const float DangerKilometresPerEvent = 890f;
+        private const float DangerKilometresPerEvent = 548f;
         private const int DangerBaseEvents = 1;
         private const int DangerMaxEvents = 4;
         private const string DangerZoneHex = "#C23A3A";
         private const float DangerZoneAlpha = 0.2f;
+
+        // ── 폭풍 구역 ───────────────────────────────────────────────────
+        // 항로 35% 지점, 항로에서 +180 km. 위험 구역 1(17%)과 2(50%) 사이라
+        // 위험 구역과 일부 겹친다 — 겹치는 자리는 둘 다 겪는다.
+        //
+        // 폭풍은 조우 횟수를 늘리지 않는다. 이미 정해진 조우 중 이 구역 안에서 터지는 것이
+        // 해적 대신 폭풍이 될 뿐이라, 계약 시간이 늘지 않는다.
+        //
+        // 붉은색은 적, 회청색은 날씨다. 같은 지도 위에서 두 종류의 위험을 색으로 가른다.
+        private static readonly float[] StormFractions = { 0.35f };
+        private static readonly float[] StormOffsets = { 180f };
+        private static readonly float[] StormRadii = { 380f };
+        private static readonly string[] StormNames = { "벵골만 저기압" };
+
+        private const string StormZoneHex = "#7A8FA6";
+        private const float StormZoneAlpha = 0.25f;
+
+        // 폭풍의 길이는 항로가 구역 안을 얼마나 지나느냐로 정해진다.
+        // 직진으로 지날 때(669 km)가 바다 무대 382 m에 해당한다 — 최선 조작으로 90초쯤이다.
+        // 얕게 스치면 짧아지지만, 들어선 이상 최소한은 겪는다.
+        private const float StormReferenceInsideKm = 669f;
+        private const float StormReferenceCrossing = 382f;
+        private const float StormMinimumCrossing = 60f;
 
         private const float BaseSpeed = 1f;
         private static readonly float[] SpeedSteps = { 1f, 2f, 4f, 8f };
@@ -142,6 +183,7 @@ namespace ProjectCargo.VoyageEditor
 
         // ── 높이 레이어 (겹침 순서) ─────────────────────────────────────
         private const float DangerZoneHeight = 0.02f * VisualScale;               // 0.42
+        private const float StormZoneHeight = 0.03f * VisualScale;                // 0.63
         private const float RouteHeight = 0.05f * VisualScale;                    // 1.05
         private const float PortHeight = 0.10f * VisualScale;                     // 2.10
         private const float ShipHeight = 0.20f * VisualScale;                     // 4.19
@@ -231,13 +273,29 @@ namespace ProjectCargo.VoyageEditor
             // 위험 구역이 조우 횟수를 정한다. 직진은 지름을 통째로 지나 3회, 완전 우회는 1회다.
             DangerZone dangerZone = CreateDangerZone(systemsObject, route);
 
+            // 폭풍 구역은 횟수가 아니라 성격을 바꾼다. 안에서 터지는 조우가 해적 대신 폭풍이 된다.
+            StormZone stormZone = CreateStormZone(systemsObject, route);
+
             PirateEventScheduler scheduler = systemsObject.AddComponent<PirateEventScheduler>();
             scheduler.ship = ship;
             scheduler.route = route;
             scheduler.eventHub = eventHub;
             scheduler.combatSession = combatSession;
             scheduler.dangerZone = dangerZone;
+            scheduler.stormZone = stormZone;
             scheduler.triggerProgress = PirateTriggerProgress;
+
+            // 폭풍은 지점이 아니라 지역이다. 구역에 들어서는 순간 시작된다.
+            StormTrigger stormTrigger = systemsObject.AddComponent<StormTrigger>();
+            stormTrigger.scheduler = scheduler;
+            stormTrigger.ship = ship;
+            stormTrigger.route = route;
+            stormTrigger.stormZone = stormZone;
+            stormTrigger.eventHub = eventHub;
+            stormTrigger.combatSession = combatSession;
+            stormTrigger.referenceInsideKm = StormReferenceInsideKm;
+            stormTrigger.referenceCrossing = StormReferenceCrossing;
+            stormTrigger.minimumCrossing = StormMinimumCrossing;
 
             // 테스트 전용. 정식 빌드에서는 이 한 줄과 Assets/Scripts/TestOnly 폴더를 지우면 된다.
             VoyageTestShortcuts shortcuts = systemsObject.AddComponent<VoyageTestShortcuts>();
@@ -306,6 +364,7 @@ namespace ProjectCargo.VoyageEditor
                 ledger, combatSession, materials, font);
             editor.sailing = sailing;
             editor.dangerZone = dangerZone;
+            editor.scheduler = scheduler;
 
             // 지도를 펴면 조타 막대를 숨긴다. 하단 항로 문구와 겹치는 자리다.
             ShipHudGate hudGate = systemsObject.AddComponent<ShipHudGate>();
@@ -799,6 +858,39 @@ namespace ProjectCargo.VoyageEditor
                     new Vector3(circle.center.x, DangerZoneHeight, circle.center.z);
                 disc.AddComponent<MeshFilter>().sharedMesh =
                     SaveMesh(VoyageMeshFactory.CreateDisc(circle.radius * 2f), $"DangerZone_{i + 1}");
+
+                MeshRenderer renderer = disc.AddComponent<MeshRenderer>();
+                renderer.sharedMaterial = material;
+                renderer.shadowCastingMode = ShadowCastingMode.Off;
+                renderer.receiveShadows = false;
+            }
+
+            return zone;
+        }
+
+        /// <summary>
+        /// 폭풍 구역과 그 표시. 위험 구역과 같은 카메라를 쓰므로 미니맵에도 함께 나온다.
+        /// 위험 구역보다 살짝 높게 깔아 겹치는 자리에서 회청색이 위에 오게 한다.
+        /// </summary>
+        private static StormZone CreateStormZone(GameObject systemsObject, VoyageRoute route)
+        {
+            StormZone zone = systemsObject.AddComponent<StormZone>();
+            zone.route = route;
+            zone.PlaceOnRoute(StormFractions, StormOffsets, StormRadii, StormNames);
+
+            var holder = new GameObject("Storm Zones");
+            Material material = CreateUnlit("StormZone", StormZoneHex, StormZoneAlpha);
+
+            for (int i = 0; i < zone.circles.Count; i++)
+            {
+                DangerZone.Circle circle = zone.circles[i];
+
+                var disc = new GameObject($"Storm Zone {i + 1}");
+                disc.transform.SetParent(holder.transform, false);
+                disc.transform.position =
+                    new Vector3(circle.center.x, StormZoneHeight, circle.center.z);
+                disc.AddComponent<MeshFilter>().sharedMesh =
+                    SaveMesh(VoyageMeshFactory.CreateDisc(circle.radius * 2f), $"StormZone_{i + 1}");
 
                 MeshRenderer renderer = disc.AddComponent<MeshRenderer>();
                 renderer.sharedMaterial = material;

@@ -62,6 +62,7 @@ namespace ProjectCargo.VoyageEditor
             var squad = UnityEngine.Object.FindFirstObjectByType<ProjectCargo.Combat.PirateSquad>();
             if (helm != null)
             {
+                helm.RestoreHull();
                 helm.ResetToCruise();
                 helm.ChangeSpeedStage(-1);
                 // 캡처는 매번 같은 그림이 나와야 이미지와 로그를 대조할 수 있다.

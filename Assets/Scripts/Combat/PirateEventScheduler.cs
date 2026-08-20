@@ -20,6 +20,9 @@ namespace ProjectCargo.Combat
         [Tooltip("위험 구역. 붙어 있으면 조우 횟수를 여기서 가져온다")]
         public DangerZone dangerZone;
 
+        [Tooltip("폭풍 구역. 발동 지점이 이 안이면 해적 대신 폭풍이 된다")]
+        public StormZone stormZone;
+
         [Tooltip("위험 구역이 없을 때 쓸 항로 진행도(0~1) 기준 발동 지점")]
         public float[] triggerProgress = { 0.25f, 0.5f, 0.75f };
 
@@ -34,6 +37,83 @@ namespace ProjectCargo.Combat
         /// <summary>지금 항로 기준으로 이번 계약에서 나올 총 횟수.</summary>
         public int PlannedEvents =>
             dangerZone != null ? dangerZone.ExpectedEvents : triggerProgress.Length;
+
+        /// <summary>
+        /// 지금 항로에서 발동 지점 중 몇 개가 폭풍인지.
+        ///
+        /// 폭풍은 조우를 늘리지 않고 성격만 바꾼다. 그래서 계약 시간이 늘지 않고,
+        /// 폭풍을 피하려 우회하면 그 지점이 구역 밖으로 나가 해적으로 되돌아간다.
+        /// </summary>
+        public int PlannedStorms()
+        {
+            if (stormZone == null)
+            {
+                return 0;
+            }
+
+            // 지점이 아니라 지역이다. 항로가 구역을 지나면 폭풍 한 번을 겪는다.
+            return stormZone.Avoided ? 0 : 1;
+        }
+
+        /// <summary>폭풍을 뺀 해적 조우 수.</summary>
+        public int PlannedPirates() => Mathf.Max(0, triggerProgress.Length - PlannedStorms());
+
+        /// <summary>
+        /// 예정된 조우 하나를 폭풍에게 넘긴다. 발동하지 않고 쓴 것으로만 표시한다.
+        ///
+        /// 폭풍은 지역 상태라 구역에 들어서는 순간 시작된다. 그런데 조우 정원은 3회로 정해져 있어,
+        /// 폭풍이 그냥 얹히면 총 4회가 된다. 그래서 폭풍이 시작될 때 예정된 지점 하나를 소비한다.
+        ///
+        /// 위치로 "구역 안 지점만 건너뛰기"를 하면 구멍이 남는다 — 구역을 얕게 스쳐서
+        /// 안에 예정된 지점이 하나도 없으면 폭풍이 정원 밖에서 하나 더 생긴다.
+        /// </summary>
+        public bool ConsumeOneTrigger()
+        {
+            if (fired == null)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < fired.Length; i++)
+            {
+                if (fired[i])
+                {
+                    continue;
+                }
+
+                fired[i] = true;
+                ConsumedCount++;
+
+                Debug.Log($"[이벤트] 발동 지점 {triggerProgress[i] * 100f:F0}%를 폭풍이 가져갔다 / " +
+                          $"남은 해적 {RemainingPirates()}회");
+                return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>폭풍이 가져간 조우 수.</summary>
+        public int ConsumedCount { get; private set; }
+
+        /// <summary>아직 남은 해적 조우 수.</summary>
+        public int RemainingPirates()
+        {
+            if (fired == null)
+            {
+                return triggerProgress.Length;
+            }
+
+            int left = 0;
+            foreach (bool done in fired)
+            {
+                if (!done)
+                {
+                    left++;
+                }
+            }
+
+            return left;
+        }
 
         private void Start()
         {
@@ -50,6 +130,7 @@ namespace ProjectCargo.Combat
         {
             fired = new bool[triggerProgress.Length];
             FiredCount = 0;
+            ConsumedCount = 0;
             plannedWhenLaid = -1;
         }
 
@@ -89,8 +170,8 @@ namespace ProjectCargo.Combat
                 }
 
                 fired[i] = true;
-                FiredCount++;
 
+                FiredCount++;
                 string reason = $"해적 조우 #{FiredCount} (진행도 {triggerProgress[i] * 100f:F0}%)";
 
                 // 허브가 배속을 1x로 되돌리고, 그다음 전투로 들어간다.
@@ -131,13 +212,16 @@ namespace ProjectCargo.Combat
             }
 
             plannedWhenLaid = planned;
-            int remaining = Mathf.Max(0, planned - FiredCount);
 
-            // 발동한 만큼은 자리를 지켜야 fired 배열의 뜻이 유지된다.
-            var next = new float[FiredCount + remaining];
+            // 발동한 것과 폭풍이 가져간 것 둘 다 '이미 쓴 자리'다.
+            // FiredCount만 세면 폭풍이 가져간 지점이 다시 살아나 정원이 늘어난다.
+            int resolved = FiredCount + ConsumedCount;
+            int remaining = Mathf.Max(0, planned - resolved);
+
+            var next = new float[resolved + remaining];
             var nextFired = new bool[next.Length];
 
-            for (int i = 0; i < FiredCount; i++)
+            for (int i = 0; i < resolved; i++)
             {
                 next[i] = i < triggerProgress.Length ? triggerProgress[i] : 0f;
                 nextFired[i] = true;
@@ -146,7 +230,7 @@ namespace ProjectCargo.Combat
             float span = 1f - progress;
             for (int i = 0; i < remaining; i++)
             {
-                next[FiredCount + i] = progress + span * (i + 1f) / (remaining + 1f);
+                next[resolved + i] = progress + span * (i + 1f) / (remaining + 1f);
             }
 
             triggerProgress = next;

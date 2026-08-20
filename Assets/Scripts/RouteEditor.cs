@@ -27,6 +27,9 @@ namespace ProjectCargo.Voyage
         [Tooltip("위험 구역. 예상 조우 횟수를 여기서 가져온다")]
         public DangerZone dangerZone;
 
+        [Tooltip("발동 지점이 폭풍인지 해적인지 가르는 쪽")]
+        public PirateEventScheduler scheduler;
+
         [Tooltip("경유점 표시. 상한만큼 미리 만들어 두고 켜고 끈다")]
         public List<Transform> markers = new List<Transform>();
 
@@ -346,9 +349,26 @@ namespace ProjectCargo.Voyage
         {
             float sailed = route.Distance;
             float detour = route.DetourDistance;
-            string encounters = dangerZone != null
-                ? $"   ·   예상 조우 {dangerZone.ExpectedEvents}회"
-                : string.Empty;
+            string encounters = string.Empty;
+            if (dangerZone != null)
+            {
+                encounters = $"   ·   예상 조우 {dangerZone.ExpectedEvents}회";
+
+                // 총 횟수만으로는 판단이 안 된다 — 해적과 폭풍은 대가의 성격이 다르고,
+                // 잘하는 사람과 못하는 사람에게 유리한 쪽이 서로 반대다.
+                if (scheduler != null && scheduler.stormZone != null)
+                {
+                    // 총계와 내역은 반드시 같은 값에서 나와야 한다.
+                    // 총계는 위험 구역이, 내역은 발동 지점 목록이 들고 있어 잠깐 어긋날 수 있다 —
+                    // 항로를 바꾼 프레임에 "2회 (해적 2 · 폭풍 1)"처럼 합이 안 맞는 문구가 나온다.
+                    int total = dangerZone.ExpectedEvents;
+                    int storms = Mathf.Clamp(scheduler.PlannedStorms(), 0, total);
+                    if (storms > 0)
+                    {
+                        encounters += $" (해적 {total - storms} · 폭풍 {storms})";
+                    }
+                }
+            }
 
             if (detour < 1f)
             {

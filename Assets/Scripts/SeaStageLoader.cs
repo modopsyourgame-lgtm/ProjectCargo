@@ -71,6 +71,21 @@ namespace ProjectCargo.Voyage
             if (session != null)
             {
                 session.stage = stage;
+
+                // 선체는 계약 단위 자원이다. 요약이 손상을 세려면 조타를 알아야 하고,
+                // 무대가 올라온 지금이 계약의 실제 시작점이다.
+                if (session.summary != null)
+                {
+                    session.summary.helm = stage.helm;
+                    session.summary.ResetContract();
+                }
+            }
+
+            // 폭풍 진행은 바다 무대에 있고, 그걸 띄우는 쪽은 항해 씬에 있다.
+            var stormTrigger = FindFirstObjectByType<StormTrigger>();
+            if (stormTrigger != null)
+            {
+                stormTrigger.storm = stage.storm;
             }
 
             // 방향 주인은 하나다. 수동 조종 중 지도 위 배는 이 조타의 방향을 따른다.

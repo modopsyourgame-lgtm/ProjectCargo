@@ -57,6 +57,27 @@ namespace ProjectCargo.VoyageEditor
         // 그때부터는 물이 수평선까지 이어진다. 어떤 유한한 평면도 그걸 덮지 못한다.
         // 그래서 거리 안개로 물을 하늘색에 녹여 평면 가장자리를 감추는 쪽으로 간다.
         // 지금 4,000 m를 1,576 m로 줄였다가 카메라를 든 뒤 다시 늘릴 이유가 없어 한 번에 잡는다.
+        // ── 폭풍 ────────────────────────────────────────────────────────
+        // 통과 거리는 최선 조작(속도 75%, 45도 틀기)으로 90초쯤 걸리도록 잡았다.
+        // 전투 한 판이 약 103초이므로 조금 짧다.
+        private const float StormCrossingDistance = 382f;
+
+        // 파도가 나갈 방향에서 어긋난 각. 0이면 정면이 곧 최선이라 판단이 없고,
+        // 90이면 정면을 보는 순간 전진이 멈춰 선택지가 아니게 된다.
+        private const float StormWaveOffset = 60f;
+
+        // 파도 방향이 흔들리는 폭과 주기. 둘이 최대 각속도를 정하고,
+        // 그 값이 "어느 속도까지 따라갈 수 있는가"를 가른다.
+        private const float StormSwingDegrees = 40f;
+        private const float StormSwingSeconds = 186f;
+
+        // 손상률 = (상수 + 속도계수 × 속도²) × 각도배수.
+        // 최선 조작(75% 속도, 45도 틀기)에서 손상 10 = 수리비 $6,000,
+        // 무개입(100% 속도, 안 틀기)에서 19 = $11,397이 되도록 잡은 값이다.
+        private const float StormBaseDamageRate = 0.0396f;
+        private const float StormSpeedDamageFactor = 0.001545f;
+        private const float StormSideMultiplier = 3.5f;
+
         private const float SeaSize = 8000f;
 
         // ── 수면 ────────────────────────────────────────────────────────
@@ -215,9 +236,10 @@ namespace ProjectCargo.VoyageEditor
         private const float BoatDetachDistance = 25f;
 
         // ── 화물선 내구도 표시 ──────────────────────────────────────────
-        // 값과 로직은 살아 있지만 지금은 깎는 쪽이 없어 100에서 고정이다.
-        // 변하지 않는 숫자를 띄워 두면 노이즈라 꺼 둔다 — 폭풍 이벤트가 들어올 때 켠다.
-        private const bool ShowHullIndicator = false;
+        // 4단계에서 켰다. 선체가 계약 단위 자원이 되어 폭풍과 전투 손상이 함께 쌓이고,
+        // 그 값이 정박 때 수리비로 청구된다 — 이제 변하는 숫자다.
+        // ShipHud 묶음 안에 있어 지도를 펴면 함께 숨는다.
+        private const bool ShowHullIndicator = true;
         private const float MaxHullIntegrity = 100f;
         private const float HullTopMargin = 28f;
         private const float HullPanelWidth = 320f;
@@ -380,6 +402,19 @@ namespace ProjectCargo.VoyageEditor
             stage.aiming = Object.FindFirstObjectByType<ManualAiming>();
             stage.combatHud = combatHud;
             stage.shipHud = shipHud;
+
+            // 폭풍은 전투와 같은 자리에서 켜고 꺼진다. 보트 대신 파도가 상대다.
+            StormRun storm = root.AddComponent<StormRun>();
+            storm.helm = helm;
+            storm.crossingDistance = StormCrossingDistance;
+            storm.waveOffsetDegrees = StormWaveOffset;
+            storm.swingDegrees = StormSwingDegrees;
+            storm.swingSeconds = StormSwingSeconds;
+            storm.baseDamageRate = StormBaseDamageRate;
+            storm.speedDamageFactor = StormSpeedDamageFactor;
+            storm.sideMultiplier = StormSideMultiplier;
+            storm.enabled = false;
+            stage.storm = storm;
 
             squad.enabled = false;
             team.enabled = false;

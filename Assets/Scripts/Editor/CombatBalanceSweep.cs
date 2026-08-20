@@ -107,6 +107,7 @@ namespace ProjectCargo.VoyageEditor
             int boatCount, int perWave, float interval, int seed)
         {
             helm.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+            helm.RestoreHull();
             helm.ResetToCruise();
 
             squad.boatCount = boatCount;

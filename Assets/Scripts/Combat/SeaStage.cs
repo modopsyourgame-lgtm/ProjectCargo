@@ -10,6 +10,9 @@ namespace ProjectCargo.Combat
 
         /// <summary>해적과 교전 중.</summary>
         Combat,
+
+        /// <summary>폭풍을 가로지르는 중. 전투 계통은 꺼져 있고 조타만 산다.</summary>
+        Storm,
     }
 
     /// <summary>
@@ -37,6 +40,9 @@ namespace ProjectCargo.Combat
         [Tooltip("타각 막대·속도·내구도. 3인칭에서만 보이고 지도를 펴면 숨는다")]
         public GameObject shipHud;
 
+        [Tooltip("폭풍 진행. 전투와 같은 자리에서 켜고 끈다")]
+        public StormRun storm;
+
         /// <summary>타각·속도 표시를 켜고 끈다. 지도를 펴면 하단 항로 문구와 겹친다.</summary>
         public void SetShipHudVisible(bool visible)
         {
@@ -51,10 +57,44 @@ namespace ProjectCargo.Combat
         /// <summary>이번 무대에서 치른 전투 횟수.</summary>
         public int CombatCount { get; private set; }
 
+        /// <summary>이번 무대에서 지나온 폭풍 횟수.</summary>
+        public int StormCount { get; private set; }
+
         private void Awake()
         {
             // 씬을 열자마자 항해 상태로 맞춘다. 빌더가 꺼 둔 것을 다시 확인하는 의미도 있다.
             ApplyMode(SeaMode.Sailing);
+        }
+
+        /// <summary>폭풍으로 들어간다. 보트는 나오지 않고 조타만 산다.</summary>
+        public void BeginStorm()
+        {
+            if (Mode != SeaMode.Sailing)
+            {
+                Debug.LogWarning($"[바다] {Mode} 상태라 폭풍 진입을 무시한다");
+                return;
+            }
+
+            StormCount++;
+            ApplyMode(SeaMode.Storm);
+            storm?.Begin();
+
+            Debug.Log($"[바다] 폭풍 시작 #{StormCount}");
+        }
+
+        /// <summary>폭풍에서 빠져나온다.</summary>
+        public void EndStorm()
+        {
+            if (Mode != SeaMode.Storm)
+            {
+                return;
+            }
+
+            storm?.Stop();
+            ApplyMode(SeaMode.Sailing);
+            helm?.SetRudderInput(0f);
+
+            Debug.Log($"[바다] 폭풍 종료 #{StormCount} — 항해 재개");
         }
 
         /// <summary>보트를 스폰하고 전투 계통을 켠다.</summary>
@@ -121,6 +161,13 @@ namespace ProjectCargo.Combat
             if (combatHud != null && combatHud.activeSelf != inCombat)
             {
                 combatHud.SetActive(inCombat);
+            }
+
+            // 폭풍 계통도 같은 방식으로 켜고 끈다. 컴포넌트를 꺼 두면 Update가 돌지 않아
+            // 항해 중에 파도가 조용히 흐르는 일이 없다.
+            if (storm != null)
+            {
+                storm.enabled = mode == SeaMode.Storm;
             }
         }
     }

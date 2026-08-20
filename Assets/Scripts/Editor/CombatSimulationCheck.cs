@@ -585,6 +585,7 @@ namespace ProjectCargo.VoyageEditor
             for (int trial = 0; trial < trials; trial++)
             {
                 helm.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+                helm.RestoreHull();
                 helm.ResetToCruise();
 
                 squad.sectorSeed = trial;
@@ -1021,6 +1022,7 @@ namespace ProjectCargo.VoyageEditor
         private static void ResetShip(CombatShipController helm)
         {
             helm.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+            helm.RestoreHull();
             helm.ResetToCruise();
         }
     }

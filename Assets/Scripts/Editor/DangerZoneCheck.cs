@@ -25,8 +25,8 @@ namespace ProjectCargo.VoyageEditor
         private const float NoInterventionRaids = 1.2f;
 
         // 설계 단계에서 계산한 목표. 실제 경유점 항로가 이 근처로 나와야 한다.
-        private const float PlannedPartialCost = 4393f;
-        private const float PlannedFullCost = 8786f;
+        private const float PlannedPartialCost = 654f;
+        private const float PlannedFullCost = 6938f;
 
         [MenuItem("Tools/Voyage/Run Danger Zone Check")]
         public static void Run()
@@ -70,8 +70,10 @@ namespace ProjectCargo.VoyageEditor
                           $"반경 {c.radius:F0} km / 항구까지 여유 {toStart:F0} · {toEnd:F0} km");
             }
 
-            // 겹치면 통과 거리가 두 번 세어져 조우 횟수가 부풀려진다.
-            bool separated = true;
+            // 구역은 겹쳐도 된다. 겹침을 금지하면 원을 키울 수 없고, 원이 작으면
+            // 조금만 비켜도 벗어나 우회가 거의 공짜가 된다.
+            // 대신 겹친 자리를 두 번 세지 않는지를 확인해야 한다.
+            bool overlapping = false;
             for (int a = 0; a < zone.circles.Count; a++)
             {
                 for (int b = a + 1; b < zone.circles.Count; b++)
@@ -79,14 +81,43 @@ namespace ProjectCargo.VoyageEditor
                     float gap = zone.OverlapGap(a, b);
                     if (gap < 0f)
                     {
-                        separated = false;
+                        overlapping = true;
                     }
 
-                    Debug.Log($"[위험구역] {a + 1}↔{b + 1} 간격 {gap:F0} km");
+                    Debug.Log($"[위험구역] {a + 1}↔{b + 1} 간격 {gap:F0} km " +
+                              $"({(gap < 0f ? "겹침" : "떨어짐")})");
                 }
             }
 
-            Debug.Log($"[위험구역] 구역끼리 겹치지 않음 — {(separated ? "통과" : "실패")}");
+            // 원별 합이 합집합보다 크면 겹친 만큼 두 번 세고 있다는 뜻이다.
+            float perCircle = 0f;
+            foreach (DangerZone.Circle circle in zone.circles)
+            {
+                perCircle += zone.MeasureInside(circle, route.Points);
+            }
+
+            float union = zone.InsideDistance;
+
+            // 겹치더라도 그 겹친 자리를 항로가 지나지 않으면 합집합과 원별 합이 같다.
+            // 그래서 "겹치면 반드시 작아야 한다"고 단언하면 안 된다 — 커지지만 않으면 된다.
+            bool unionOk = union <= perCircle + 0.5f;
+
+            Debug.Log($"[위험구역] 통과 거리 — 합집합 {union:F0} km / 원별 합 {perCircle:F0} km / " +
+                      $"겹침 {(overlapping ? "있음" : "없음")} / " +
+                      $"{(unionOk ? "통과 (두 번 세지 않는다)" : "실패 (겹친 자리를 두 번 셌다)")}");
+
+            // 직진 항로가 실제로 지나는 구역이 몇 개인지. 나머지는 우회로를 막는 벽으로만 쓰인다.
+            int crossed = 0;
+            foreach (DangerZone.Circle circle in zone.circles)
+            {
+                if (zone.MeasureInside(circle, route.Points) > 1f)
+                {
+                    crossed++;
+                }
+            }
+
+            Debug.Log($"[위험구역] 직진이 지나는 구역 — {crossed}/{zone.circles.Count}개 " +
+                      $"(나머지는 우회로를 막는 자리다)");
         }
 
         /// <summary>통과 거리 계산이 맞는지. 해석해를 표본 계산과 대조한다.</summary>
@@ -224,33 +255,37 @@ namespace ProjectCargo.VoyageEditor
             float contractKm = route.ContractDistance;
             float shipping = contractKm * ledger.shippingPerKm;
 
-            // 바깥 두 구역(항구 앞)이 비켜 가기 비싸다. 부분 우회는 그중 하나만 피한다.
-            var tiers = new (string Name, int[] Avoid)[]
-            {
-                ("직진", new int[0]),
-                ("부분 우회", new[] { 0 }),
-                ("완전 우회", new[] { 0, 2 }),
-            };
-
+            // 세 칸의 값은 '가능한 최저 비용'으로 잰다.
+            // 내가 그린 우회 항로의 비용을 재면 플레이어가 더 싼 길을 찾는 순간 균형이 무너진다.
             var measured = new List<(string Name, float Km, int Events, float Cost)>();
 
-            foreach ((string name, int[] avoid) in tiers)
+            route.ClearWaypoints();
+            measured.Add(("직진", route.Distance, zone.ExpectedEvents, 0f));
+            Debug.Log($"[위험구역] 직진 — 항행 {route.Distance:N0} km / " +
+                      $"통과 {zone.InsideDistance:F0} km / 조우 {zone.ExpectedEvents}회");
+            Debug.Log($"[위험구역] 직진 문구 — {editor.BuildReadout()}");
+
+            var targets = new (string Name, int Events)[] { ("부분 우회", 2), ("완전 우회", 1) };
+            foreach ((string name, int events) in targets)
             {
-                route.ClearWaypoints();
-                if (avoid.Length > 0 && !BuildAvoidingRoute(zone, route, avoid))
+                float limit = (events - zone.baseEvents + 1) * zone.kilometresPerEvent;
+                List<Vector3> best = RouteOptimizer.Minimise(
+                    route, () => zone.InsideDistance, limit, editor.maxWaypoints, restarts: 40);
+
+                if (best == null)
                 {
-                    Debug.Log($"[위험구역] {name} — 경유점 {editor.maxWaypoints}개로 그릴 수 없다 / 실패");
+                    Debug.Log($"[위험구역] {name} — 경유점 {editor.maxWaypoints}개로 도달할 수 없다 / 실패");
                     continue;
                 }
 
+                route.SetWaypoints(best);
                 float km = route.Distance;
                 float cost = (km - contractKm) * perKm;
-                int events = zone.ExpectedEvents;
-                measured.Add((name, km, events, cost));
+                measured.Add((name, km, zone.ExpectedEvents, cost));
 
-                Debug.Log($"[위험구역] {name} — 경유점 {route.waypoints.Count}개 / " +
+                Debug.Log($"[위험구역] {name} (최저) — 경유점 {best.Count}개 / " +
                           $"항행 {km:N0} km (+{km - contractKm:N0}) / " +
-                          $"통과 {zone.InsideDistance:F0} km / 조우 {events}회 / " +
+                          $"통과 {zone.InsideDistance:F0} km / 조우 {zone.ExpectedEvents}회 / " +
                           $"추가 비용 {ContractLedger.FormatAmount(-cost)}");
                 Debug.Log($"[위험구역] {name} 문구 — {editor.BuildReadout()}");
             }
@@ -336,18 +371,31 @@ namespace ProjectCargo.VoyageEditor
                       $"[{string.Join(", ", System.Array.ConvertAll(triggers, t => t.ToString("F3")))}] " +
                       $"(기대 0.250, 0.500, 0.750) / {(ok ? "통과" : "실패")}");
 
-            if (BuildAvoidingRoute(zone, route, new[] { 0 }))
+            // 우회 항로도 최저 비용으로 찾는다. 특정 구역을 감싸 도는 방식은
+            // 그 구역이 애초에 항로에 걸리지 않으면 아무것도 바꾸지 못한다.
+            foreach (int target in new[] { 2, 1 })
             {
+                route.ClearWaypoints();
+                scheduler.ResetTriggers();
                 scheduler.Evaluate();
-                Debug.Log($"[위험구역] 부분 우회 후 발동 지점 — {scheduler.triggerProgress.Length}개 (기대 2) / " +
-                          $"{(scheduler.triggerProgress.Length == 2 ? "통과" : "실패")}");
-            }
 
-            if (BuildAvoidingRoute(zone, route, new[] { 0, 2 }))
-            {
+                float limit = (target - zone.baseEvents + 1) * zone.kilometresPerEvent;
+                List<Vector3> best = RouteOptimizer.Minimise(
+                    route, () => zone.InsideDistance, limit);
+
+                if (best == null)
+                {
+                    Debug.Log($"[위험구역] {target}회 항로를 찾지 못했다 / 실패");
+                    continue;
+                }
+
+                route.SetWaypoints(best);
+                scheduler.ResetTriggers();
                 scheduler.Evaluate();
-                Debug.Log($"[위험구역] 완전 우회 후 발동 지점 — {scheduler.triggerProgress.Length}개 (기대 1) / " +
-                          $"{(scheduler.triggerProgress.Length == 1 ? "통과" : "실패")}");
+
+                int laid = scheduler.triggerProgress.Length;
+                Debug.Log($"[위험구역] {target}회 항로에서 발동 지점 — {laid}개 (기대 {target}) / " +
+                          $"{(laid == target ? "통과" : "실패")}");
             }
 
             route.ClearWaypoints();

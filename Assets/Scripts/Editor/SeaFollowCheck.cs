@@ -36,6 +36,7 @@ namespace ProjectCargo.VoyageEditor
 
             CombatShipController helm = stage.helm;
             stage.BeginCombat();
+            helm.RestoreHull();
             helm.ResetToCruise();
 
             float worst = 0f;

@@ -73,19 +73,116 @@ namespace ProjectCargo.Voyage
             return Mathf.Clamp(baseEvents + Mathf.Max(0, extra), baseEvents, maxEvents);
         }
 
-        /// <summary>폴리라인이 구역 안을 지나는 총 길이. 모든 구역을 합한다.</summary>
+        /// <summary>
+        /// 폴리라인이 구역 안을 지나는 총 길이. 겹치는 자리는 한 번만 센다.
+        ///
+        /// 원마다 따로 재서 더하면 두 구역이 겹친 자리를 두 번 센다. 그러면 같은 항로가
+        /// 구역 배치에 따라 다른 값을 내고, 화면에 보이는 붉은 넓이와 셈이 어긋난다.
+        /// 3-6에서 겹침을 아예 금지했던 것도 이 때문이었는데, 금지하면 원을 크게 키울 수 없어
+        /// 우회가 너무 싸진다. 합집합으로 세면 겹쳐도 값이 정확해진다.
+        /// </summary>
         public float MeasureInside(IReadOnlyList<Vector3> points)
         {
             float total = 0f;
-            for (int c = 0; c < circles.Count; c++)
+            for (int i = 0; i < points.Count - 1; i++)
             {
-                for (int i = 0; i < points.Count - 1; i++)
-                {
-                    total += SegmentInside(circles[c], points[i], points[i + 1]);
-                }
+                total += UnionInside(points[i], points[i + 1]);
             }
 
             return total;
+        }
+
+        /// <summary>선분 하나가 모든 구역의 합집합 안에 있는 길이.</summary>
+        public float UnionInside(Vector3 from, Vector3 to)
+        {
+            float length = Vector3.Distance(
+                new Vector3(from.x, 0f, from.z), new Vector3(to.x, 0f, to.z));
+            if (length < 1e-6f || circles.Count == 0)
+            {
+                return 0f;
+            }
+
+            spans ??= new List<Vector2>();
+            spans.Clear();
+
+            foreach (Circle circle in circles)
+            {
+                if (SegmentSpan(circle.center, circle.radius, from, to, out Vector2 span))
+                {
+                    spans.Add(span);
+                }
+            }
+
+            if (spans.Count == 0)
+            {
+                return 0f;
+            }
+
+            spans.Sort((a, b) => a.x.CompareTo(b.x));
+
+            float covered = 0f;
+            float low = spans[0].x;
+            float high = spans[0].y;
+
+            for (int i = 1; i < spans.Count; i++)
+            {
+                if (spans[i].x > high)
+                {
+                    covered += high - low;
+                    low = spans[i].x;
+                    high = spans[i].y;
+                }
+                else if (spans[i].y > high)
+                {
+                    high = spans[i].y;
+                }
+            }
+
+            covered += high - low;
+            return covered * length;
+        }
+
+        // 합집합 계산에서 매 프레임 새 리스트를 만들지 않도록 재사용한다.
+        private List<Vector2> spans;
+
+        /// <summary>선분이 원을 지나는 구간을 0~1 매개변수로. 지나지 않으면 false.</summary>
+        public static bool SegmentSpan(
+            Vector3 center, float radius, Vector3 from, Vector3 to, out Vector2 span)
+        {
+            span = Vector2.zero;
+
+            Vector2 a = new Vector2(from.x, from.z);
+            Vector2 b = new Vector2(to.x, to.z);
+            Vector2 c = new Vector2(center.x, center.z);
+
+            Vector2 d = b - a;
+            float qa = Vector2.Dot(d, d);
+            if (qa < 1e-12f)
+            {
+                return false;
+            }
+
+            Vector2 f = a - c;
+            float qb = 2f * Vector2.Dot(f, d);
+            float qc = Vector2.Dot(f, f) - radius * radius;
+
+            float discriminant = qb * qb - 4f * qa * qc;
+            if (discriminant <= 0f)
+            {
+                return false;
+            }
+
+            float root = Mathf.Sqrt(discriminant);
+            float enter = Mathf.Max(0f, (-qb - root) / (2f * qa));
+            float exit = Mathf.Min(1f, (-qb + root) / (2f * qa));
+
+            if (exit <= enter)
+            {
+                return false;
+            }
+
+            span = new Vector2(enter, exit);
+            return true;
         }
 
         /// <summary>이 구역 하나만 놓고 본 통과 거리.</summary>
@@ -109,9 +206,15 @@ namespace ProjectCargo.Voyage
         /// </summary>
         public float SegmentInside(Circle circle, Vector3 from, Vector3 to)
         {
+            return SegmentInside(circle.center, circle.radius, from, to);
+        }
+
+        /// <summary>원 하나와 선분의 겹침 길이. 폭풍 구역도 같은 계산을 쓴다.</summary>
+        public static float SegmentInside(Vector3 center, float radius, Vector3 from, Vector3 to)
+        {
             Vector2 a = new Vector2(from.x, from.z);
             Vector2 b = new Vector2(to.x, to.z);
-            Vector2 c = new Vector2(circle.center.x, circle.center.z);
+            Vector2 c = new Vector2(center.x, center.z);
 
             Vector2 d = b - a;
             float length = d.magnitude;
@@ -123,7 +226,7 @@ namespace ProjectCargo.Voyage
             Vector2 f = a - c;
             float qa = Vector2.Dot(d, d);
             float qb = 2f * Vector2.Dot(f, d);
-            float qc = Vector2.Dot(f, f) - circle.radius * circle.radius;
+            float qc = Vector2.Dot(f, f) - radius * radius;
 
             float discriminant = qb * qb - 4f * qa * qc;
             if (discriminant <= 0f)

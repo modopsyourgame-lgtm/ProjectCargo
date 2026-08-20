@@ -17,6 +17,10 @@ namespace ProjectCargo.Combat
         public TimeAccelerator timeAccelerator;
         public CombatSession combatSession;
 
+        [Tooltip("선체를 들고 있는 조타. 손상을 여기서 읽는다")]
+        [ProjectCargo.RuntimeBound("바다 무대가 다른 씬이라 SeaStageLoader.Bind가 채운다")]
+        public CombatShipController helm;
+
         /// <summary>전투 한 번의 결말.</summary>
         public class CombatRecord
         {
@@ -57,13 +61,19 @@ namespace ProjectCargo.Combat
         /// <summary>이번 계약에서 약탈당한 총 횟수.</summary>
         public int TotalRaided { get; private set; }
 
-        /// <summary>이번 계약의 누적 선체 손상. 지금은 깎는 쪽이 없어 항상 0이다.</summary>
+        /// <summary>이번 계약의 누적 선체 손상. 전투와 폭풍이 함께 쌓인다.</summary>
         public float TotalHullDamage { get; private set; }
+
+        /// <summary>전투 밖에서 입은 손상. 지금은 폭풍이 유일하다.</summary>
+        public float StormHullDamage { get; private set; }
 
         public bool IsFinished { get; private set; }
 
         private CombatRecord pending;
         private float combatClock;
+
+        // 직전에 본 선체 값. 여기서 줄어든 만큼을 손상으로 센다.
+        private float lastHullIntegrity = -1f;
 
         private void Start()
         {
@@ -85,9 +95,61 @@ namespace ProjectCargo.Combat
             AcceleratedSailingSeconds = 0f;
             TotalRaided = 0;
             TotalHullDamage = 0f;
+            StormHullDamage = 0f;
             IsFinished = false;
             pending = null;
             combatClock = 0f;
+
+            // 계약이 시작될 때만 선체를 새것으로 돌린다.
+            if (helm != null)
+            {
+                helm.RestoreHull();
+                lastHullIntegrity = helm.HullIntegrity;
+            }
+            else
+            {
+                lastHullIntegrity = -1f;
+            }
+        }
+
+        /// <summary>
+        /// 선체가 줄어든 만큼을 센다.
+        ///
+        /// 전투가 끝날 때 "최대 − 현재"로 재던 방식은 선체가 전투마다 새것으로 돌아간다는
+        /// 전제 위에 있었다. 계약 단위 자원이 되면 그 식은 이전 전투의 손상까지 다시 세어 버린다.
+        /// 줄어든 순간을 그때그때 더하면 전투든 폭풍이든 같은 방식으로 잡힌다.
+        /// </summary>
+        private void TrackHullDamage()
+        {
+            if (helm == null)
+            {
+                return;
+            }
+
+            if (lastHullIntegrity < 0f)
+            {
+                lastHullIntegrity = helm.HullIntegrity;
+                return;
+            }
+
+            float lost = lastHullIntegrity - helm.HullIntegrity;
+            lastHullIntegrity = helm.HullIntegrity;
+
+            if (lost <= 0f)
+            {
+                return;
+            }
+
+            TotalHullDamage += lost;
+
+            if (pending != null)
+            {
+                pending.HullDamage += lost;
+            }
+            else
+            {
+                StormHullDamage += lost;
+            }
         }
 
         /// <summary>한 스텝 진행한다. 재생 없이 계약 한 판을 돌릴 수 있게 Update와 분리했다.</summary>
@@ -106,6 +168,7 @@ namespace ProjectCargo.Combat
             }
 
             TotalSeconds += deltaTime;
+            TrackHullDamage();
 
             // 항해가 멈춰 있으면 전투 구간이다. 페이드 중에도 멈춰 있으므로 전환 시간이 함께 잡힌다.
             bool sailing = !ship.IsPaused;
@@ -158,12 +221,7 @@ namespace ProjectCargo.Combat
                                       $"{squad.SectorName(squad.SectorOrder[2])}";
             }
 
-            if (squad != null && squad.ship != null)
-            {
-                pending.HullDamage = squad.ship.maxHullIntegrity - squad.ship.HullIntegrity;
-                TotalHullDamage += pending.HullDamage;
-            }
-
+            // 손상은 TrackHullDamage가 줄어든 순간마다 이미 더해 두었다.
             TotalRaided += pending.Raided;
             combats.Add(pending);
             pending = null;

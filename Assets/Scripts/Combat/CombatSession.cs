@@ -57,6 +57,19 @@ namespace ProjectCargo.Combat
         private CombatResolution resolution;
 
         /// <summary>전투를 시작한다. 항해는 멈추고, 끝날 때까지 항로가 흐르지 않는다.</summary>
+        /// <summary>이번 사건이 폭풍인지. 진입할 때 정해지고 끝날 때까지 유지된다.</summary>
+        public bool IsStorm { get; private set; }
+
+        /// <summary>
+        /// 폭풍으로 들어간다. 멈춤·페이드·HUD 전환은 전투와 똑같이 쓴다 —
+        /// 플레이어에게는 "항해가 멈추고 화면이 바뀌는 사건"이라는 점이 같기 때문이다.
+        /// </summary>
+        public void BeginStorm(string reason)
+        {
+            IsStorm = true;
+            BeginCombat(reason);
+        }
+
         public void BeginCombat(string reason)
         {
             if (Phase != VoyagePhase.Sailing)
@@ -143,6 +156,18 @@ namespace ProjectCargo.Combat
                 return;
             }
 
+            // 폭풍은 결말이 아니라 통과로 끝난다. 끝을 묻는 상대가 다르다.
+            if (IsStorm)
+            {
+                StormRun storm = stage != null ? stage.storm : null;
+                if (storm != null && storm.IsFinished)
+                {
+                    EndCombat("폭풍 통과");
+                }
+
+                return;
+            }
+
             resolution ??= FindFirstObjectByType<CombatResolution>();
 
             if (resolution != null && resolution.IsFinished)
@@ -154,7 +179,15 @@ namespace ProjectCargo.Combat
         private void EnterCombatPhase()
         {
             SetSailingHudActive(false);
-            stage?.BeginCombat();
+
+            if (IsStorm)
+            {
+                stage?.BeginStorm();
+            }
+            else
+            {
+                stage?.BeginCombat();
+            }
 
             // 전투는 1x라 시점이 이미 3인칭이지만, 전환이 겹치지 않게 즉시 맞춰 둔다.
             viewDirector?.ApplyImmediate();
@@ -165,7 +198,15 @@ namespace ProjectCargo.Combat
 
         private void ExitCombatPhase(string outcome)
         {
-            stage?.EndCombat();
+            if (IsStorm)
+            {
+                stage?.EndStorm();
+            }
+            else
+            {
+                stage?.EndCombat();
+            }
+
             SetSailingHudActive(true);
 
             ship.IsPaused = false;
@@ -178,6 +219,7 @@ namespace ProjectCargo.Combat
             }
 
             viewDirector?.ApplyImmediate();
+            IsStorm = false;
 
             // 전투 중 항해가 정말 멈춰 있었는지는 눈으로 볼 수 없어 여기서 값으로 남긴다.
             float drift = Mathf.Abs(ship.TraveledDistance - ProgressAtCombatStart);

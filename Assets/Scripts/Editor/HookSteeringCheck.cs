@@ -292,8 +292,10 @@ namespace ProjectCargo.VoyageEditor
             hull.ResetIndicator();
             bool hidden = hull.root == null || !hull.root.gameObject.activeSelf;
 
+            // 4단계에서 켰다. 선체가 계약 단위 자원이 되어 폭풍과 전투 손상이 함께 쌓이고,
+            // 정박 때 수리비로 청구된다 — 더는 100에 고정된 숫자가 아니다.
             Debug.Log($"[조타검증] 내구도 표시 — 켜짐 {hull.showIndicator} / 화면에 있음 {!hidden} / " +
-                      $"{(!hull.showIndicator && hidden ? "통과 (숨김)" : "실패")}");
+                      $"{(hull.showIndicator && !hidden ? "통과 (표시)" : "실패")}");
 
             // 전투 한 판을 돌려도 값이 그대로여야 한다. 깎는 쪽을 전부 지웠기 때문이다.
             Prepare(helm, squad, team, boarding, seed: 0);
@@ -561,6 +563,7 @@ namespace ProjectCargo.VoyageEditor
             CombatShipController helm, PirateSquad squad, SecurityTeam team, BoardingSystem boarding, int seed)
         {
             helm.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+            helm.RestoreHull();
             helm.ResetToCruise();
             squad.sectorSeed = seed;
             squad.Spawn();
