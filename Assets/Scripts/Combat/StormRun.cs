@@ -40,8 +40,32 @@ namespace ProjectCargo.Combat
         /// <summary>나갈 방향으로 나아간 거리 (m).</summary>
         public float Crossed { get; private set; }
 
-        /// <summary>0~1. 화면 표시가 쓴다.</summary>
-        public float Progress => crossingDistance <= 0f ? 1f : Mathf.Clamp01(Crossed / crossingDistance);
+        /// <summary>
+        /// 아직 건너야 할 거리 (m). 항로를 다시 그리면 여기서 다시 잡힌다.
+        ///
+        /// 폭풍이 끝나는 기준은 이 값이 0이 되는 것 — 즉 배가 실제로 구역을 벗어나는 것이다.
+        /// 한때는 "이미 건넌 거리 >= 새로 계산한 통과 거리"로 끝냈는데, 그러면 구역 한복판에서
+        /// 탈출선을 그리는 순간 폭풍이 사라졌다. 항로를 고쳐 그린 것과 실제로 빠져나온 것은 다르다.
+        /// </summary>
+        public float RemainingCrossing { get; private set; }
+
+        /// <summary>앞으로 더 입을 손상. 항로가 바뀌면 남은 항로가 구역을 지나는 만큼으로 다시 잡힌다.</summary>
+        public float RemainingDamage { get; private set; }
+
+        /// <summary>
+        /// 0~1. 화면 표시가 쓴다.
+        ///
+        /// 지나온 거리와 남은 거리의 비로 낸다. 탈출선을 그려 남은 거리가 줄면 진행률이 뛰는데,
+        /// 그게 맞다 — "훨씬 가까워졌다"가 플레이어가 알아야 할 소식이다.
+        /// </summary>
+        public float Progress
+        {
+            get
+            {
+                float span = Crossed + RemainingCrossing;
+                return span <= 0f ? 1f : Mathf.Clamp01(Crossed / span);
+            }
+        }
 
         /// <summary>이번 폭풍에서 지금까지 입은 손상.</summary>
         public float Damage { get; private set; }
@@ -64,6 +88,10 @@ namespace ProjectCargo.Combat
             Elapsed = 0f;
             Crossed = 0f;
             Damage = 0f;
+            RemainingCrossing = crossingDistance;
+            RemainingDamage = totalDamage;
+            plannedCrossing = crossingDistance;
+            plannedDamage = totalDamage;
             IsRunning = true;
             IsFinished = false;
 
@@ -94,62 +122,74 @@ namespace ProjectCargo.Combat
             float step = Mathf.Max(0f, ExitSpeed) * deltaTime;
 
             // 손상은 "남은 거리에 남은 손상을 나눠 준다"로 센다.
-            // 폭풍 중에 항로를 다시 그려 남은 통과 거리가 줄면 남은 손상도 함께 줄어야 하기 때문이다.
-            // 항로를 건드리지 않으면 이 비율은 진입 때의 totalDamage/crossingDistance와 정확히 같다 —
-            // Damage = totalDamage x Crossed/crossingDistance 이므로 약분된다.
-            float remainingCrossing = crossingDistance - Crossed;
-            float remainingDamage = Mathf.Max(0f, totalDamage - Damage);
-            float share = remainingCrossing <= 1e-4f
-                ? remainingDamage
-                : Mathf.Min(remainingDamage, remainingDamage * step / remainingCrossing);
+            // 항로를 건드리지 않으면 이 비율은 진입 때의 totalDamage/crossingDistance와 같다.
+            float share = RemainingCrossing <= 1e-4f
+                ? RemainingDamage
+                : Mathf.Min(RemainingDamage, RemainingDamage * step / RemainingCrossing);
 
             Crossed += step;
+            RemainingCrossing -= step;
 
             if (share > 0f)
             {
                 Damage += share;
+                RemainingDamage -= share;
                 helm?.TakeHullDamage(share);
             }
 
-            if (Crossed >= crossingDistance)
+            // 끝나는 기준은 오직 이것 하나다 — 남은 거리를 실제로 다 건넜는가.
+            if (RemainingCrossing <= 0f)
             {
                 Finish();
             }
         }
 
         /// <summary>
-        /// 폭풍 중에 항로가 바뀌었을 때 남은 통과 거리와 손상 총량을 다시 잡는다.
+        /// 폭풍 중에 항로가 바뀌었을 때, 여기서부터 나가는 데 필요한 거리와 손상을 다시 잡는다.
         ///
-        /// 이미 건넌 거리와 이미 입은 손상은 되돌리지 않는다 — 지나온 몫은 이미 치른 것이다.
-        /// 그래서 새 계획이 이미 치른 것보다 짧으면 그 자리에서 폭풍이 끝난다.
+        /// 두 질문을 분리한다. "얼마나 맞을지"는 항로가 정하고, "지금 폭풍 안인지"는 위치가 정한다.
+        /// 그래서 여기서는 남은 몫만 갈아 끼우고 폭풍을 끝내지 않는다 — 끝은 Advance가
+        /// 남은 거리를 다 건넜을 때만 낸다. 그려 놓고도 아직 나가는 중인 상태가 그렇게 생긴다.
         ///
-        /// 진입 순간에 못 박아 두면 "앞이 안 보인다 → 지도를 본다 → 탈출 경로를 그린다"가
-        /// 성립하지 않는다. 지도에서 그린 것이 결과를 바꿔야 지도를 볼 이유가 생긴다.
+        /// 이미 건넌 거리와 이미 입은 손상은 그대로 둔다. 지나온 몫은 이미 치른 것이다.
         /// </summary>
-        public void Replan(float crossing, float total)
+        public void Replan(float crossing, float remainingDamage)
         {
             if (!IsRunning || IsFinished)
             {
                 return;
             }
 
-            crossingDistance = Mathf.Max(0f, crossing);
-            totalDamage = Mathf.Max(total, Damage);
-
-            if (Crossed >= crossingDistance)
+            // 매 프레임 같은 값이 들어온다. 그때마다 다시 잡으면 남은 거리가 줄지 않아
+            // 폭풍이 영원히 끝나지 않는다 — 항로가 실제로 바뀐 순간에만 갈아 끼운다.
+            if (Mathf.Abs(crossing - plannedCrossing) < 0.5f
+                && Mathf.Abs(remainingDamage - plannedDamage) < 0.001f)
             {
-                Finish();
+                return;
             }
+
+            plannedCrossing = crossing;
+            plannedDamage = remainingDamage;
+            RemainingCrossing = Mathf.Max(0f, crossing);
+            RemainingDamage = Mathf.Max(0f, remainingDamage);
+
+            Debug.Log($"[폭풍] 항로 변경 — 남은 거리 {RemainingCrossing:F0} m / " +
+                      $"남은 손상 {RemainingDamage:F2} / 이미 입은 {Damage:F2}");
         }
+
+        // 마지막으로 갈아 끼운 계획. 같은 값이 다시 들어왔는지 가리는 데만 쓴다.
+        private float plannedCrossing;
+        private float plannedDamage;
 
         private void Finish()
         {
-            Crossed = crossingDistance;
+            RemainingCrossing = 0f;
+            RemainingDamage = 0f;
             IsRunning = false;
             IsFinished = true;
 
-            Debug.Log($"[폭풍] 통과 — {Elapsed:F0}초 / 손상 {Damage:F1} / 총량 {totalDamage:F1} / " +
-                      $"선체 {(helm != null ? helm.HullIntegrity : 0f):F0}");
+            Debug.Log($"[폭풍] 통과 — {Elapsed:F0}초 / 건넌 거리 {Crossed:F0} m / " +
+                      $"손상 {Damage:F1} / 선체 {(helm != null ? helm.HullIntegrity : 0f):F0}");
         }
 
         /// <summary>폭풍을 끝낸다. 중간에 끊을 때도 쓴다.</summary>

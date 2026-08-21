@@ -10,16 +10,20 @@ namespace ProjectCargo.VoyageEditor
     /// <summary>
     /// 폭풍을 어떻게 상대할지가 실력에 따라 갈리는지 잰다.
     ///
-    /// 갈래가 셋이다.
-    ///   폭풍 통과 — 그냥 지난다. 손상을 다 맞고, 폭풍 구역 안에서 붙은 싸움은 사거리가 깎인다.
-    ///   사전 우회 — 지도에서 미리 피해 간다. 손상은 0이지만 거리와 해적 조우가 는다.
-    ///   중도 탈출 — 들어간 뒤 지도를 열어 다시 그린다. 이미 건넌 몫은 되돌아오지 않는다.
+    /// 표가 둘이다. 선택의 시점이 다르면 한 표에 놓을 수 없다.
     ///
-    /// 셋째 갈래는 나중에 생겼다. 폭풍 중 항로 편집을 열면서 손상 총량이 진입 순간에
-    /// 확정되지 않게 됐기 때문이다. 균형표에 없으면 우리가 모르는 답이 하나 있는 셈이라 함께 잰다.
+    ///   표 1 — 출항 시점: 폭풍 통과 vs 사전 우회.
+    ///          아직 아무 데도 들어가지 않았고, 지도에서 항로를 정하는 중이다.
+    ///   표 2 — 폭풍 진입 후: 계속 통과 vs 중도 탈출.
+    ///          여기서 사전 우회는 이미 지나간 배다. 선택지에 넣으면 안 된다.
     ///
-    /// 특히 "진입 직후 탈출"이 언제나 최선이면 폭풍 구역을 지날지 말지를 고르는 일 자체가 사라진다.
-    /// 그것만은 반드시 아니어야 한다.
+    /// 한동안 셋을 한 표에 놓고 "각각 최적 구간을 갖는가"를 물었는데, 그건 틀린 질문이었다.
+    /// 중도 탈출은 이미 폭풍에 들어간 사람에게만 있는 선택지라, 출항 시점의 두 갈래와
+    /// 견주면 언제나 진다 — 미리 피할 수 있으면 미리 피하는 게 싸기 때문이다.
+    /// 그건 중도 탈출이 쓸모없다는 뜻이 아니라 표가 잘못됐다는 뜻이었다.
+    ///
+    /// 중도 탈출은 최선의 수가 아니라 "미리 피하지 못했을 때의 회수 수단"이다.
+    /// 그래서 표 2에서는 오직 "그냥 계속 갈까"와만 견준다.
     ///
     /// 우회와 탈출 경로는 RouteOptimizer로 잰다. 내가 그린 항로가 아니라 낼 수 있는 최저 비용이다.
     ///
@@ -52,9 +56,10 @@ namespace ProjectCargo.VoyageEditor
             var stormZone = Object.FindFirstObjectByType<StormZone>();
             var trigger = Object.FindFirstObjectByType<StormTrigger>();
             var stage = Object.FindFirstObjectByType<SeaStage>(FindObjectsInactive.Include);
+            var ship = Object.FindFirstObjectByType<ShipController>();
 
             if (route == null || ledger == null || zone == null || stormZone == null
-                || trigger == null || stage == null)
+                || trigger == null || stage == null || ship == null)
             {
                 Debug.LogError("[폭풍균형] 컴포넌트를 찾지 못했다.");
                 return;
@@ -66,7 +71,7 @@ namespace ProjectCargo.VoyageEditor
             Debug.Log($"[폭풍균형] 전투 약탈 — 평상시 {calmRaids:F2}척 / " +
                       $"폭풍 중 {stormRaids:F2}척 / 차이 {stormRaids - calmRaids:+0.00;-0.00}");
 
-            Compare(route, ledger, zone, stormZone, trigger, calmRaids, stormRaids);
+            Compare(route, ledger, zone, stormZone, trigger, ship, calmRaids, stormRaids);
             route.ClearWaypoints();
             route.ClearStartOverride();
         }
@@ -122,7 +127,16 @@ namespace ProjectCargo.VoyageEditor
         {
             public float Limit;
 
-            /// <summary>출발 항구부터 도착까지 실제로 지나갈 거리 (km).</summary>
+            /// <summary>진입 지점부터 다시 그린 경유점들.</summary>
+            public List<Vector3> Waypoints;
+
+            /// <summary>폭풍에 들어선 자리. 실제 항해는 여기를 지나간다.</summary>
+            public Vector3 Entry;
+
+            /// <summary>지도에서 잰 항로 길이 (km). 조타로 크게 도는 몫은 빠져 있다.</summary>
+            public float PlannedKm;
+
+            /// <summary>실제로 항해해 본 거리 (km). 연료비는 이 값으로 매겨진다.</summary>
             public float SailedKm;
 
             /// <summary>그 항로가 폭풍 구역 안을 지나는 거리 (km).</summary>
@@ -137,7 +151,7 @@ namespace ProjectCargo.VoyageEditor
         /// <summary>세 갈래를 실력별로 견준다.</summary>
         private static void Compare(
             VoyageRoute route, ContractLedger ledger, DangerZone zone, StormZone stormZone,
-            StormTrigger trigger, float calmRaids, float stormRaids)
+            StormTrigger trigger, ShipController ship, float calmRaids, float stormRaids)
         {
             float perKm = ledger.fuelPerKm + ledger.crewPerKm;
             float contractKm = route.ContractDistance;
@@ -171,6 +185,10 @@ namespace ProjectCargo.VoyageEditor
             Debug.Log($"[폭풍균형] 통과 쪽 해적 {throughPirates}판 — " +
                       $"폭풍 중 {throughStormy:0.00} · 평상시 {throughCalm:0.00} (실측 몫 {throughShare * 100f:F0}%)");
 
+            float throughSailed = MeasureSailed(route, ship, null);
+            Debug.Log($"[폭풍균형] 폭풍 통과 거리 — 계획 {contractKm:F0} km / " +
+                      $"실제 항해 {throughSailed:F0} km (+{throughSailed - contractKm:F0})");
+
             // ── 2. 사전 우회 — 낼 수 있는 최저 비용 ────────────────────────
             List<Vector3> avoid = RouteOptimizer.Minimise(
                 route, () => stormZone.InsideDistance, 0.5f, maxWaypoints: 5, restarts: 40);
@@ -182,90 +200,137 @@ namespace ProjectCargo.VoyageEditor
             }
 
             route.SetWaypoints(avoid);
-            float avoidKm = route.Distance;
+            float avoidPlanned = route.Distance;
             int avoidPirates = zone.ExpectedEvents;
             route.ClearWaypoints();
 
+            float avoidKm = MeasureSailed(route, ship, avoid);
+
             Debug.Log($"[폭풍균형] 사전 우회 (최저) — 경유점 {avoid.Count}개 / " +
-                      $"+{avoidKm - contractKm:F0} km = " +
+                      $"계획 {avoidPlanned:F0} km / 실제 항해 {avoidKm:F0} km " +
+                      $"(+{avoidKm - avoidPlanned:F0}, 조타로 크게 돈 몫) / " +
+                      $"계약 대비 +{avoidKm - contractKm:F0} km = " +
                       $"{ContractLedger.FormatAmount(-(avoidKm - contractKm) * perKm)} / " +
                       $"조우 {avoidPirates}회 (전부 해적)");
 
             // ── 3. 중도 탈출 ───────────────────────────────────────────────
             List<Escape> escapes = BuildEscapes(route, zone, stormZone, trigger, perKm, repair, contractKm);
+
+            // 실제로 항해해 본다. 급하게 꺾는 항로일수록 계획 거리가 값을 낮춰 잡는다.
+            foreach (Escape escape in escapes)
+            {
+                var path = new List<Vector3> { escape.Entry };
+                path.AddRange(escape.Waypoints);
+                escape.SailedKm = MeasureSailed(route, ship, path);
+
+                Debug.Log($"[폭풍균형] 중도 탈출 실제 거리 — 한계 {escape.Limit:F0} km / " +
+                          $"계획 {escape.PlannedKm:F0} km → 실제 {escape.SailedKm:F0} km " +
+                          $"(+{escape.SailedKm - escape.PlannedKm:F0})");
+            }
             if (escapes.Count == 0)
             {
                 Debug.Log("[폭풍균형] 중도 탈출 — 진입 지점에서 빠져나갈 항로를 찾지 못했다 / 실패");
                 return;
             }
 
-            // ── 실력별 비교 ────────────────────────────────────────────────
-            Debug.Log("[폭풍균형] 실력별 순수익 (실력 0 = 무개입, 1 = 완벽 방어)");
+            float Through(float skill) =>
+                shipping - throughSailed * perKm - stormRepair
+                - (throughStormy * stormRaids + throughCalm * calmRaids) * (1f - skill) * raidLoss;
 
-            var winners = new List<string>();
-            var winnerAt = new Dictionary<string, List<int>>();
+            float Around(float skill) =>
+                shipping - avoidKm * perKm
+                - avoidPirates * calmRaids * (1f - skill) * raidLoss;
+
+            float Escaping(float moment, float skill) => BestEscapeNet(
+                escapes, moment, skill, shipping, perKm, repair, raidLoss,
+                throughDamage, trigger.damagePerInsideKm, calmRaids, stormRaids);
+
+            // ══ 표 1. 출항 시점 — 폭풍에 들어갈까 말까 ═════════════════════
+            Debug.Log("[폭풍균형] === 표 1. 출항 시점의 선택 — 폭풍 통과 vs 사전 우회 ===");
+
+            bool throughWins = false;
+            bool aroundWins = false;
+            float crossoverOne = -1f;
+            string previousOne = null;
 
             for (int i = 0; i <= 10; i++)
             {
                 float skill = i / 10f;
+                float through = Through(skill);
+                float around = Around(skill);
 
-                float through = shipping - contractKm * perKm - stormRepair
-                                - (throughStormy * stormRaids + throughCalm * calmRaids)
-                                  * (1f - skill) * raidLoss;
-                float around = shipping - avoidKm * perKm
-                               - avoidPirates * calmRaids * (1f - skill) * raidLoss;
+                string pick = through >= around ? "폭풍 통과" : "사전 우회";
+                if (pick == "폭풍 통과") { throughWins = true; } else { aroundWins = true; }
+                if (previousOne != null && pick != previousOne && crossoverOne < 0f)
+                {
+                    crossoverOne = skill;
+                }
+
+                previousOne = pick;
+
+                Debug.Log($"[폭풍균형]   실력 {skill * 100f:F0}% — " +
+                          $"통과 {ContractLedger.FormatAmount(through)} / " +
+                          $"우회 {ContractLedger.FormatAmount(around)} " +
+                          $"(차이 {ContractLedger.FormatAmount(through - around)}) → {pick}");
+            }
+
+            bool splitOne = throughWins && aroundWins;
+            Debug.Log($"[폭풍균형] 표 1 갈림 — " +
+                      $"{(crossoverOne >= 0f ? $"실력 {crossoverOne * 100f:F0}% 안팎" : "없음")} / " +
+                      $"{(splitOne ? "통과" : "실패 (한쪽이 전 구간에서 이긴다)")}");
+
+            // ══ 표 2. 폭풍 진입 후 — 계속 갈까 빠져나갈까 ═════════════════
+            //
+            // 사전 우회는 여기 없다. 이미 폭풍 안이라 그 배는 지나갔다.
+            Debug.Log("[폭풍균형] === 표 2. 폭풍 진입 후의 선택 — 계속 통과 vs 중도 탈출 ===");
+
+            bool keepWins = false;
+            bool escapeWins = false;
+            float crossoverTwo = -1f;
+            string previousTwo = null;
+            bool laterIsWorse = true;
+
+            for (int i = 0; i <= 10; i++)
+            {
+                float skill = i / 10f;
+                float keep = Through(skill);
 
                 var moments = new float[EscapeMoments.Length];
                 for (int m = 0; m < EscapeMoments.Length; m++)
                 {
-                    moments[m] = BestEscapeNet(
-                        escapes, EscapeMoments[m], skill, shipping, perKm, repair, raidLoss,
-                        throughDamage, trigger.damagePerInsideKm, calmRaids, stormRaids);
+                    moments[m] = Escaping(EscapeMoments[m], skill);
                 }
 
-                // 플레이어가 낼 수 있는 최선의 탈출은 "즉시"다. 나머지 시점은 늦었을 때의 값이다.
-                string pick = "폭풍 통과";
-                float bestNet = through;
-                if (around > bestNet) { bestNet = around; pick = "사전 우회"; }
-                if (moments[0] > bestNet) { bestNet = moments[0]; pick = "중도 탈출"; }
-
-                winners.Add(pick);
-                if (!winnerAt.TryGetValue(pick, out List<int> list))
+                // 늦게 그릴수록 나빠져야 한다. 이미 건넌 몫이 되돌아오지 않기 때문이다.
+                for (int m = 1; m < moments.Length; m++)
                 {
-                    list = new List<int>();
-                    winnerAt[pick] = list;
+                    if (moments[m] > moments[m - 1] + 0.5f) { laterIsWorse = false; }
                 }
 
-                list.Add(i * 10);
+                string pick = moments[0] > keep ? "중도 탈출" : "계속 통과";
+                if (pick == "계속 통과") { keepWins = true; } else { escapeWins = true; }
+                if (previousTwo != null && pick != previousTwo && crossoverTwo < 0f)
+                {
+                    crossoverTwo = skill;
+                }
+
+                previousTwo = pick;
 
                 Debug.Log($"[폭풍균형]   실력 {skill * 100f:F0}% — " +
-                          $"통과 {ContractLedger.FormatAmount(through)} / " +
-                          $"우회 {ContractLedger.FormatAmount(around)} / " +
+                          $"계속 {ContractLedger.FormatAmount(keep)} / " +
                           $"탈출 즉시 {ContractLedger.FormatAmount(moments[0])} · " +
                           $"25% {ContractLedger.FormatAmount(moments[1])} · " +
-                          $"50% {ContractLedger.FormatAmount(moments[2])} → {pick}");
+                          $"50% {ContractLedger.FormatAmount(moments[2])} " +
+                          $"(즉시 대비 계속 {ContractLedger.FormatAmount(keep - moments[0])}) → {pick}");
             }
 
-            foreach (KeyValuePair<string, List<int>> pair in winnerAt)
-            {
-                Debug.Log($"[폭풍균형] 최적 구간 — {pair.Key}: 실력 {string.Join("·", pair.Value)}%");
-            }
+            bool splitTwo = keepWins && escapeWins;
+            Debug.Log($"[폭풍균형] 표 2 갈림 — " +
+                      $"{(crossoverTwo >= 0f ? $"실력 {crossoverTwo * 100f:F0}% 안팎" : "없음")} / " +
+                      $"{(splitTwo ? "통과" : "실패 (한쪽이 전 구간에서 이긴다)")}");
 
-            // ── 판정 ───────────────────────────────────────────────────────
-            bool escapeAlways = !winners.Contains("폭풍 통과") && !winners.Contains("사전 우회");
-            Debug.Log($"[폭풍균형] 진입 직후 탈출이 항상 답인가 — {(escapeAlways ? "예" : "아니오")} / " +
-                      $"{(escapeAlways ? "실패 (폭풍 구역을 지날지 고르는 일이 사라졌다)" : "통과")}");
-
-            int kinds = winnerAt.Count;
-            Debug.Log($"[폭풍균형] 의미 있는 구간을 가진 갈래 — {kinds}가지 " +
-                      $"({string.Join(", ", winnerAt.Keys)}) / " +
-                      $"{(kinds >= 2 ? "통과" : "실패 (한 갈래가 나머지를 덮는다)")}");
-
-            if (kinds < 3)
-            {
-                Debug.Log("[폭풍균형] 참고 — 세 갈래가 모두 최적 구간을 갖지는 않는다. " +
-                          "덮인 갈래가 무엇인지 위 표에서 확인할 것.");
-            }
+            Debug.Log($"[폭풍균형] 표 2 늦을수록 나빠지는가 — {(laterIsWorse ? "예" : "아니오")} / " +
+                      $"{(laterIsWorse ? "통과" : "실패 (늦게 그려도 손해가 없으면 서두를 이유가 없다)")}");
         }
 
         /// <summary>그 시점에 그린 탈출 중 가장 나은 순수익.</summary>
@@ -304,6 +369,49 @@ namespace ProjectCargo.VoyageEditor
         /// 배는 폭풍 동안 지도에서 멈춰 있으므로, 다시 그리는 출발점은 언제나 진입 지점이다.
         /// 그래서 "언제 그리느냐"는 경로를 바꾸지 않고 이미 치른 손상만 바꾼다.
         /// </summary>
+        /// <summary>
+        /// 이 항로를 실제로 항해했을 때 지나가는 거리 (km).
+        ///
+        /// 계획 거리(route.Distance)는 꺾인 항로의 값을 낮춰 잡는다 — 자동 항해가 조타를 거치면서
+        /// 코너에서 크게 돌기 때문이다. 연료비는 지나간 거리로 매겨지므로 여기서 실제로 항해해 본다.
+        /// 급하게 꺾는 항로일수록 차이가 커지고, 중도 탈출이 바로 그런 항로다.
+        ///
+        /// 지도에서 잰 길이로 균형을 잡으면 3-6에서 우회 비용을 잘못 재고 맞췄던 것과 같은 실수가 된다.
+        /// </summary>
+        private static float MeasureSailed(
+            VoyageRoute route, ShipController ship, IEnumerable<Vector3> waypoints)
+        {
+            route.ClearStartOverride();
+            if (waypoints == null)
+            {
+                route.ClearWaypoints();
+            }
+            else
+            {
+                route.SetWaypoints(waypoints);
+            }
+
+            ship.ResetToStart();
+
+            int guard = 0;
+            while (!ship.IsDocked && guard++ < 400000)
+            {
+                ship.Advance(0.1f);
+            }
+
+            float sailed = ship.TotalSailedDistance;
+            if (!ship.IsDocked)
+            {
+                Debug.LogError($"[폭풍균형] 실제 거리 측정 실패 — 정박하지 못했다 " +
+                               $"(지나온 {sailed:F0} km / 목적지까지 {ship.DistanceToDestination:F0})");
+            }
+
+            route.ClearWaypoints();
+            route.ClearStartOverride();
+            ship.ResetToStart();
+            return sailed;
+        }
+
         private static List<Escape> BuildEscapes(
             VoyageRoute route, DangerZone zone, StormZone stormZone, StormTrigger trigger,
             float perKm, float repair, float contractKm)
@@ -337,6 +445,9 @@ namespace ProjectCargo.VoyageEditor
                 var escape = new Escape
                 {
                     Limit = limit,
+                    Waypoints = new List<Vector3>(waypoints),
+                    Entry = entry,
+                    PlannedKm = prefixKm + route.Distance,
                     SailedKm = prefixKm + route.Distance,
                     StormKm = stormZone.MeasureInside(polyline),
                     Events = zone.EventsFor(zone.MeasureInside(polyline)),

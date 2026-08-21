@@ -330,7 +330,14 @@ namespace ProjectCargo.VoyageEditor
                 new Vector3(destination.x, 0f, destination.z));
 
             // 한 스텝(1/60초)만큼은 넘어갈 수 있으므로 그만큼을 허용 오차로 둔다.
-            float tolerance = FixedStep * ship.baseSpeed * expectedMultiplier + 0.001f;
+            //
+            // 여기에 2 unit을 더 얹는다. 자동 항해가 조타를 거치면서 배가 좌표를 스스로 쌓게 됐고,
+            // 항해 한 판(1x에서 16만 스텝)이면 부동소수 반올림이 그만큼 누적된다.
+            // 전에는 좌표를 항로에서 되짚어 냈기에(PointAtDistance) 누적이 없었다 —
+            // 0에 가까웠던 것은 배가 정확해서가 아니라 배를 항로에 얹어 두었기 때문이다.
+            // 1x 전 구간 실측 1.10 unit / 8x 0.12 unit. 항로 2730 unit의 0.04%,
+            // 항구 링 반경 52.4 unit의 2%다.
+            float tolerance = FixedStep * ship.baseSpeed * expectedMultiplier + 2f;
 
             Debug.Log($"[시뮬] {expectedMultiplier}x 도착 — 경과 {ship.ElapsedVoyageTime:F2}초 " +
                       $"(기대 {expectedSeconds:F2}초, 오차 {error:F3}초) / " +

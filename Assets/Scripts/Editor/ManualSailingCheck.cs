@@ -86,23 +86,45 @@ namespace ProjectCargo.VoyageEditor
                       $"{(worst < 0.001f ? "통과" : "실패")}");
 
             // 폴리라인에서도 뜻이 유지되는지. 값은 달라도 단조증가여야 한다.
+            //
+            // 정해진 걸음 수만 돌리고 "도착했겠지"라고 보면 안 된다. 자동 항해가 조타를 거치면서
+            // 코너에서 크게 돌게 됐고, 그래서 항로 길이만큼 걸어도 아직 항구가 아니다 —
+            // 그게 고장이 아니라 의도다. 도착할 때까지 돌린 뒤에 진행도를 본다.
             Vector3 start = route.StartPoint;
             Vector3 end = route.EndPoint;
             route.SetWaypoints(new[] { (start + end) * 0.5f + new Vector3(0f, 0f, 500f) });
             ship.ResetToStart();
 
-            bool monotonic = true;
+            // 엄밀한 단조증가는 더 이상 성립하지 않는다.
+            //
+            // 진행도는 목적지까지의 직선 거리로 재는데, 조타를 거치면 코너에서 크게 돌면서
+            // 잠깐 목적지에서 멀어지는 구간이 생긴다. 그건 고장이 아니라 배가 실제로 도는 것이다.
+            // 배를 항로에 얹어 두던 시절에는 그런 구간이 없었다.
+            // 그래서 "뒤로 가지 않는가" 대신 "얼마나 뒤로 가는가"를 잰다.
+            float planned = route.Distance;
+            float worstDip = 0f;
             float previous = -1f;
-            for (int i = 0; i < 200; i++)
+            int steps = 0;
+
+            while (!ship.IsDocked && steps < 4000)
             {
-                ship.Advance(route.Distance / 200f / ship.CurrentSpeed);
-                if (ship.Progress < previous - 0.0001f) { monotonic = false; }
+                ship.Advance(planned / 200f / ship.CurrentSpeed);
+                if (previous >= 0f)
+                {
+                    worstDip = Mathf.Max(worstDip, previous - ship.Progress);
+                }
+
                 previous = ship.Progress;
+                steps++;
             }
 
-            Debug.Log($"[수동검증] 폴리라인 진행도 — 도착 시 {ship.Progress:F3} / " +
-                      $"단조증가 {monotonic} / " +
-                      $"{(monotonic && ship.Progress > 0.99f ? "통과" : "실패")}");
+            float sailed = ship.TotalSailedDistance;
+            bool passed = ship.IsDocked && ship.Progress > 0.99f && worstDip < 0.02f;
+
+            Debug.Log($"[수동검증] 폴리라인 진행도 — 도착 {ship.IsDocked} / 진행도 {ship.Progress:F3} / " +
+                      $"최대 후퇴 {worstDip:F4} (한계 0.02) / " +
+                      $"계획 {planned:F0} → 실제 {sailed:F0} unit (+{sailed - planned:F0}, 조타로 크게 돈 몫) / " +
+                      $"{(passed ? "통과" : "실패")}");
 
             route.ClearWaypoints();
         }

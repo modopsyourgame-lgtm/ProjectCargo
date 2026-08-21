@@ -38,6 +38,31 @@ namespace ProjectCargo.Voyage
         [Tooltip("목적지 항구에 이만큼 다가가면 정박한다 (unit). 항구 링 반경쯤이다")]
         public float dockRadius = 52.4f;
 
+        [Header("자동 항해 조타")]
+        [Tooltip("앞을 내다볼 거리를 선회 반경의 몇 배로 잡을지. 짧으면 코너에서 흔들리고 길면 지름길로 샌다")]
+        public float lookaheadRadii = 2f;
+
+        [Tooltip("이만큼 벗어나면 타를 끝까지 잡는다 (도)")]
+        public float fullRudderAngle = 25f;
+
+        /// <summary>
+        /// 지금 속도로 타를 끝까지 잡았을 때의 선회 반경 (unit).
+        ///
+        /// 속도와 선회 각속도가 둘 다 배속에 비례하므로 이 값은 배속과 무관하다 —
+        /// 같은 코너는 1x에서 보든 8x로 넘기든 같은 거리를 먹는다.
+        /// </summary>
+        public float TurningRadius
+        {
+            get
+            {
+                float turnRate = helm != null ? helm.maxTurnRate : 3f;
+                return turnRate <= 0f ? 0f : baseSpeed / (turnRate * Mathf.Deg2Rad);
+            }
+        }
+
+        /// <summary>자동 항해가 겨누는 앞선 지점까지의 거리 (unit).</summary>
+        public float LookaheadDistance => Mathf.Max(1f, TurningRadius * lookaheadRadii);
+
         /// <summary>수동 조종 중인지. 항로를 따르지 않고 뱃머리 방향으로 나아간다.</summary>
         public bool IsManual { get; private set; }
 
@@ -132,6 +157,11 @@ namespace ProjectCargo.Voyage
             ElapsedVoyageTime = 0f;
             route.ClearStartOverride();
 
+            if (helm != null)
+            {
+                helm.HeadingDrivenExternally = false;
+            }
+
             transform.rotation = Quaternion.LookRotation(route.Direction, Vector3.up);
             ApplyPosition();
 
@@ -147,28 +177,27 @@ namespace ProjectCargo.Voyage
         {
             if (IsDocked || IsPaused)
             {
+                // 멈춘 동안에는 조타를 돌려주지 않는다. 잡아 둔 채로 두면 전투 중에 타가 얼어붙는다.
+                if (helm != null)
+                {
+                    helm.HeadingDrivenExternally = false;
+                }
+
                 return;
             }
 
             float step = baseSpeed * Multiplier * deltaTime;
             ElapsedVoyageTime += deltaTime;
-            TotalSailedDistance += step;
 
             if (IsManual)
             {
+                TotalSailedDistance += step;
                 AdvanceManual(step);
             }
             else
             {
-                TraveledDistance += step;
-
-                if (TraveledDistance >= route.Distance)
-                {
-                    TraveledDistance = route.Distance;
-                    IsDocked = true;
-                }
-
-                ApplyPosition();
+                // 마지막 한 걸음은 잘릴 수 있다. 실제로 지나간 만큼만 연료로 센다.
+                TotalSailedDistance += AdvanceAuto(step, deltaTime * Multiplier);
             }
 
             if (IsDocked)
@@ -184,6 +213,103 @@ namespace ProjectCargo.Voyage
         }
 
         /// <summary>
+        /// 자동 항해. 항로를 겨누되 방향은 조타를 거쳐 바뀐다.
+        ///
+        /// 전에는 항로에서 되짚은 좌표에 배를 놓고 뱃머리만 항로 방향으로 갈아 끼웠다.
+        /// 그러면 경유점에서 배가 도는 게 아니라 순간회전한다 — 아무리 급하게 꺾어도 그대로 따라가서,
+        /// 물리적으로 불가능한 각도의 V자 탈출이 공짜가 됐다.
+        ///
+        /// 이제는 앞선 지점을 겨눠 타를 잡고, 도는 데 시간이 걸린다. 급하게 꺾으면 크게 돌게 되고
+        /// 그만큼 거리와 연료가 더 든다 — "이 각도로 꺾이나?"가 항로를 그릴 때의 판단으로 들어온다.
+        ///
+        /// 직선 항로에서는 오차가 0이라 타가 중앙에 머물고 진척도 step 그대로다. 기존과 같은 값이 나온다.
+        /// </summary>
+        /// <returns>실제로 나아간 거리. 마지막 한 걸음에서는 잘릴 수 있다.</returns>
+        private float AdvanceAuto(float step, float gameSeconds)
+        {
+            SteerTowardsRoute(gameSeconds);
+
+            Vector3 forward = Flatten(transform.forward);
+
+            // 항로 진척은 항로 방향 성분만 센다. 크게 돌면 진척이 느려지는데,
+            // 지나간 거리(TotalSailedDistance)는 그대로 늘어난다 — 그 차이가 곧 추가 연료다.
+            Vector3 routeDirection = Flatten(route.DirectionAtDistance(TraveledDistance));
+            float projection = Mathf.Max(0f, Vector3.Dot(forward, routeDirection));
+
+            // 마지막 한 걸음이 항로 끝을 넘지 않게 자른다. 넘어간 만큼 도착 좌표가 어긋난다 —
+            // 전에는 좌표를 항로에서 되짚어 냈기에 없던 오차다.
+            float remainingRoute = Mathf.Max(0f, route.Distance - TraveledDistance);
+            if (projection > 1e-4f && step * projection > remainingRoute)
+            {
+                step = remainingRoute / projection;
+            }
+
+            Vector3 position = transform.position + forward * step;
+            transform.position = new Vector3(position.x, shipHeight, position.z);
+            TraveledDistance = Mathf.Min(route.Distance, TraveledDistance + projection * step);
+
+            // 정박은 항로를 끝까지 왔을 때다. 항구 반경(수동 정박 기준)을 여기에 함께 쓰면
+            // 직선 항로에서 52 unit 일찍 정박해 계약 시간이 통째로 줄어든다 — 실제로 6초 줄었다.
+            //
+            // 크게 돌아 진척이 밀린 경우에도 결국 여기서 끝난다. 항로 끝에서는 겨누는 지점이
+            // 도착지 하나로 수렴해 뱃머리와 항로 방향이 같아지고, 그러면 진척이 다시 제 속도로 붙는다.
+            if (TraveledDistance >= route.Distance)
+            {
+                IsDocked = true;
+            }
+
+            return step;
+        }
+
+        /// <summary>앞선 지점을 겨눠 타를 잡고, 그 타로 뱃머리를 돌린다.</summary>
+        private void SteerTowardsRoute(float gameSeconds)
+        {
+            if (helm == null && !Application.isPlaying)
+            {
+                // 배치 검증은 SeaStageLoader.Bind를 거치지 않는다. 두 씬을 다 열어 두고도
+                // 조타가 비어 있으면 재생과 다른 경로를 타게 되고, 그러면 "배치는 통과,
+                // 재생은 실패"가 또 생긴다. 있으면 찾아 쓴다.
+                helm = FindFirstObjectByType<ProjectCargo.Combat.CombatShipController>(
+                    FindObjectsInactive.Include);
+            }
+
+            if (helm == null)
+            {
+                // 바다 무대가 아예 없는 경우에만 예전처럼 항로 방향을 그대로 쓴다.
+                transform.rotation = Quaternion.LookRotation(
+                    Flatten(route.DirectionAtDistance(TraveledDistance)), Vector3.up);
+                return;
+            }
+
+            helm.HeadingDrivenExternally = true;
+
+            Vector3 target = route.PointAtDistance(TraveledDistance + LookaheadDistance);
+            Vector3 toTarget = Flatten(target - transform.position);
+
+            if (toTarget.sqrMagnitude > 1e-8f)
+            {
+                float error = Vector3.SignedAngle(
+                    Flatten(transform.forward), toTarget.normalized, Vector3.up);
+                helm.SetRudderInput(fullRudderAngle <= 0f
+                    ? 0f
+                    : Mathf.Clamp(error / fullRudderAngle, -1f, 1f));
+            }
+
+            // 배속이 붙으면 시계가 빨라진다. 조타도 같은 시계로 돌아야 같은 코너가 같은 거리를 먹는다.
+            helm.AdvanceRudder(gameSeconds);
+            transform.Rotate(0f, helm.CurrentRudder * helm.maxTurnRate * gameSeconds, 0f);
+
+            // 방향의 주인은 하나다. 3인칭 뱃머리를 지도와 같은 값으로 맞춘다.
+            helm.transform.rotation = Quaternion.Euler(0f, transform.eulerAngles.y, 0f);
+        }
+
+        private static Vector3 Flatten(Vector3 v)
+        {
+            v.y = 0f;
+            return v.sqrMagnitude < 1e-8f ? Vector3.forward : v.normalized;
+        }
+
+        /// <summary>
         /// 수동 조종. 항로를 따르지 않고 뱃머리 방향으로 나아간다.
         ///
         /// 방향은 바다 무대의 조타가 들고 있다. 방향 주인을 둘로 두면 3인칭에서 본 뱃머리와
@@ -191,6 +317,12 @@ namespace ProjectCargo.Voyage
         /// </summary>
         private void AdvanceManual(float step)
         {
+            // 수동에서는 조타가 방향의 주인으로 돌아간다.
+            if (helm != null)
+            {
+                helm.HeadingDrivenExternally = false;
+            }
+
             Vector3 heading = helm != null ? helm.transform.forward : transform.forward;
             heading.y = 0f;
             if (heading.sqrMagnitude < 1e-8f)

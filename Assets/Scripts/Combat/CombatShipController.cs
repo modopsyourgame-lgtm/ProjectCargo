@@ -189,17 +189,40 @@ namespace ProjectCargo.Combat
             Debug.Log($"[조타] 속도 단계 {SpeedStage} → 목표 {TargetSpeed:F1} m/s (현재 {CurrentSpeed:F1} m/s)");
         }
 
-        /// <summary>한 스텝 전진한다. 재생 없이 조타 곡선을 검증하려고 Update와 분리했다.</summary>
-        public void Advance(float deltaTime)
+        /// <summary>
+        /// 켜면 타와 뱃머리를 스스로 돌리지 않는다.
+        ///
+        /// 자동 항해 중에는 지도 쪽 배가 방향의 주인이다. 배속이 붙으면 시계가 빨라지는데,
+        /// 조타가 실시간으로 돌면 같은 코너가 1x와 8x에서 다른 거리를 먹는다 —
+        /// 그래서 자동일 때는 지도 쪽이 가속된 시계로 타를 돌리고 여기는 손을 뗀다.
+        /// 방향 주인을 둘로 두면 3인칭 뱃머리와 지도 항적이 어긋난다.
+        /// </summary>
+        public bool HeadingDrivenExternally { get; set; }
+
+        /// <summary>타만 한 스텝 움직인다. 지도 항해가 자기 시계로 조타를 돌릴 때 쓴다.</summary>
+        public void AdvanceRudder(float deltaTime)
         {
             // 타는 일정한 속도로 움직인다. 2초에 중앙↔최대이므로 좌현 최대에서 우현 최대까지는 4초다.
             float rudderRate = rudderTravelSeconds <= 0f ? float.MaxValue : 1f / rudderTravelSeconds;
             CurrentRudder = Mathf.MoveTowards(CurrentRudder, TargetRudder, rudderRate * deltaTime);
+        }
+
+        /// <summary>한 스텝 전진한다. 재생 없이 조타 곡선을 검증하려고 Update와 분리했다.</summary>
+        public void Advance(float deltaTime)
+        {
+            if (!HeadingDrivenExternally)
+            {
+                AdvanceRudder(deltaTime);
+            }
 
             float acceleration = secondsToMaxSpeed <= 0f ? float.MaxValue : maxSpeed / secondsToMaxSpeed;
             CurrentSpeed = Mathf.MoveTowards(CurrentSpeed, EffectiveTargetSpeed, acceleration * deltaTime);
 
-            transform.Rotate(0f, TurnRate * deltaTime, 0f);
+            if (!HeadingDrivenExternally)
+            {
+                transform.Rotate(0f, TurnRate * deltaTime, 0f);
+            }
+
             transform.position += transform.forward * (CurrentSpeed * deltaTime);
         }
 

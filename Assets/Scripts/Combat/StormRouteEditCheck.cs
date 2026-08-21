@@ -272,20 +272,35 @@ namespace ProjectCargo.Combat
                 }
 
                 float insideKm = trigger.RemainingInsideKm();
-                float total = stage.storm.totalDamage;
-                float crossing = stage.storm.crossingDistance;
+
+                // 살아 있는 값은 남은 몫이다. 진입 때 정한 totalDamage/crossingDistance는
+                // 그 자리에 그대로 남아 있어, 그걸 읽으면 아무것도 확인되지 않는다.
+                float remainingDamage = stage.storm.RemainingDamage;
+                float remainingCrossing = stage.storm.RemainingCrossing;
+                float willTake = stage.storm.Damage + remainingDamage;
 
                 Debug.Log($"[폭풍편집] 탈출 경로 — 구역 안 {entryInsideKm:F0} → {insideKm:F0} km / " +
-                          $"통과 거리 {crossing:F0} m / 손상 총량 {entryTotal:F2} → {total:F2} / " +
-                          $"이미 입은 손상 {stage.storm.Damage:F2}");
+                          $"남은 거리 {remainingCrossing:F0} m / 남은 손상 {remainingDamage:F2} / " +
+                          $"이미 입은 손상 {stage.storm.Damage:F2} / " +
+                          $"이번 폭풍 총액 {entryTotal:F2} → {willTake:F2}");
 
                 Report($"탈출 경로가 구역 통과를 줄였다 — {entryInsideKm:F0} → {insideKm:F0} km",
                        insideKm < entryInsideKm - 1f);
-                Report($"손상 총량이 실제로 줄었다 — {entryTotal:F2} → {total:F2}", total < entryTotal - 0.01f);
+                Report($"이번 폭풍에서 입을 손상이 줄었다 — {entryTotal:F2} → {willTake:F2}",
+                       willTake < entryTotal - 0.01f);
 
                 // 늦게 그릴수록 덜 줄어든다. 이미 건넌 몫과 이미 입은 손상은 환불되지 않는다.
-                Report($"이미 입은 손상은 되돌아오지 않는다 — 총량 {total:F2} >= 이미 {stage.storm.Damage:F2}",
-                       total >= stage.storm.Damage - 0.001f && stage.storm.Damage > 0.1f);
+                Report($"이미 입은 손상은 되돌아오지 않는다 — 이미 {stage.storm.Damage:F2}",
+                       stage.storm.Damage > 0.1f);
+
+                // 그렸다고 폭풍이 끝나면 안 된다. 구역 밖으로 실제로 나가야 끝난다.
+                Report($"그렸지만 아직 나가는 중 — 폭풍 진행 {stage.storm.IsRunning} / " +
+                       $"남은 거리 {stage.storm.RemainingCrossing:F0} m / " +
+                       $"무대 모드 {stage.Mode} / 날씨 {stage.weather.IsActive} / " +
+                       $"속도 상한 {stage.helm.SpeedCap:0.##}",
+                       stage.storm.IsRunning && stage.storm.RemainingCrossing > 1f
+                       && stage.Mode == SeaMode.Storm && stage.weather.IsActive
+                       && stage.helm.SpeedCap < 0.99f);
             }
 
             /// <summary>하나 더 찍었다가 눌렀다 떼서 지운다.</summary>
