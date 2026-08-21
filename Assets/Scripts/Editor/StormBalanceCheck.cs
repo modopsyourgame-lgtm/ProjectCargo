@@ -11,7 +11,7 @@ namespace ProjectCargo.VoyageEditor
     /// 폭풍을 어떻게 상대할지가 실력에 따라 갈리는지 잰다.
     ///
     /// 갈래가 셋이다.
-    ///   폭풍 통과 — 그냥 지난다. 손상을 다 맞고, 그 안에서 붙은 싸움은 사거리가 깎인다.
+    ///   폭풍 통과 — 그냥 지난다. 손상을 다 맞고, 폭풍 구역 안에서 붙은 싸움은 사거리가 깎인다.
     ///   사전 우회 — 지도에서 미리 피해 간다. 손상은 0이지만 거리와 해적 조우가 는다.
     ///   중도 탈출 — 들어간 뒤 지도를 열어 다시 그린다. 이미 건넌 몫은 되돌아오지 않는다.
     ///
@@ -22,11 +22,17 @@ namespace ProjectCargo.VoyageEditor
     /// 그것만은 반드시 아니어야 한다.
     ///
     /// 우회와 탈출 경로는 RouteOptimizer로 잰다. 내가 그린 항로가 아니라 낼 수 있는 최저 비용이다.
+    ///
+    /// 어느 싸움이 폭풍 중인지도 가정하지 않고 잰다. 항로를 균등 표본으로 훑어
+    /// "위험 구역 노출 중 폭풍 구역과 겹치는 몫"을 구하고, 조우를 그 비율로 나눈다.
+    /// 순서는 언제나 정확한 값이 먼저이고 균형은 그 위에서 잡는다.
     /// </summary>
     public static class StormBalanceCheck
     {
         private const string VoyageScenePath = "Assets/Scenes/Voyage.unity";
-        private const int Trials = 6;
+        // 6판으로 재던 값이 30판에서 평상시 1.17 → 1.27척으로 움직였다.
+        // 그 차이 하나가 실력 80% 구간의 주인을 바꿨다 — 표본이 모자라면 균형표가 한 칸씩 틀린다.
+        private const int Trials = 30;
 
         /// <summary>탈출 경로를 찾을 때 걸어 볼 "폭풍 구역 통과 거리" 한계값 (km).</summary>
         private static readonly float[] EscapeLimits = { 1f, 5f, 20f, 50f, 100f, 200f };
@@ -155,12 +161,15 @@ namespace ProjectCargo.VoyageEditor
                       $"조우 {throughEvents}회 (해적 {throughPirates} · 폭풍 1) / " +
                       $"위험 노출 중 폭풍 몫 {throughShare * 100f:F0}%");
 
-            // 통과 쪽 해적은 전부 폭풍 중으로 본다. 위 실측 몫과 크게 어긋나면 그 가정을 다시 봐야 한다.
-            if (Mathf.Abs(throughShare - 1f) > 0.25f)
-            {
-                Debug.Log($"[폭풍균형] 참고 — 통과 쪽은 해적 {throughPirates}판을 모두 폭풍 중으로 계산하는데 " +
-                          $"실측 노출 몫은 {throughShare * 100f:F0}%다. 가정을 다시 볼 것.");
-            }
+            // 한동안 통과 쪽 해적을 "전부 폭풍 중"으로 계산했다. 근거는 "폭풍 구역이 위험 구역에
+            // 잠겨 있어 통과 항로의 해적은 대체로 구역 안에서 붙는다"였는데, 실제로 재 보니
+            // 위험 구역 노출 중 폭풍과 겹치는 몫은 26%였다. 근거가 틀린 위에서 맞춘 균형은
+            // 애초에 틀린 값을 맞춘 것이라, 지금은 세 갈래 모두 실측 몫으로 가른다.
+            float throughStormy = throughPirates * throughShare;
+            float throughCalm = throughPirates - throughStormy;
+
+            Debug.Log($"[폭풍균형] 통과 쪽 해적 {throughPirates}판 — " +
+                      $"폭풍 중 {throughStormy:0.00} · 평상시 {throughCalm:0.00} (실측 몫 {throughShare * 100f:F0}%)");
 
             // ── 2. 사전 우회 — 낼 수 있는 최저 비용 ────────────────────────
             List<Vector3> avoid = RouteOptimizer.Minimise(
@@ -201,7 +210,8 @@ namespace ProjectCargo.VoyageEditor
                 float skill = i / 10f;
 
                 float through = shipping - contractKm * perKm - stormRepair
-                                - throughPirates * stormRaids * (1f - skill) * raidLoss;
+                                - (throughStormy * stormRaids + throughCalm * calmRaids)
+                                  * (1f - skill) * raidLoss;
                 float around = shipping - avoidKm * perKm
                                - avoidPirates * calmRaids * (1f - skill) * raidLoss;
 
