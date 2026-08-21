@@ -30,6 +30,9 @@ namespace ProjectCargo.Voyage
         [Tooltip("발동 지점이 폭풍인지 해적인지 가르는 쪽")]
         public PirateEventScheduler scheduler;
 
+        [Tooltip("폭풍 손상. 항로가 구역 안을 얼마나 지나는지에서 나온다")]
+        public StormTrigger stormTrigger;
+
         [Tooltip("경유점 표시. 상한만큼 미리 만들어 두고 켜고 끈다")]
         public List<Transform> markers = new List<Transform>();
 
@@ -43,6 +46,13 @@ namespace ProjectCargo.Voyage
         [Tooltip("경유점을 집을 수 있는 화면상 반경 (px). 줌과 무관하게 일정해야 한다")]
         public float grabRadiusPixels = 14f;
 
+        [Header("원판 크기")]
+        [Tooltip("경유점 원판의 화면상 최소 지름 (px). 배율이 작아도 이보다 작아지지 않는다")]
+        public float markerMinPixels = 12f;
+
+        [Tooltip("구워 둔 원판 메시의 지름 (unit). 스케일 1일 때의 크기다")]
+        public float markerMeshDiameter = 31.4f;
+
         [Header("색")]
         public Color markerColor = new Color(0.639f, 0.855f, 1f, 1f);   // #A3DAFF
         public Color draggingColor = new Color(1f, 0.635f, 0.227f, 1f); // #FFA23A
@@ -52,9 +62,26 @@ namespace ProjectCargo.Voyage
         [Tooltip("상한 초과 알림이 떠 있는 시간 (초)")]
         public float warningSeconds = 1.6f;
 
-        /// <summary>지금 편집할 수 있는 상태인지. 전체 화면 지도이고 전투 중이 아니어야 한다.</summary>
+        /// <summary>
+        /// 지금 편집할 수 있는 상태인지. 전체 화면 지도여야 한다.
+        ///
+        /// 전투 중에는 막는다 — 실시간이라 지도를 열고 있을 여유가 없는 게 맞다.
+        /// 폭풍은 연다. 폭풍은 손으로 할 일이 없는 구간이고 앞은 안개로 막혀 있다.
+        /// 지도를 보고 탈출 경로를 그리는 것이 그 구간에서 플레이어가 하는 유일한 판단이라,
+        /// 여기를 막으면 "앞이 안 보인다"가 대안 없는 불편으로 끝난다.
+        /// </summary>
         public bool CanEdit => minimap != null && minimap.IsFullScreen
-                               && (session == null || session.Phase == VoyagePhase.Sailing);
+                               && (session == null
+                                   || session.Phase == VoyagePhase.Sailing
+                                   || session.IsStorm);
+
+        /// <summary>
+        /// 경유점 원판이 보여야 하는 상태인지. 편집 가능 여부와는 다른 질문이다.
+        ///
+        /// 원판은 손잡이이기 전에 "내가 그린 길"이라는 정보다. 지도가 화면에 있으면 보여야 한다.
+        /// 전투 중에는 미니맵 자체가 사라지므로 따로 막을 것이 없다.
+        /// </summary>
+        public bool MarkersVisible => minimap == null || minimap.IsMapOnScreen;
 
         /// <summary>드래그 중인 경유점 인덱스. 없으면 -1.</summary>
         public int DraggingIndex { get; private set; } = -1;
@@ -285,7 +312,7 @@ namespace ProjectCargo.Voyage
                     continue;
                 }
 
-                bool used = CanEdit && i < route.waypoints.Count;
+                bool used = MarkersVisible && i < route.waypoints.Count;
                 if (marker.gameObject.activeSelf != used)
                 {
                     marker.gameObject.SetActive(used);
@@ -298,6 +325,7 @@ namespace ProjectCargo.Voyage
 
                 Vector3 world = route.waypoints[i];
                 marker.position = new Vector3(world.x, route.lineHeight + 0.5f, world.z);
+                marker.localScale = Vector3.one * MarkerScale();
 
                 var renderer = marker.GetComponent<Renderer>();
                 if (renderer != null)
@@ -308,6 +336,64 @@ namespace ProjectCargo.Voyage
                     renderer.SetPropertyBlock(block);
                 }
             }
+        }
+
+        /// <summary>
+        /// 원판에 걸 배율. 화면에서 최소 지름을 밑돌지 않게 키운다.
+        ///
+        /// 지도용 값과 미니맵용 값을 따로 두지 않는다 — 두 벌을 관리하면 한쪽만 고치는 실수가 난다.
+        /// 표적 링과 같은 방식이다: 월드 크기는 하나만 두고, 화면에서 작아지는 만큼만 보정한다.
+        /// 직교 카메라라 픽셀당 월드 길이가 orthographicSize와 뷰포트 높이로 바로 나온다.
+        /// </summary>
+        public float MarkerScale()
+        {
+            Camera camera = mapController != null ? mapController.targetCamera : null;
+            if (camera == null || markerMeshDiameter <= 0f || camera.pixelHeight <= 1f)
+            {
+                return 1f;
+            }
+
+            // pixelHeight는 카메라 rect가 반영된 값이라 미니맵(260 px)과 전체 화면이 자동으로 갈린다.
+            float unitsPerPixel = camera.orthographicSize * 2f / camera.pixelHeight;
+            float minimumWorld = markerMinPixels * unitsPerPixel;
+            return Mathf.Max(1f, minimumWorld / markerMeshDiameter);
+        }
+
+        /// <summary>
+        /// 이 항로로 갈 때 폭풍에서 입을 손상과 그 수리비.
+        ///
+        /// 한동안 어디에도 띄우지 않았다. 손상이 진입 순간에 확정되어 조작으로 바꿀 수 없었고,
+        /// 바꿀 수 없는 값을 보여줄 이유가 없었기 때문이다. 그 전제는 이제 뒤집혔다 —
+        /// 폭풍 중에도 항로를 다시 그릴 수 있고, 그린 것이 손상을 바꾼다.
+        /// 그러면 우회 비용과 같은 줄에 있어야 한다. 둘이 떨어져 있으면 견주는 일이 암산이 된다.
+        ///
+        /// 폭풍이 도는 중에는 이미 입은 몫이 되돌아오지 않으므로 그 아래로는 내려가지 않는다.
+        /// </summary>
+        public string BuildStormDamage()
+        {
+            if (stormTrigger == null || ledger == null)
+            {
+                return string.Empty;
+            }
+
+            float damage = stormTrigger.RemainingInsideKm() * stormTrigger.damagePerInsideKm;
+
+            StormRun run = stormTrigger.storm;
+            bool running = run != null && run.IsRunning;
+            if (running)
+            {
+                damage = Mathf.Max(damage, run.Damage);
+            }
+
+            // 폭풍 근처가 아닌 항로에까지 "손상 0.0"을 달아 두면 문구만 길어진다.
+            // 다만 폭풍이 도는 동안에는 0에 닿는 순간이 곧 "빠져나왔다"는 소식이라 항상 띄운다.
+            if (!running && damage < 0.05f)
+            {
+                return string.Empty;
+            }
+
+            return $"   ·   폭풍 손상 {damage:F1} " +
+                   $"({ContractLedger.FormatAmount(-damage * ledger.repairPerHullDamage)})";
         }
 
         private void RefreshReadout()
@@ -370,16 +456,18 @@ namespace ProjectCargo.Voyage
                 }
             }
 
+            string storm = BuildStormDamage();
+
             if (detour < 1f)
             {
                 return $"항행 거리 {sailed:N0} km   ·   " +
-                       $"경유점 {route.waypoints.Count}/{maxWaypoints}{encounters}";
+                       $"경유점 {route.waypoints.Count}/{maxWaypoints}{encounters}{storm}";
             }
 
             float extraCost = ledger != null ? ExtraCost() : 0f;
             return $"항행 거리 {sailed:N0} km (+{detour:N0} km)   ·   " +
                    $"추가 비용 {ContractLedger.FormatAmount(-extraCost)}   ·   " +
-                   $"경유점 {route.waypoints.Count}/{maxWaypoints}{encounters}";
+                   $"경유점 {route.waypoints.Count}/{maxWaypoints}{encounters}{storm}";
         }
 
         /// <summary>우회로 더 드는 돈. 이송비는 계약 거리 기준이라 늘지 않는다.</summary>

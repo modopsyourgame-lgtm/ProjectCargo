@@ -58,54 +58,48 @@ namespace ProjectCargo.VoyageEditor
         // 그래서 거리 안개로 물을 하늘색에 녹여 평면 가장자리를 감추는 쪽으로 간다.
         // 지금 4,000 m를 1,576 m로 줄였다가 카메라를 든 뒤 다시 늘릴 이유가 없어 한 번에 잡는다.
         // ── 폭풍 ────────────────────────────────────────────────────────
-        // 통과 거리는 최선 조작(속도 75%, 45도 틀기)으로 90초쯤 걸리도록 잡았다.
-        // 전투 한 판이 약 103초이므로 조금 짧다.
+        // 통과 거리. 눌린 속도(75%)로 64초쯤 걸린다.
         private const float StormCrossingDistance = 382f;
 
-        // 파도가 나갈 방향에서 어긋난 각. 0이면 정면이 곧 최선이라 판단이 없고,
-        // 90이면 정면을 보는 순간 전진이 멈춰 선택지가 아니게 된다.
-        private const float StormWaveOffset = 60f;
 
-        // 파도 방향이 흔들리는 폭과 주기. 둘이 최대 각속도를 정하고,
-        // 그 값이 "어느 속도까지 따라갈 수 있는가"를 가른다.
-        private const float StormSwingDegrees = 40f;
-        private const float StormSwingSeconds = 186f;
+        // 손상은 통과 거리에만 비례한다. 조작으로 줄일 수 없다 —
+        // 얼마나 가로지를지 정하는 순간 대가가 확정되는 것이 이 설계의 요점이다.
+        // 직진(669 km)에서 10.0 = 수리비 $6,024. 부분 우회 비용과 같은 눈금이다.
 
-        // 손상률 = (상수 + 속도계수 × 속도²) × 각도배수.
+        // 폭풍 안에서의 최고 속도. 8.0 -> 6.0 m/s가 되어 통과가 64초쯤 걸린다.
+        // 느려지는 대가는 시간뿐이고 손상은 거리 비례라 총량이 그대로다.
+        // 처음엔 60%(4.8 m/s, 80초)였는데 과하다는 판정이 나와 올렸다.
+        private const float StormSpeedFactor = 0.75f;
+
+        // 시야를 막는다. 평상시 0.00035에서 200 m 너머가 흐려질 만큼 올린다.
+        private const float StormFogDensity = 0.006f;
+
+        // 폭풍 구역 안에서 붙은 싸움에만 걸린다. 보안관 사거리 400 -> 240 m가 되어
+        // 보트가 나타나는 400~450 m에서는 아예 쏘지 못한다.
         //
-        // 처음에는 파도가 고정된 상태에서 최선 10 / 무개입 19가 되도록 잡았다. 그런데 파도를
-        // 흔들자 값이 14.9 / 22.4로 올랐다 — 흔들리는 파도를 쫓느라 타를 계속 쓰고,
-        // 타를 쓰면 속도가 70%로 떨어져 더 오래 갇히기 때문이다.
-        //
-        // 그래서 두 계수를 0.67배 했다. 수리비 $6,000은 부분 우회 비용과 같은 크기여야 한다는
-        // 이유로 정한 값이라, 그게 어긋나면 플레이어가 두 시스템을 같은 감각으로 견줄 수 없다.
-        // 비율을 건드리지 않고 함께 줄였으므로 최적의 위치와 최적권의 넓이는 그대로다.
+        // 0.45(180 m)도 시험했다. 갈리는 실력을 90%에서 80%로 내렸지만 무개입 순수익이
+        // $6,052에서 $52로 떨어졌다 — 초보가 계약을 통째로 치르고 본전이면 장비 살 돈이
+        // 모이지 않고, 5단계의 "장비로 실력을 보완한다"는 성장 경로가 막힌다.
+        // 10%p를 사려고 못하는 사람의 수익을 0으로 만드는 교환이라 되돌렸다.
+        // 완전 명중 거리(50 m)는 건드리지 않는다 — 붙은 뒤의 싸움까지 나빠지면
+        // 2단계에서 맞춘 승선 균형이 흔들린다.
+        private const float StormGuardRangeFactor = 0.6f;
+        private const float StormGuardAccuracyFactor = 0.5f;
+
         // ── 폭풍 표시 ───────────────────────────────────────────────────
-        // 내구도 표시 바로 아래에 붙인다. 둘 다 "지금 배가 어떤 상태인가"라서
-        // 시선이 한 곳에 모이는 편이 낫다.
+        // 내구도 표시 바로 아래. 글자 한 줄과 막대 하나뿐이라 낮게 잡는다.
         private static readonly float StormPanelTop =
             HullTopMargin + HullPanelHeight + 14f;
 
         private const float StormPanelWidth = 280f;
-        // 내용이 끝나는 지점까지 재서 잡는다. 방위판 88 + 각도 22 + 손상 22 +
-        // 손상 막대 10 + 진행 막대 6 + 사이 여백 = 아래로 176, 여기에 아래 여백 10을 더한다.
-        private const float StormPanelHeight = 200f;
-        private const float StormDialSize = 88f;
-        private const float StormDialRadius = 34f;
-        private const float StormMarkerSize = 14f;
+        private const float StormPanelHeight = 48f;
         private const float StormBarWidth = 220f;
-        private const float StormRateBarHeight = 10f;
         private const float StormProgressBarHeight = 6f;
         private const float StormFontSize = 16f;
 
-        // 날씨는 회청색, 손실은 붉은색, 플레이어가 나아간 몫은 정보색.
+        // 날씨는 회청색, 지나온 몫은 정보색.
         private const string StormCalmHex = "#7A8FA6";
-        private const string StormSevereHex = "#C23A3A";
         private const string StormProgressHex = "#A3DAFF";
-
-        private const float StormBaseDamageRate = 0.026532f;
-        private const float StormSpeedDamageFactor = 0.00103515f;
-        private const float StormSideMultiplier = 3.5f;
 
         private const float SeaSize = 8000f;
 
@@ -436,13 +430,17 @@ namespace ProjectCargo.VoyageEditor
             StormRun storm = root.AddComponent<StormRun>();
             storm.helm = helm;
             storm.crossingDistance = StormCrossingDistance;
-            storm.waveOffsetDegrees = StormWaveOffset;
-            storm.swingDegrees = StormSwingDegrees;
-            storm.swingSeconds = StormSwingSeconds;
-            storm.baseDamageRate = StormBaseDamageRate;
-            storm.speedDamageFactor = StormSpeedDamageFactor;
-            storm.sideMultiplier = StormSideMultiplier;
+            storm.speedFactor = StormSpeedFactor;
             storm.enabled = false;
+
+            // 시야와 전투 불이익. 폭풍 중에도, 폭풍 구역 안 전투에도 같은 것이 걸린다.
+            StormWeather weather = root.AddComponent<StormWeather>();
+            weather.timeOfDay = timeOfDay;
+            weather.team = team;
+            weather.stormFogDensity = StormFogDensity;
+            weather.rangeFactor = StormGuardRangeFactor;
+            weather.accuracyFactor = StormGuardAccuracyFactor;
+            stage.weather = weather;
             stage.storm = storm;
             stage.stormHud = stormHud;
             stormHud.GetComponent<StormIndicator>().storm = storm;
@@ -1051,10 +1049,10 @@ namespace ProjectCargo.VoyageEditor
         }
 
         /// <summary>
-        /// 폭풍 표시. 파도 방향·각도·손상률·남은 구간을 한 묶음으로 상단 중앙에 둔다.
+        /// 폭풍 표시. 폭풍 안이라는 것과 남은 구간만 알린다.
         ///
-        /// 손상률이 이 묶음의 핵심이다. 최적권이 다섯 칸인데 지금 어디에 있는지 모르면
-        /// 고를 수가 없다 — 조작을 바꾼 순간 값과 색이 움직여야 더듬어 찾을 수 있다.
+        /// 방위판·각도·손상률은 걷어냈다. 손상이 지도에서 이미 확정되어 조작으로 바꿀 수 없으니,
+        /// 그 값을 화면에 띄워도 플레이어가 할 수 있는 일이 생기지 않는다.
         /// </summary>
         private static GameObject CreateStormHud(GameObject canvasObject, TMP_FontAsset font)
         {
@@ -1068,105 +1066,39 @@ namespace ProjectCargo.VoyageEditor
             holderRect.sizeDelta = new Vector2(StormPanelWidth, StormPanelHeight);
             holderRect.anchoredPosition = new Vector2(0f, -StormPanelTop);
 
-            // 다른 HUD보다 진하게 깐다. 이 패널은 선체 바로 위에 놓여서
-            // 반투명하면 회색 컨테이너가 비쳐 글자가 읽히지 않는다.
             Image background = holder.AddComponent<Image>();
             background.color = new Color(0f, 0f, 0f, 0.78f);
 
-            // 방위판. 뱃머리가 위다.
-            Sprite ring = VoyageAssetFactory.CreateRingSprite(
-                SpriteFolder, "StormDial", 128, StormDialSize, 2f, 0f, 1f);
+            TextMeshProUGUI label = CreateUguiText(holder.transform, "Label", StormFontSize, font);
+            label.alignment = TextAlignmentOptions.Center;
+            label.text = "폭풍   0%";
+            var labelRect = label.rectTransform;
+            labelRect.anchorMin = new Vector2(0f, 1f);
+            labelRect.anchorMax = new Vector2(1f, 1f);
+            labelRect.pivot = new Vector2(0.5f, 1f);
+            labelRect.sizeDelta = new Vector2(0f, 22f);
+            labelRect.anchoredPosition = new Vector2(0f, -8f);
 
-            RectTransform dial = CreateUiImage(holder.transform, "Dial",
-                new Vector2(StormDialSize, StormDialSize),
-                VoyageAssetFactory.ParseColor(StormCalmHex));
-            dial.GetComponent<Image>().sprite = ring;
-            dial.anchorMin = new Vector2(0.5f, 1f);
-            dial.anchorMax = new Vector2(0.5f, 1f);
-            dial.pivot = new Vector2(0.5f, 1f);
-            dial.anchoredPosition = new Vector2(0f, -8f);
-
-            // 뱃머리 눈금. 위쪽이 배가 향한 방향이라는 것을 알린다.
-            RectTransform bow = CreateUiImage(dial, "BowTick", new Vector2(2f, 9f),
-                new Color(0.949f, 0.949f, 0.949f, 1f));
-            bow.anchorMin = new Vector2(0.5f, 1f);
-            bow.anchorMax = new Vector2(0.5f, 1f);
-            bow.pivot = new Vector2(0.5f, 1f);
-            bow.anchoredPosition = new Vector2(0f, 1f);
-
-            // 파도 표. 배 쪽을 가리키는 삼각형이 방위판 위를 돈다.
-            Sprite triangle = VoyageAssetFactory.CreateTriangleSprite(
-                SpriteFolder, "StormWaveMarker", 32);
-
-            RectTransform marker = CreateUiImage(dial, "WaveMarker",
-                new Vector2(StormMarkerSize, StormMarkerSize),
-                VoyageAssetFactory.ParseColor(StormCalmHex));
-            marker.GetComponent<Image>().sprite = triangle;
-            CenterInParent(marker);
-
-            TextMeshProUGUI angle = CreateUguiText(holder.transform, "Angle", StormFontSize, font);
-            angle.alignment = TextAlignmentOptions.Center;
-            angle.text = "파도 0°";
-            var angleRect = angle.rectTransform;
-            angleRect.anchorMin = new Vector2(0f, 1f);
-            angleRect.anchorMax = new Vector2(1f, 1f);
-            angleRect.pivot = new Vector2(0.5f, 1f);
-            angleRect.sizeDelta = new Vector2(0f, 22f);
-            angleRect.anchoredPosition = new Vector2(0f, -(StormDialSize + 16f));
-
-            TextMeshProUGUI rate = CreateUguiText(holder.transform, "Rate", StormFontSize, font);
-            rate.alignment = TextAlignmentOptions.Center;
-            rate.text = "손상 0.00/초";
-            var rateRect = rate.rectTransform;
-            rateRect.anchorMin = new Vector2(0f, 1f);
-            rateRect.anchorMax = new Vector2(1f, 1f);
-            rateRect.pivot = new Vector2(0.5f, 1f);
-            rateRect.sizeDelta = new Vector2(0f, 22f);
-            rateRect.anchoredPosition = new Vector2(0f, -(StormDialSize + 42f));
-
-            RectTransform rateTrack = CreateUiImage(holder.transform, "RateTrack",
-                new Vector2(StormBarWidth, StormRateBarHeight), new Color(0f, 0f, 0f, 0.6f));
-            rateTrack.anchorMin = new Vector2(0.5f, 1f);
-            rateTrack.anchorMax = new Vector2(0.5f, 1f);
-            rateTrack.pivot = new Vector2(0.5f, 1f);
-            rateTrack.anchoredPosition = new Vector2(0f, -(StormDialSize + 74f));
-
-            RectTransform rateFill = CreateUiImage(rateTrack, "RateFill",
-                new Vector2(0f, StormRateBarHeight), VoyageAssetFactory.ParseColor(StormCalmHex));
-            rateFill.anchorMin = new Vector2(0f, 0.5f);
-            rateFill.anchorMax = new Vector2(0f, 0.5f);
-            rateFill.pivot = new Vector2(0f, 0.5f);
-            rateFill.anchoredPosition = Vector2.zero;
-
-            RectTransform progressTrack = CreateUiImage(holder.transform, "ProgressTrack",
+            RectTransform track = CreateUiImage(holder.transform, "ProgressTrack",
                 new Vector2(StormBarWidth, StormProgressBarHeight), new Color(0f, 0f, 0f, 0.6f));
-            progressTrack.anchorMin = new Vector2(0.5f, 1f);
-            progressTrack.anchorMax = new Vector2(0.5f, 1f);
-            progressTrack.pivot = new Vector2(0.5f, 1f);
-            progressTrack.anchoredPosition = new Vector2(0f, -(StormDialSize + 96f));
+            track.anchorMin = new Vector2(0.5f, 1f);
+            track.anchorMax = new Vector2(0.5f, 1f);
+            track.pivot = new Vector2(0.5f, 1f);
+            track.anchoredPosition = new Vector2(0f, -34f);
 
-            RectTransform progressFill = CreateUiImage(progressTrack, "ProgressFill",
+            RectTransform fill = CreateUiImage(track, "ProgressFill",
                 new Vector2(0f, StormProgressBarHeight),
                 VoyageAssetFactory.ParseColor(StormProgressHex));
-            progressFill.anchorMin = new Vector2(0f, 0.5f);
-            progressFill.anchorMax = new Vector2(0f, 0.5f);
-            progressFill.pivot = new Vector2(0f, 0.5f);
-            progressFill.anchoredPosition = Vector2.zero;
-
-            // 막대를 먼저, 글자를 나중에 그린다. 형제 순서가 곧 그리는 순서다.
-            angle.transform.SetAsLastSibling();
-            rate.transform.SetAsLastSibling();
+            fill.anchorMin = new Vector2(0f, 0.5f);
+            fill.anchorMax = new Vector2(0f, 0.5f);
+            fill.pivot = new Vector2(0f, 0.5f);
+            fill.anchoredPosition = Vector2.zero;
 
             StormIndicator indicator = holder.AddComponent<StormIndicator>();
-            indicator.waveMarker = marker;
-            indicator.dialRadius = StormDialRadius;
-            indicator.angleText = angle;
-            indicator.rateText = rate;
-            indicator.rateFill = rateFill;
-            indicator.progressFill = progressFill;
+            indicator.label = label;
+            indicator.progressFill = fill;
             indicator.barWidth = StormBarWidth;
-            indicator.calmColor = VoyageAssetFactory.ParseColor(StormCalmHex);
-            indicator.severeColor = VoyageAssetFactory.ParseColor(StormSevereHex);
+            indicator.stormColor = VoyageAssetFactory.ParseColor(StormCalmHex);
             indicator.progressColor = VoyageAssetFactory.ParseColor(StormProgressHex);
 
             return holder;

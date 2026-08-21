@@ -33,11 +33,28 @@ namespace ProjectCargo.Voyage
         /// <summary>지도가 화면을 꽉 채우고 있는지.</summary>
         public bool IsFullScreen => IsExpanded || (viewDirector != null && viewDirector.Mode == ViewMode.Map);
 
-        /// <summary>미니맵이 화면에 그려지고 있는지. 3인칭 항해 중일 때만 뜬다.</summary>
-        public bool IsMinimapVisible => !IsFullScreen && !InCombat;
+        /// <summary>
+        /// 미니맵이 화면에 그려지고 있는지.
+        ///
+        /// 폭풍 중에는 켜 둔다. 폭풍은 앞을 안개로 막아 3인칭으로는 방향을 알 수 없게 만들고,
+        /// 그 대신 지도를 보게 하는 것이 설계의 핵심이다 — 여기서 미니맵을 끄면
+        /// 시야만 빼앗고 대안을 주지 않는 셈이 된다. 표시가 아니라 규칙이다.
+        /// </summary>
+        public bool IsMinimapVisible => !IsFullScreen && (!InCombat || InStorm);
+
+        /// <summary>
+        /// 지도가 화면에 그려지고 있는지. 전체 화면이든 우측 상단 미니맵이든 상관없다.
+        ///
+        /// 지도 위에 얹히는 것들(경유점 원판 등)의 표시 조건은 전부 이 하나를 본다.
+        /// "지도를 켜는 것"과 "지도에 그려지는 것"을 따로 관리하면 한쪽만 고치는 실수가 난다 —
+        /// 실제로 미니맵을 켜 두고도 안이 빈 네모였던 적이 있다.
+        /// </summary>
+        public bool IsMapOnScreen => IsFullScreen || IsMinimapVisible;
 
         private bool InCombat => session != null
                                  && session.Phase != ProjectCargo.Combat.VoyagePhase.Sailing;
+
+        private bool InStorm => session != null && session.IsStorm;
 
         // 전체 화면으로 폈다가 접을 때 원래 보던 자리로 돌려놓기 위해 기억한다.
         private float storedSize;
@@ -78,7 +95,13 @@ namespace ProjectCargo.Voyage
             }
 
             // 전투 중에는 아예 끈다. 항해가 멈춰 있어 보여 줄 것이 없다.
-            if (InCombat)
+            //
+            // 폭풍은 예외다. 안개로 앞을 막고 대신 지도를 보게 하는 것이 설계의 핵심이라,
+            // 여기서 끄면 시야만 빼앗고 대안을 주지 않는 셈이 된다.
+            //
+            // 판정은 IsMinimapVisible 하나로 한다. 전에는 그 속성만 고치고 이 분기를 두어
+            // 재생에서는 여전히 꺼졌다 — 조건이 두 곳에 있으면 한쪽만 고치는 실수가 난다.
+            if (!IsMinimapVisible)
             {
                 camera.enabled = false;
                 mapController.inputEnabled = false;

@@ -229,8 +229,17 @@ namespace ProjectCargo.Voyage
             int dropped = DropPassedWaypoints();
             route.SetStartOverride(transform.position);
             TraveledDistance = 0f;
+            RebaseCount++;
             return dropped;
         }
+
+        /// <summary>
+        /// 항로를 배 자리에서 다시 이은 횟수.
+        ///
+        /// 누적 거리가 0으로 돌아가므로, 이 값이 바뀌면 그 전후의 진행도를 견줄 수 없다.
+        /// 전투/폭풍 중 항해가 멈춰 있었는지 확인하는 로그가 이걸 보고 판단을 접는다.
+        /// </summary>
+        public int RebaseCount { get; private set; }
 
         /// <summary>
         /// 이미 돌아 나온 경유점을 항로에서 뺀다.

@@ -32,7 +32,10 @@ namespace ProjectCargo.VoyageEditor
             Vector3 axis = (end - start).normalized;
             Vector3 side = new Vector3(-axis.z, 0f, axis.x);
             float length = Vector3.Distance(start, end);
-            float epsilon = limit * 1e-4f + 0.5f;
+            // 여유값은 한계값에 비례시키되 한계값 자체를 넘지 않게 묶는다.
+            // 고정 0.5를 더하면 "통과 거리 0.5 km 미만" 같은 작은 한계에서
+            // 조건이 음수가 되어 어떤 항로도 통과하지 못한다 — 실제로 폭풍 우회가 그렇게 막혔다.
+            float epsilon = Mathf.Min(limit * 0.01f, 0.5f);
 
             List<Vector3> best = null;
             float bestLength = float.PositiveInfinity;

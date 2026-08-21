@@ -42,8 +42,13 @@ namespace ProjectCargo.Voyage
         [Tooltip("조우 지점보다 이만큼 앞에서 멈춘다 (unit). 발동은 평소 경로로 일어나게 둔다")]
         public float stopShort = 0.5f;
 
+        /// <summary>Update가 몇 번 돌았는지. 재생 검증이 "이 코드에 닿는가"를 볼 때 쓴다.</summary>
+        public int UpdateCount { get; private set; }
+
         private void Update()
         {
+            UpdateCount++;
+
             if (!enableShortcuts)
             {
                 return;
@@ -55,12 +60,17 @@ namespace ProjectCargo.Voyage
                 return;
             }
 
+            // 눌린 사실 자체를 먼저 남긴다.
+            // 이게 안 찍히면 키가 앱에 도달하지 않은 것이고, 찍히는데 아무 일이 없으면
+            // 그다음 조건에서 걸린 것이다 — 둘을 구분하지 못해 한 번 헤맸다.
             if (keyboard[dockKey].wasPressedThisFrame)
             {
+                Debug.Log($"[테스트] {dockKey} 눌림 — 즉시 정박 시도");
                 SkipToDock();
             }
             else if (keyboard[nextEventKey].wasPressedThisFrame)
             {
+                Debug.Log($"[테스트] {nextEventKey} 눌림 — 다음 조우 건너뛰기 시도");
                 SkipToNextEncounter();
             }
         }

@@ -14,8 +14,11 @@ namespace ProjectCargo.Combat
     /// 폭풍도 짧다. 대신 항로를 크게 벗어난 만큼 연료와 시간을 쓴다.
     /// 그것이 원래 의도한 "통과 방식의 문제"에 맞는다.
     ///
-    /// 폭풍의 길이는 진입 시점의 항로가 구역 안을 얼마나 더 지나는지로 정해진다.
-    /// 전투 중에는 항해가 멈추므로 그 값은 진입 순간에 확정된다 — 미리 그려 둔 항로가 곧 각오다.
+    /// 폭풍의 길이는 항로가 구역 안을 얼마나 더 지나는지로 정해진다.
+    /// 한동안 그 값을 진입 순간에 못 박아 두었는데, 그러면 폭풍 안에서 할 수 있는 일이 없어진다 —
+    /// 앞을 안개로 막아 놓고 지도를 보게 하는 설계인데 지도에서 그린 것이 결과를 바꾸지 않았다.
+    /// 지금은 폭풍이 도는 동안 항로가 바뀌면 남은 몫을 다시 잰다(UpdateRunningStorm).
+    /// 이미 건넌 거리와 이미 입은 손상은 되돌리지 않으므로, 늦게 그릴수록 덜 줄어든다.
     /// </summary>
     public class StormTrigger : MonoBehaviour, IEncounterSource
     {
@@ -38,6 +41,9 @@ namespace ProjectCargo.Combat
 
         [Tooltip("아무리 얕게 스쳐도 이보다 짧아지지는 않는다 (m)")]
         public float minimumCrossing = 60f;
+
+        [Tooltip("구역 안을 1 km 지날 때마다 깎이는 내구도. 조작과 무관한 고정값이다")]
+        public float damagePerInsideKm = 0.015f;
 
         /// <summary>이번 계약에서 겪은 폭풍 횟수.</summary>
         public int StormCount { get; private set; }
@@ -68,6 +74,23 @@ namespace ProjectCargo.Combat
         private void Update()
         {
             Evaluate();
+            UpdateRunningStorm();
+        }
+
+        /// <summary>
+        /// 폭풍이 도는 동안 항로가 바뀌면 남은 통과 거리와 손상을 다시 잰다.
+        ///
+        /// 배는 멈춰 있으므로 여기서 재는 값은 언제나 "지금 자리에서 앞으로 겪을 몫"이다.
+        /// 항로를 건드리지 않으면 같은 값이 다시 들어가 아무 일도 일어나지 않는다.
+        /// </summary>
+        public void UpdateRunningStorm()
+        {
+            if (storm == null || !storm.IsRunning)
+            {
+                return;
+            }
+
+            storm.Replan(CrossingForCurrentRoute(), RemainingInsideKm() * damagePerInsideKm);
         }
 
         /// <summary>진입을 확인하고 필요하면 폭풍을 시작한다. 재생 없이도 돌린다.</summary>
@@ -100,15 +123,22 @@ namespace ProjectCargo.Combat
             armed = false;
             StormCount++;
 
+            float insideKm = RemainingInsideKm();
             float crossing = CrossingForCurrentRoute();
+
             if (storm != null)
             {
                 storm.crossingDistance = crossing;
+
+                // 진입 시점의 각오. 폭풍 안에서 항로를 다시 그리면 남은 몫이 다시 계산된다.
+                // 조타(A/D)로는 바뀌지 않는다 — 각도를 틀면 느려질 뿐 손상은 거리 비례 그대로다.
+                storm.totalDamage = insideKm * damagePerInsideKm;
             }
 
             string reason = $"폭풍 #{StormCount} (진행도 {ship.Progress * 100f:F0}%)";
-            Debug.Log($"[폭풍] 구역 진입 — 남은 항로가 구역 안을 {RemainingInsideKm():F0} km 지난다 / " +
-                      $"바다 무대 통과 거리 {crossing:F0} m");
+            Debug.Log($"[폭풍] 구역 진입 — 남은 항로가 구역 안을 {insideKm:F0} km 지난다 / " +
+                      $"바다 무대 통과 거리 {crossing:F0} m / " +
+                      $"손상 {insideKm * damagePerInsideKm:F1}");
 
             // 조우 정원 안에서 처리한다. 폭풍이 예정된 지점 하나를 가져간다.
             scheduler?.ConsumeOneTrigger();

@@ -43,8 +43,34 @@ namespace ProjectCargo.Combat
         [Tooltip("폭풍 진행. 전투와 같은 자리에서 켜고 끈다")]
         public StormRun storm;
 
-        [Tooltip("폭풍 전용 표시. 파도 방향·각도·손상률·남은 구간")]
+        [Tooltip("폭풍 전용 표시. 폭풍 안이라는 것과 남은 구간만 알린다")]
         public GameObject stormHud;
+
+        [Tooltip("폭풍이 거는 시야·전투 불이익")]
+        public StormWeather weather;
+
+        /// <summary>
+        /// 폭풍 날씨를 켜고 끈다.
+        ///
+        /// 폭풍을 지나는 동안에도, 폭풍 구역 안에서 벌어진 전투에도 같은 것이 걸린다.
+        /// 구역 안에서 만난 해적이 더 위험한 것은 시야가 막혀서지 다른 이유가 아니다.
+        /// </summary>
+        public void SetStormWeather(bool stormy)
+        {
+            if (weather == null)
+            {
+                return;
+            }
+
+            if (stormy)
+            {
+                weather.Apply();
+            }
+            else
+            {
+                weather.Clear();
+            }
+        }
 
         /// <summary>타각·속도 표시를 켜고 끈다. 지도를 펴면 하단 항로 문구와 겹친다.</summary>
         public void SetShipHudVisible(bool visible)
@@ -80,6 +106,7 @@ namespace ProjectCargo.Combat
 
             StormCount++;
             ApplyMode(SeaMode.Storm);
+            SetStormWeather(true);
             storm?.Begin();
 
             Debug.Log($"[바다] 폭풍 시작 #{StormCount}");
@@ -94,6 +121,7 @@ namespace ProjectCargo.Combat
             }
 
             storm?.Stop();
+            SetStormWeather(false);
             ApplyMode(SeaMode.Sailing);
             helm?.SetRudderInput(0f);
 
@@ -146,6 +174,7 @@ namespace ProjectCargo.Combat
             // 조타를 항해 상태로 되돌린다. 수동 조준도 풀어 둔다.
             aiming?.SetManual(false);
             helm?.SetRudderInput(0f);
+            SetStormWeather(false);
 
             Debug.Log($"[바다] 전투 종료 #{CombatCount} — 항해 재개");
         }

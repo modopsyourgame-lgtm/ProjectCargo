@@ -66,7 +66,8 @@ namespace ProjectCargo.Combat
         public int SpeedStage { get; private set; }
 
         /// <summary>선택된 단계의 속도 (m/s). 타각에 따른 감속은 반영하지 않는다.</summary>
-        public float TargetSpeed => maxSpeed * speedStages[Mathf.Clamp(SpeedStage, 0, speedStages.Length - 1)];
+        public float TargetSpeed =>
+            maxSpeed * speedStages[Mathf.Clamp(SpeedStage, 0, speedStages.Length - 1)] * SpeedCap;
 
         /// <summary>타각 때문에 깎이는 배율. 타를 중앙에 두면 1이다.</summary>
         public float RudderDragFactor => Mathf.Lerp(1f, fullRudderSpeedFactor, Mathf.Abs(CurrentRudder));
@@ -122,12 +123,26 @@ namespace ProjectCargo.Combat
         public void ResetToCruise()
         {
             SpeedStage = Mathf.Clamp(startStage, 0, speedStages.Length - 1);
+            SpeedCap = 1f;
             CurrentSpeed = TargetSpeed;
             CurrentRudder = 0f;
             TargetRudder = 0f;
 
             Debug.Log($"[조타] 전투 시작 — 속도 단계 {SpeedStage} ({CurrentSpeed:F1} m/s), " +
                       $"타 중앙 / 선체 {HullIntegrity:F0}/{maxHullIntegrity:F0}");
+        }
+
+        /// <summary>
+        /// 최고 속도에 걸리는 상한. 1이면 제한 없음.
+        /// 폭풍이 이 값을 눌러 배를 느리게 만든다 — 손상은 거리 비례라 느려도 줄지 않는다.
+        /// </summary>
+        public float SpeedCap { get; private set; } = 1f;
+
+        /// <summary>속도 상한을 건다. 폭풍에 들어설 때 눌리고 빠져나올 때 풀린다.</summary>
+        public void SetSpeedCap(float cap)
+        {
+            SpeedCap = Mathf.Clamp(cap, 0.1f, 1f);
+            CurrentSpeed = Mathf.Min(CurrentSpeed, maxSpeed * SpeedCap);
         }
 
         /// <summary>

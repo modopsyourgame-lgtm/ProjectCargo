@@ -38,6 +38,9 @@ namespace ProjectCargo.Combat
         [Tooltip("시점 전환. 전투 전환 중에는 페이드를 겹치지 않게 즉시 적용을 요청한다")]
         public ViewDirector viewDirector;
 
+        [Tooltip("폭풍 구역 판정. 구역 안에서 벌어진 전투에는 날씨 불이익이 걸린다")]
+        public StormTrigger stormTrigger;
+
         [Header("전환 연출")]
         public ScreenFader fader;
 
@@ -55,6 +58,9 @@ namespace ProjectCargo.Combat
         public event Action<string> CombatFinished;
 
         private CombatResolution resolution;
+
+        // 전투에 들어간 시점의 항로 재설정 횟수. 진행도를 견줄 수 있는지 가른다.
+        private int rebaseAtCombatStart;
 
         /// <summary>전투를 시작한다. 항해는 멈추고, 끝날 때까지 항로가 흐르지 않는다.</summary>
         /// <summary>이번 사건이 폭풍인지. 진입할 때 정해지고 끝날 때까지 유지된다.</summary>
@@ -81,6 +87,7 @@ namespace ProjectCargo.Combat
             Phase = VoyagePhase.EnteringCombat;
             CombatsStarted++;
             ProgressAtCombatStart = ship.TraveledDistance;
+            rebaseAtCombatStart = ship.RebaseCount;
             ship.IsPaused = true;
             summary?.BeginCombatRecord();
 
@@ -187,6 +194,15 @@ namespace ProjectCargo.Combat
             else
             {
                 stage?.BeginCombat();
+
+                // 폭풍 구역 안에서 붙은 싸움은 시야가 막힌 채로 치른다.
+                // 폭풍 구역이 위험 구역에 잠겨 있어 이 상황이 실제로 생긴다.
+                bool stormy = stormTrigger != null && stormTrigger.InsideZone;
+                if (stormy)
+                {
+                    stage?.SetStormWeather(true);
+                    Debug.Log("[전투] 폭풍 구역 안에서 시작 — 보안관 사거리와 명중률이 깎인다");
+                }
             }
 
             // 전투는 1x라 시점이 이미 3인칭이지만, 전환이 겹치지 않게 즉시 맞춰 둔다.
@@ -222,9 +238,20 @@ namespace ProjectCargo.Combat
             IsStorm = false;
 
             // 전투 중 항해가 정말 멈춰 있었는지는 눈으로 볼 수 없어 여기서 값으로 남긴다.
-            float drift = Mathf.Abs(ship.TraveledDistance - ProgressAtCombatStart);
-            Debug.Log($"[전투] 종료 #{CombatsFinished} ({outcome}) / 항해 재개 {ship.TraveledDistance:F1} unit / " +
-                      $"전투 중 진행도 변화 {drift:F4} unit");
+            //
+            // 폭풍 중에 항로를 다시 그리면 누적 거리가 0으로 돌아가므로 그 비교는 성립하지 않는다.
+            // 그때 큰 수를 찍어 두면 "전투 중에 배가 움직였다"로 잘못 읽힌다.
+            if (ship.RebaseCount != rebaseAtCombatStart)
+            {
+                Debug.Log($"[전투] 종료 #{CombatsFinished} ({outcome}) / 항해 재개 {ship.TraveledDistance:F1} unit / " +
+                          "폭풍 중 항로를 다시 그려 진행도 기준이 바뀜 (비교 생략)");
+            }
+            else
+            {
+                float drift = Mathf.Abs(ship.TraveledDistance - ProgressAtCombatStart);
+                Debug.Log($"[전투] 종료 #{CombatsFinished} ({outcome}) / 항해 재개 {ship.TraveledDistance:F1} unit / " +
+                          $"전투 중 진행도 변화 {drift:F4} unit");
+            }
 
             CombatFinished?.Invoke(outcome);
         }

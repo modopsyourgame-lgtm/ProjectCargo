@@ -5,52 +5,34 @@ namespace ProjectCargo.Combat
     /// <summary>
     /// 폭풍 한 번. 배가 구역을 가로질러 나갈 때까지 이어진다.
     ///
-    /// 해적 전투가 사격·배치의 문제라면 폭풍은 "어느 쪽을 향하고 얼마나 빨리 갈 것인가"의 문제다.
-    /// 조타는 같은 키를 쓰지만 목적이 다르다 — 적을 겨누는 게 아니라 파도를 받는 각을 고른다.
+    /// 날씨는 실력 게임이 아니다. 손상은 조작과 무관하게 통과 거리에 비례해 정해지고,
+    /// 그 거리는 지도에서 항로를 그릴 때 이미 확정된다 — 여기서 바꿀 수 있는 것이 없다.
+    /// 즉 폭풍의 질문은 "어떻게 대처할까"가 아니라 "지나갈까 피할까"이고, 그 판단은 지도에서 끝난다.
     ///
-    /// 뱃머리를 파도로 돌리면 손상률은 내려가지만 나가는 속도가 줄어 더 오래 갇힌다.
-    /// 그래서 완전 정면이 답이 되지 않고 어중간한 각에 최적이 생긴다.
+    /// 한 번은 각도와 속도로 손상을 줄이는 최적화 게임으로 만들었다가 걷어냈다.
+    /// 그렇게 하면 폭풍이 해적과 같은 종류의 게임이 되어 두 이벤트의 성격이 구분되지 않는다.
     ///
-    /// 파도 방향은 고정이 아니라 천천히 흔들린다. 그래야 속도가 "손상 대 시간"이 아니라
-    /// "손상 대 조타 여유"의 문제가 된다 — 느린 배는 선회가 굼떠 최적 각을 따라가지 못한다.
-    /// 선회율이 속도에 비례한다는 것은 이미 조타에 들어 있는 성질이라, 여기서 새로 만들 것이 없다.
+    /// 대신 폭풍은 다른 방식으로 불편하게 만든다 — 속도가 눌리고, 앞이 안 보이고,
+    /// 그 안에서 해적을 만나면 전투가 불리해진다. 전부 조작으로 되돌릴 수 없는 것들이다.
     /// </summary>
     public class StormRun : MonoBehaviour
     {
         public CombatShipController helm;
 
         [Header("구역")]
-        [Tooltip("빠져나가는 데 필요한 전진 거리 (m). 최선 조작으로 90초쯤 걸리게 잡았다")]
+        [Tooltip("빠져나가는 데 필요한 전진 거리 (m). 진입할 때 항로에 맞춰 채워진다")]
         public float crossingDistance = 382f;
 
-        [Header("파도")]
-        [Tooltip("나갈 방향에서 파도가 어긋난 각 (도). 0이면 판단이 없고 90이면 정면이 곧 정지다")]
-        public float waveOffsetDegrees = 60f;
+        [Tooltip("이번 폭풍에서 입을 손상 총량. 진입할 때 통과 거리로 정해진다")]
+        public float totalDamage = 10f;
 
-        [Tooltip("파도 방향이 좌우로 흔들리는 폭 (도)")]
-        public float swingDegrees = 40f;
-
-        [Tooltip("한 번 흔들리는 데 걸리는 시간 (초). 폭과 함께 최대 각속도를 정한다")]
-        public float swingSeconds = 186f;
-
-        [Header("손상")]
-        [Tooltip("가만히 있어도 깎이는 초당 손상. 이 항이 없으면 '무조건 느리게'가 정답이 된다")]
-        public float baseDamageRate = 0.0396f;
-
-        [Tooltip("속도의 제곱에 붙는 계수. 빠를수록 파도를 세게 받는다")]
-        public float speedDamageFactor = 0.001545f;
-
-        [Tooltip("옆구리로 받을 때의 배수. 정면 대비 이만큼 아프다")]
-        public float sideMultiplier = 3.5f;
-
-        /// <summary>파도 방향이 도는 최대 각속도 (도/초). 이 값이 속도 선택을 가른다.</summary>
-        public float MaxWaveTurnRate => swingDegrees * 2f * Mathf.PI / Mathf.Max(1f, swingSeconds);
+        [Header("속도")]
+        [Tooltip("폭풍 안에서의 최고 속도 비율. 느려지는 대가는 시간뿐이고 손상은 줄지 않는다")]
+        [Range(0.1f, 1f)]
+        public float speedFactor = 0.75f;
 
         /// <summary>폭풍에 들어선 순간의 뱃머리. 이 방향으로 나아가야 빠져나간다.</summary>
         public float ExitHeading { get; private set; }
-
-        /// <summary>지금 파도가 오는 방향 (월드 yaw, 도).</summary>
-        public float WaveHeading { get; private set; }
 
         /// <summary>폭풍에 들어온 뒤 흐른 시간 (초).</summary>
         public float Elapsed { get; private set; }
@@ -61,53 +43,19 @@ namespace ProjectCargo.Combat
         /// <summary>0~1. 화면 표시가 쓴다.</summary>
         public float Progress => crossingDistance <= 0f ? 1f : Mathf.Clamp01(Crossed / crossingDistance);
 
+        /// <summary>이번 폭풍에서 지금까지 입은 손상.</summary>
+        public float Damage { get; private set; }
+
         public bool IsRunning { get; private set; }
         public bool IsFinished { get; private set; }
 
-        /// <summary>뱃머리와 파도 사이의 각 (도, 0~180). 0이 정면이고 90이 옆구리다.</summary>
-        public float AngleToWaves =>
-            Mathf.Abs(Mathf.DeltaAngle(helm != null ? helm.transform.eulerAngles.y : 0f, WaveHeading));
-
-        /// <summary>뱃머리와 나갈 방향 사이의 각 (도). 클수록 느리게 빠져나간다.</summary>
+        /// <summary>뱃머리와 나갈 방향 사이의 각 (도). 엉뚱한 쪽으로 가면 느리게 빠져나간다.</summary>
         public float AngleToExit =>
             Mathf.Abs(Mathf.DeltaAngle(helm != null ? helm.transform.eulerAngles.y : 0f, ExitHeading));
 
-        /// <summary>지금 나가는 속도 (m/s). 뱃머리를 돌린 만큼 줄어든다.</summary>
+        /// <summary>지금 나가는 속도 (m/s).</summary>
         public float ExitSpeed =>
             helm == null ? 0f : helm.CurrentSpeed * Mathf.Cos(AngleToExit * Mathf.Deg2Rad);
-
-        /// <summary>
-        /// 각도에 따른 손상 배수. 정면(0도)이 1이고 옆구리(90도)가 sideMultiplier다.
-        /// sin 제곱을 쓰는 이유는 뱃머리를 조금 돌렸을 때 효과가 완만하게 붙게 하기 위해서다 —
-        /// 선형이면 1도만 틀어도 값이 즉시 움직여 조타가 신경질적으로 느껴진다.
-        /// </summary>
-        public float AngleFactor
-        {
-            get
-            {
-                float sine = Mathf.Sin(AngleToWaves * Mathf.Deg2Rad);
-                return 1f + (sideMultiplier - 1f) * sine * sine;
-            }
-        }
-
-        /// <summary>
-        /// 지금 초당 깎이는 내구도.
-        ///
-        /// 상수항과 속도 제곱항을 함께 두는 것이 핵심이다. 속도 항만 있으면 총 손상이
-        /// 속도에 비례해 줄어들어 '가장 느리게'가 언제나 정답이 되고, 속도 선택이 사라진다.
-        /// 상수항이 있으면 느릴수록 오래 갇혀 그 대가를 치르므로 중간에 최적이 생긴다.
-        /// </summary>
-        public float DamageRate
-        {
-            get
-            {
-                float speed = helm != null ? helm.CurrentSpeed : 0f;
-                return (baseDamageRate + speedDamageFactor * speed * speed) * AngleFactor;
-            }
-        }
-
-        /// <summary>이번 폭풍에서 지금까지 입은 손상.</summary>
-        public float Damage { get; private set; }
 
         /// <summary>폭풍을 시작한다. 지금 뱃머리가 나갈 방향이 된다.</summary>
         public void Begin()
@@ -118,11 +66,13 @@ namespace ProjectCargo.Combat
             Damage = 0f;
             IsRunning = true;
             IsFinished = false;
-            UpdateWave();
 
-            Debug.Log($"[폭풍] 시작 — 나갈 방향 {ExitHeading:F0}° / 파도 {WaveHeading:F0}° " +
-                      $"(어긋남 {waveOffsetDegrees:F0}°) / 통과 거리 {crossingDistance:F0} m / " +
-                      $"파도 최대 각속도 {MaxWaveTurnRate:F2}°/초");
+            // 폭풍 안에서는 최고 속도가 눌린다. 손상은 거리 비례라 느려도 줄지 않는다 —
+            // 느리게 가는 대가는 오직 폭풍 안에 오래 머무는 시간이다.
+            helm?.SetSpeedCap(speedFactor);
+
+            Debug.Log($"[폭풍] 시작 — 통과 거리 {crossingDistance:F0} m / 손상 총량 {totalDamage:F1} / " +
+                      $"최고 속도 {speedFactor * 100f:F0}%");
         }
 
         private void Update()
@@ -139,39 +89,74 @@ namespace ProjectCargo.Combat
             }
 
             Elapsed += deltaTime;
-            UpdateWave();
 
-            float lost = DamageRate * deltaTime;
-            Damage += lost;
-            helm?.TakeHullDamage(lost);
+            // 나갈 방향 성분만 쌓인다. 뒤로 가면 깎이지 않고 멈춰 있을 뿐이다.
+            float step = Mathf.Max(0f, ExitSpeed) * deltaTime;
 
-            // 나갈 방향 성분만 쌓인다. 뒤로 가면 깎이지 않고 멈춰 있을 뿐이다 —
-            // 폭풍에서 되돌아 나가는 것은 선택지가 아니라 사고다.
-            Crossed += Mathf.Max(0f, ExitSpeed) * deltaTime;
+            // 손상은 "남은 거리에 남은 손상을 나눠 준다"로 센다.
+            // 폭풍 중에 항로를 다시 그려 남은 통과 거리가 줄면 남은 손상도 함께 줄어야 하기 때문이다.
+            // 항로를 건드리지 않으면 이 비율은 진입 때의 totalDamage/crossingDistance와 정확히 같다 —
+            // Damage = totalDamage x Crossed/crossingDistance 이므로 약분된다.
+            float remainingCrossing = crossingDistance - Crossed;
+            float remainingDamage = Mathf.Max(0f, totalDamage - Damage);
+            float share = remainingCrossing <= 1e-4f
+                ? remainingDamage
+                : Mathf.Min(remainingDamage, remainingDamage * step / remainingCrossing);
+
+            Crossed += step;
+
+            if (share > 0f)
+            {
+                Damage += share;
+                helm?.TakeHullDamage(share);
+            }
 
             if (Crossed >= crossingDistance)
             {
-                Crossed = crossingDistance;
-                IsRunning = false;
-                IsFinished = true;
-
-                Debug.Log($"[폭풍] 통과 — {Elapsed:F0}초 / 평균 나가는 속도 " +
-                          $"{crossingDistance / Mathf.Max(0.01f, Elapsed):F1} m/s / " +
-                          $"손상 {Damage:F1} / 선체 " +
-                          $"{(helm != null ? helm.HullIntegrity : 0f):F0}");
+                Finish();
             }
         }
 
-        private void UpdateWave()
+        /// <summary>
+        /// 폭풍 중에 항로가 바뀌었을 때 남은 통과 거리와 손상 총량을 다시 잡는다.
+        ///
+        /// 이미 건넌 거리와 이미 입은 손상은 되돌리지 않는다 — 지나온 몫은 이미 치른 것이다.
+        /// 그래서 새 계획이 이미 치른 것보다 짧으면 그 자리에서 폭풍이 끝난다.
+        ///
+        /// 진입 순간에 못 박아 두면 "앞이 안 보인다 → 지도를 본다 → 탈출 경로를 그린다"가
+        /// 성립하지 않는다. 지도에서 그린 것이 결과를 바꿔야 지도를 볼 이유가 생긴다.
+        /// </summary>
+        public void Replan(float crossing, float total)
         {
-            float swing = swingDegrees * Mathf.Sin(Elapsed * 2f * Mathf.PI / Mathf.Max(1f, swingSeconds));
-            WaveHeading = ExitHeading + waveOffsetDegrees + swing;
+            if (!IsRunning || IsFinished)
+            {
+                return;
+            }
+
+            crossingDistance = Mathf.Max(0f, crossing);
+            totalDamage = Mathf.Max(total, Damage);
+
+            if (Crossed >= crossingDistance)
+            {
+                Finish();
+            }
+        }
+
+        private void Finish()
+        {
+            Crossed = crossingDistance;
+            IsRunning = false;
+            IsFinished = true;
+
+            Debug.Log($"[폭풍] 통과 — {Elapsed:F0}초 / 손상 {Damage:F1} / 총량 {totalDamage:F1} / " +
+                      $"선체 {(helm != null ? helm.HullIntegrity : 0f):F0}");
         }
 
         /// <summary>폭풍을 끝낸다. 중간에 끊을 때도 쓴다.</summary>
         public void Stop()
         {
             IsRunning = false;
+            helm?.SetSpeedCap(1f);
         }
     }
 }

@@ -72,18 +72,30 @@ namespace ProjectCargo.VoyageEditor
                     }
                 }
 
+                // 숨김 요소는 화면 밖 판정에서 뺀다.
+                //
+                // 미니맵 화면 밖 마커는 뜰 때 코드가 좌표를 넣어 주는 것이라, 씬에 저장된 자리(원점)를
+                // 재는 것 자체가 뜻이 없다. 그걸 실패로 세면 이 검사가 늘 빨간불이고,
+                // 그러면 진짜 실패가 묻힌다. 다만 값은 계속 찍어 둔다 — 판정에서만 뺀다.
                 int clipped = 0;
                 foreach ((string name, Rect box) in boxes)
                 {
                     bool inside = box.xMin >= -0.5f && box.yMin >= -0.5f
                                   && box.xMax <= size.x + 0.5f && box.yMax <= size.y + 0.5f;
-                    if (!inside)
+                    if (inside)
+                    {
+                        continue;
+                    }
+
+                    bool hidden = name.EndsWith(" (숨김)");
+                    if (!hidden)
                     {
                         clipped++;
-                        Debug.Log($"[배치검증]   화면 밖 — {name} / " +
-                                  $"x {box.xMin:F0}~{box.xMax:F0} (화면 0~{size.x:F0}) / " +
-                                  $"y {box.yMin:F0}~{box.yMax:F0} (화면 0~{size.y:F0})");
                     }
+
+                    Debug.Log($"[배치검증]   화면 밖{(hidden ? " (참고·숨김)" : string.Empty)} — {name} / " +
+                              $"x {box.xMin:F0}~{box.xMax:F0} (화면 0~{size.x:F0}) / " +
+                              $"y {box.yMin:F0}~{box.yMax:F0} (화면 0~{size.y:F0})");
                 }
 
                 Debug.Log($"[배치검증] {size.x:F0}×{size.y:F0} — 요소 {boxes.Count}개 / " +

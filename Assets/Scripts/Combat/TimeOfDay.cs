@@ -79,6 +79,22 @@ namespace ProjectCargo.Combat
         [Range(0f, 1f)]
         public float time;
 
+        [Header("폭풍")]
+        [Tooltip("폭풍이 걸린 동안 쓸 안개 밀도. StormWeather가 켜고 끈다")]
+        public float stormFogDensity = 0.006f;
+
+        /// <summary>지금 폭풍 안개가 걸려 있는지.</summary>
+        public bool StormFogActive { get; private set; }
+
+        /// <summary>
+        /// 폭풍이 없을 때의 안개 밀도. 시간대 곡선이 가진 값 그대로다.
+        ///
+        /// 지도 카메라가 이 값을 쓴다 — 폭풍은 바다 무대의 날씨이지 지도의 날씨가 아니다.
+        /// 곡선 값을 폭풍 값으로 덮어쓰면 "평상시 값"을 물어볼 곳이 없어져,
+        /// 그 값을 아는 쪽이 저마다 상수를 하나씩 들게 된다. 그러면 한쪽만 고치는 실수가 난다.
+        /// </summary>
+        public float CalmFogDensity => Sample(time).fogDensity;
+
         [Header("적용 대상")]
         public Light sun;
         public Camera seaCamera;
@@ -126,6 +142,18 @@ namespace ProjectCargo.Combat
             };
         }
 
+        /// <summary>
+        /// 폭풍 안개를 걸거나 푼다.
+        ///
+        /// 곡선의 낮 값을 직접 덮어쓰지 않는 이유는, 덮어쓰면 "평상시 밀도"가 사라져
+        /// 지도 카메라가 참고할 값이 없어지기 때문이다. 폭풍은 곡선 위에 잠깐 얹는 덮개다.
+        /// </summary>
+        public void SetStormFog(bool active)
+        {
+            StormFogActive = active;
+            Apply();
+        }
+
         /// <summary>지금 시각을 씬에 반영한다. 재생 없이도 돌릴 수 있게 분리했다.</summary>
         public void Apply()
         {
@@ -160,7 +188,7 @@ namespace ProjectCargo.Combat
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
             RenderSettings.fogColor = phase.skyColor;
-            RenderSettings.fogDensity = phase.fogDensity;
+            RenderSettings.fogDensity = StormFogActive ? stormFogDensity : phase.fogDensity;
 
             ApplySeaColor(phase.seaColor);
         }

@@ -142,6 +142,9 @@ namespace ProjectCargo.VoyageEditor
         private const float StormReferenceCrossing = 382f;
         private const float StormMinimumCrossing = 60f;
 
+        // 손상은 통과 거리에만 비례한다. 직진(669 km)에서 10.0 = 수리비 $6,024다.
+        private const float StormDamagePerInsideKm = 0.015f;
+
         private const float BaseSpeed = 1f;
         private static readonly float[] SpeedSteps = { 1f, 2f, 4f, 8f };
 
@@ -296,6 +299,8 @@ namespace ProjectCargo.VoyageEditor
             stormTrigger.referenceInsideKm = StormReferenceInsideKm;
             stormTrigger.referenceCrossing = StormReferenceCrossing;
             stormTrigger.minimumCrossing = StormMinimumCrossing;
+            stormTrigger.damagePerInsideKm = StormDamagePerInsideKm;
+            combatSession.stormTrigger = stormTrigger;
 
             // 테스트 전용. 정식 빌드에서는 이 한 줄과 Assets/Scripts/TestOnly 폴더를 지우면 된다.
             VoyageTestShortcuts shortcuts = systemsObject.AddComponent<VoyageTestShortcuts>();
@@ -324,6 +329,12 @@ namespace ProjectCargo.VoyageEditor
             // 3인칭 위에 겹쳐 그려야 하므로 바다 카메라(depth 0)보다 위로 올린다.
             camera.depth = MinimapCameraDepth;
             camera.clearFlags = CameraClearFlags.SolidColor;
+
+            // 지도는 날씨 밖이다. 폭풍 안개는 전역 설정이라 카메라를 가리지 않아,
+            // 2,096 unit 높이에서 내려다보는 지도 카메라가 통째로 안개색에 잠겼다.
+            // 미니맵을 켜 두고도 안이 빈 네모였던 원인이다.
+            MapFogGuard fogGuard = camera.gameObject.AddComponent<MapFogGuard>();
+            fogGuard.mapCamera = camera;
 
             MinimapView minimap = systemsObject.AddComponent<MinimapView>();
             minimap.mapController = cameraController;
@@ -365,6 +376,7 @@ namespace ProjectCargo.VoyageEditor
             editor.sailing = sailing;
             editor.dangerZone = dangerZone;
             editor.scheduler = scheduler;
+            editor.stormTrigger = stormTrigger;
 
             // 지도를 펴면 조타 막대를 숨긴다. 하단 항로 문구와 겹치는 자리다.
             ShipHudGate hudGate = systemsObject.AddComponent<ShipHudGate>();
@@ -803,6 +815,11 @@ namespace ProjectCargo.VoyageEditor
         // 경유점은 항구(주황)와 헷갈리면 안 된다. 플레이어가 놓은 것이라는 뜻으로 하늘색을 쓴다.
         private const string WaypointHex = "#A3DAFF";
         private const float WaypointDiameter = 1.5f * VisualScale;    // 31.4 — 항구 안쪽 점보다 조금 크다
+
+        // 미니맵(260 px에 지름 3,050 unit)에서는 원판이 2.7 px까지 줄어 점으로도 안 보인다.
+        // 표적 링과 같은 방식으로 화면상 최소 지름을 보장한다. 잡는 반경(14 px)보다 작게 잡아,
+        // 원판이 제 클릭 범위보다 커 보이는 일이 없게 한다.
+        private const float WaypointMinPixels = 12f;
         private const float WaypointGrabPixels = 14f;
         private const int MaxWaypoints = 5;
 
@@ -914,6 +931,8 @@ namespace ProjectCargo.VoyageEditor
             Material material = CreateUnlit("Waypoint", WaypointHex, 1f);
 
             RouteEditor editor = systemsObject.AddComponent<RouteEditor>();
+            editor.markerMinPixels = WaypointMinPixels;
+            editor.markerMeshDiameter = WaypointDiameter;
             editor.route = route;
             editor.mapController = mapController;
             editor.minimap = minimap;
