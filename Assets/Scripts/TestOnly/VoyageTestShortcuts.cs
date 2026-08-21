@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using ProjectCargo.Combat;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -16,7 +17,7 @@ namespace ProjectCargo.Voyage
     /// 한 판 11분을 기다리지 않고 결과 패널과 전투를 확인하기 위한 단축키.
     ///
     /// F9  즉시 정박  — 남은 이벤트를 건너뛰고 목적지까지 간다. 치른 전투 기록은 남는다.
-    /// F10 다음 이벤트 — 다음 발동 지점까지 건너뛴다. 전투만 반복해서 볼 때 쓴다.
+    /// F10 다음 조우 — 무엇이 먼저 오든 그 직전까지 건너뛴다. 남은 조우가 없으면 정박한다.
     ///
     /// 배를 순간이동시키지 않고 "남은 거리를 한 번에 흘려보내는" 방식이라,
     /// 정박 판정·이벤트 발동·결과 출력이 전부 평소와 같은 경로를 탄다.
@@ -35,8 +36,11 @@ namespace ProjectCargo.Voyage
         [Tooltip("즉시 정박")]
         public Key dockKey = Key.F9;
 
-        [Tooltip("다음 이벤트 지점까지 이동")]
+        [Tooltip("다음 조우 직전까지 이동")]
         public Key nextEventKey = Key.F10;
+
+        [Tooltip("조우 지점보다 이만큼 앞에서 멈춘다 (unit). 발동은 평소 경로로 일어나게 둔다")]
+        public float stopShort = 0.5f;
 
         private void Update()
         {
@@ -57,7 +61,7 @@ namespace ProjectCargo.Voyage
             }
             else if (keyboard[nextEventKey].wasPressedThisFrame)
             {
-                SkipToNextEvent();
+                SkipToNextEncounter();
             }
         }
 
@@ -86,34 +90,50 @@ namespace ProjectCargo.Voyage
                       $"건너뛴 이벤트 {skipped}회 / 정박 {ship.IsDocked}");
         }
 
-        /// <summary>다음 발동 지점 직전까지 간다. 도착하면 이벤트가 평소처럼 열린다.</summary>
-        public void SkipToNextEvent()
+        /// <summary>
+        /// 다음 조우 직전까지 간다. 해적이든 폭풍이든 무엇이 먼저 오든 상관하지 않는다.
+        ///
+        /// 종류를 여기서 나열하지 않는 것이 요점이다. 새 이벤트가 IEncounterSource만
+        /// 구현하면 이 단축키가 자동으로 그것도 본다.
+        /// </summary>
+        public void SkipToNextEncounter()
         {
-            if (!CanSkip("다음 이벤트"))
+            if (!CanSkip("다음 조우"))
             {
                 return;
             }
 
-            if (scheduler == null || scheduler.FiredCount >= scheduler.triggerProgress.Length)
+            var sources = FindObjectsByType<MonoBehaviour>(
+                FindObjectsInactive.Include, FindObjectsSortMode.None);
+
+            var encounters = new List<IEncounterSource>();
+            foreach (MonoBehaviour behaviour in sources)
             {
-                Debug.Log("[테스트] 다음 이벤트 — 남은 발동 지점이 없다. F9로 정박할 것");
+                if (behaviour is IEncounterSource source)
+                {
+                    encounters.Add(source);
+                }
+            }
+
+            if (!EncounterSchedule.TryGetNext(encounters, out float target, out string label))
+            {
+                Debug.Log("[테스트] 다음 조우 — 남은 조우가 없다. 목적지까지 간다");
+                SkipToDock();
                 return;
             }
 
-            float progress = scheduler.triggerProgress[scheduler.FiredCount];
-            float target = route.Distance * progress;
-
-            if (target <= ship.TraveledDistance)
+            float stop = target - stopShort;
+            if (stop <= ship.TraveledDistance)
             {
-                Debug.Log($"[테스트] 다음 이벤트 — 이미 지난 지점이다 (진행도 {progress * 100f:F0}%)");
+                Debug.Log($"[테스트] 다음 조우 — 이미 코앞이다 ({label})");
                 return;
             }
 
             float before = ship.TraveledDistance;
-            AdvanceTo(target);
+            AdvanceTo(stop);
 
-            Debug.Log($"[테스트] 다음 이벤트 — {before:F0} → {ship.TraveledDistance:F0} unit " +
-                      $"(진행도 {progress * 100f:F0}%) / 다음 프레임에 발동");
+            Debug.Log($"[테스트] 다음 조우 — {before:F0} → {ship.TraveledDistance:F0} unit / " +
+                      $"{label} / 다음 프레임에 발동");
         }
 
         /// <summary>

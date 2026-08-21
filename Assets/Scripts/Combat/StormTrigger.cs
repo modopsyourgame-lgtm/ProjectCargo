@@ -17,7 +17,7 @@ namespace ProjectCargo.Combat
     /// 폭풍의 길이는 진입 시점의 항로가 구역 안을 얼마나 더 지나는지로 정해진다.
     /// 전투 중에는 항해가 멈추므로 그 값은 진입 순간에 확정된다 — 미리 그려 둔 항로가 곧 각오다.
     /// </summary>
-    public class StormTrigger : MonoBehaviour
+    public class StormTrigger : MonoBehaviour, IEncounterSource
     {
         public PirateEventScheduler scheduler;
         public ShipController ship;
@@ -49,6 +49,15 @@ namespace ProjectCargo.Combat
         /// <summary>지금 배가 폭풍 구역 안인지.</summary>
         public bool InsideZone =>
             stormZone != null && ship != null && stormZone.Contains(ship.transform.position);
+
+        /// <summary>
+        /// 폭풍을 이미 겪은 것으로 표시한다. 구역을 벗어나기 전까지 다시 발동하지 않는다.
+        /// 검증이 실제 진입 없이 순서만 훑을 때 쓴다.
+        /// </summary>
+        public void MarkConsumedForTest()
+        {
+            armed = false;
+        }
 
         public void ResetTrigger()
         {
@@ -106,6 +115,46 @@ namespace ProjectCargo.Combat
 
             eventHub?.RaiseEvent(reason);
             combatSession.BeginStorm(reason);
+        }
+
+        /// <summary>
+        /// 폭풍 구역에 들어서는 지점이 항로상 어디인지.
+        ///
+        /// 지점 이벤트가 아니라 지역이라 진행도로 물을 수 없다. 남은 항로를 앞에서부터
+        /// 훑어 처음으로 구역 안에 드는 자리를 찾는다. 우회해서 지나지 않으면 없다고 답한다.
+        /// </summary>
+        public bool TryGetNextEncounter(out float routeDistance, out string label)
+        {
+            routeDistance = 0f;
+            label = null;
+
+            if (stormZone == null || route == null || ship == null || !armed)
+            {
+                return false;
+            }
+
+            const int steps = 600;
+            float from = ship.TraveledDistance;
+            float span = route.Distance - from;
+            if (span <= 0f)
+            {
+                return false;
+            }
+
+            for (int i = 1; i <= steps; i++)
+            {
+                float distance = from + span * i / steps;
+                if (!stormZone.Contains(route.PointAtDistance(distance)))
+                {
+                    continue;
+                }
+
+                routeDistance = distance;
+                label = "폭풍 구역 진입";
+                return true;
+            }
+
+            return false;
         }
 
         /// <summary>

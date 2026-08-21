@@ -1,0 +1,189 @@
+using System.Collections.Generic;
+using ProjectCargo.Combat;
+using ProjectCargo.Voyage;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+
+namespace ProjectCargo.VoyageEditor
+{
+    /// <summary>
+    /// "다음 조우까지 건너뛰기"가 이벤트 종류와 무관하게 도는지 확인한다.
+    ///
+    /// 전에는 해적 발동 지점만 보고 있었다. 폭풍이 지역 상태가 되자 목록에서 조용히 빠졌고,
+    /// F10을 눌러도 폭풍을 지나쳐 버렸다 — 종류마다 따로 만들면 반드시 하나를 빠뜨린다.
+    /// 지금은 IEncounterSource를 구현한 것을 전부 모아 가장 가까운 것을 고른다.
+    /// </summary>
+    public static class EncounterSkipCheck
+    {
+        private const string VoyageScenePath = "Assets/Scenes/Voyage.unity";
+
+        [MenuItem("Tools/Voyage/Run Encounter Skip Check")]
+        public static void Run()
+        {
+            EditorSceneManager.OpenScene(VoyageScenePath, OpenSceneMode.Single);
+            EditorSceneManager.OpenScene(SeaSceneBuilder.ScenePath, OpenSceneMode.Additive);
+
+            var ship = Object.FindFirstObjectByType<ShipController>();
+            var route = Object.FindFirstObjectByType<VoyageRoute>();
+            var scheduler = Object.FindFirstObjectByType<PirateEventScheduler>();
+            var stormTrigger = Object.FindFirstObjectByType<StormTrigger>();
+            var stormZone = Object.FindFirstObjectByType<StormZone>();
+            var stage = Object.FindFirstObjectByType<SeaStage>(FindObjectsInactive.Include);
+
+            if (ship == null || route == null || scheduler == null
+                || stormTrigger == null || stormZone == null || stage == null)
+            {
+                Debug.LogError("[건너뛰기] 컴포넌트를 찾지 못했다.");
+                return;
+            }
+
+            // 씬이 따로라 재생 때 붙는 연결을 여기서 대신 채운다.
+            stormTrigger.storm = stage.storm;
+
+            CheckSources();
+            CheckStraight(ship, route, scheduler, stormTrigger, stormZone);
+            CheckStormAvoided(ship, route, scheduler, stormTrigger, stormZone);
+
+            route.ClearWaypoints();
+        }
+
+        /// <summary>씬에 조우 원천이 몇 개나 등록돼 있는지.</summary>
+        private static void CheckSources()
+        {
+            var found = new List<string>();
+            foreach (MonoBehaviour behaviour in Object.FindObjectsByType<MonoBehaviour>(
+                         FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (behaviour is IEncounterSource)
+                {
+                    found.Add(behaviour.GetType().Name);
+                }
+            }
+
+            Debug.Log($"[건너뛰기] 등록된 조우 원천 {found.Count}개 — {string.Join(", ", found)} / " +
+                      $"{(found.Count >= 2 ? "통과 (해적과 폭풍이 모두 들어 있다)" : "실패")}");
+        }
+
+        /// <summary>직진: 폭풍 → 해적 → 해적 순서로 열려야 한다.</summary>
+        private static void CheckStraight(
+            ShipController ship, VoyageRoute route, PirateEventScheduler scheduler,
+            StormTrigger stormTrigger, StormZone stormZone)
+        {
+            route.ClearWaypoints();
+            Reset(ship, scheduler, stormTrigger);
+
+            Debug.Log($"[건너뛰기] === 직진 (폭풍 통과 {stormZone.InsideDistance:F0} km) ===");
+            var order = Walk(ship, route, scheduler, stormTrigger, 8);
+
+            bool ok = order.Count >= 3 && order[0].Contains("폭풍")
+                      && order[1].Contains("해적") && order[2].Contains("해적");
+            Debug.Log($"[건너뛰기] 직진 순서 — {string.Join(" → ", order)} / " +
+                      $"{(ok ? "통과 (폭풍이 먼저다)" : "실패")}");
+        }
+
+        /// <summary>폭풍 우회: 해적 세 번이 열려야 한다.</summary>
+        private static void CheckStormAvoided(
+            ShipController ship, VoyageRoute route, PirateEventScheduler scheduler,
+            StormTrigger stormTrigger, StormZone stormZone)
+        {
+            DangerZone.Circle circle = stormZone.circles[0];
+            Vector3 start = route.StartPoint;
+            Vector3 axis = (route.EndPoint - start).normalized;
+            Vector3 side = new Vector3(-axis.z, 0f, axis.x);
+            float offset = Vector3.Dot(circle.center - start, side);
+            Vector3 outward = offset >= 0f ? -side : side;
+            Vector3 dodge = circle.center + outward * (circle.radius * 1.12f);
+
+            route.SetWaypoints(new List<Vector3> { new Vector3(dodge.x, 0f, dodge.z) });
+            Reset(ship, scheduler, stormTrigger);
+
+            // 폭풍을 피하면 항로가 위험 구역을 더 지나 조우가 늘 수 있다.
+            // 개수를 가정하지 말고 남은 것을 전부 훑는다.
+            Debug.Log($"[건너뛰기] === 폭풍 우회 (폭풍 통과 {stormZone.InsideDistance:F0} km) ===");
+            var order = Walk(ship, route, scheduler, stormTrigger, 8);
+
+            bool ok = order.Count > 0;
+            foreach (string entry in order)
+            {
+                if (entry.Contains("폭풍"))
+                {
+                    ok = false;
+                }
+            }
+
+            Debug.Log($"[건너뛰기] 우회 순서 — {order.Count}회 / {string.Join(" → ", order)} / " +
+                      $"{(ok ? "통과 (전부 해적)" : "실패")}");
+
+            // 조우를 다 쓴 뒤에는 목적지로 가야 한다.
+            bool more = TryNext(out _, out string label);
+            Debug.Log($"[건너뛰기] 조우를 다 쓴 뒤 — 남은 조우 {(more ? label : "없음")} / " +
+                      $"{(!more ? "통과 (F9와 같아진다)" : "실패")}");
+        }
+
+        /// <summary>조우 지점을 차례로 열어 본다. 실제로 발동시키지 않고 목록만 만든다.</summary>
+        private static List<string> Walk(
+            ShipController ship, VoyageRoute route, PirateEventScheduler scheduler,
+            StormTrigger stormTrigger, int count)
+        {
+            var order = new List<string>();
+
+            for (int i = 0; i < count; i++)
+            {
+                if (!TryNext(out float target, out string label))
+                {
+                    break;
+                }
+
+                order.Add(label);
+
+                // 그 지점까지 실제로 항해한 뒤 사건을 하나 소비한다.
+                float remaining = target - ship.TraveledDistance;
+                if (remaining > 0f)
+                {
+                    ship.Advance(remaining / Mathf.Max(0.01f, ship.CurrentSpeed));
+                }
+
+                Debug.Log($"[건너뛰기]   {i + 1}번째 — {label} / 항로 {target:F0} unit / " +
+                          $"진행도 {ship.Progress * 100f:F0}%");
+
+                if (label.Contains("폭풍"))
+                {
+                    // 폭풍은 지역 상태라 한 번 겪으면 구역을 빠져나갈 때까지 다시 안 난다.
+                    stormTrigger.MarkConsumedForTest();
+                    scheduler.ConsumeOneTrigger();
+                }
+                else
+                {
+                    scheduler.ConsumeOneTrigger();
+                }
+            }
+
+            return order;
+        }
+
+        private static bool TryNext(out float distance, out string label)
+        {
+            var sources = new List<IEncounterSource>();
+            foreach (MonoBehaviour behaviour in Object.FindObjectsByType<MonoBehaviour>(
+                         FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (behaviour is IEncounterSource source)
+                {
+                    sources.Add(source);
+                }
+            }
+
+            return EncounterSchedule.TryGetNext(sources, out distance, out label);
+        }
+
+        private static void Reset(
+            ShipController ship, PirateEventScheduler scheduler, StormTrigger stormTrigger)
+        {
+            ship.ResetToStart();
+            scheduler.ResetTriggers();
+            scheduler.Evaluate();
+            stormTrigger.ResetTrigger();
+        }
+    }
+}

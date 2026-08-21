@@ -64,7 +64,7 @@ namespace ProjectCargo.Combat
                     int firedBefore = scheduler.FiredCount;
                     float atStart = ship.TraveledDistance;
 
-                    shortcuts.SkipToNextEvent();
+                    shortcuts.SkipToNextEncounter();
                     float expected = route.Distance * scheduler.triggerProgress[firedBefore];
 
                     Debug.Log($"[계약런타임] 단축키 다음 이벤트 — {atStart:F0} → {ship.TraveledDistance:F0} unit " +

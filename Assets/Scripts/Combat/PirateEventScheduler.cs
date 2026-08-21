@@ -10,7 +10,7 @@ namespace ProjectCargo.Combat
     /// 몇 번 나올지는 위험 구역이 정한다 — 구역을 얼마나 가로지르느냐가 곧 횟수다.
     /// 위험 구역이 없으면 예전처럼 고정된 지점 목록을 그대로 쓴다.
     /// </summary>
-    public class PirateEventScheduler : MonoBehaviour
+    public class PirateEventScheduler : MonoBehaviour, IEncounterSource
     {
         public ShipController ship;
         public VoyageRoute route;
@@ -123,6 +123,40 @@ namespace ProjectCargo.Combat
         private void Update()
         {
             Evaluate();
+        }
+
+        /// <summary>
+        /// 다음 해적 조우가 항로상 어디인지. 아직 발동하지도 폭풍에 넘기지도 않은 첫 지점이다.
+        /// </summary>
+        public bool TryGetNextEncounter(out float routeDistance, out string label)
+        {
+            routeDistance = 0f;
+            label = null;
+
+            if (fired == null || route == null || ship == null)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < triggerProgress.Length && i < fired.Length; i++)
+            {
+                if (fired[i])
+                {
+                    continue;
+                }
+
+                if (!EncounterSchedule.TryFindDistanceForProgress(
+                        route, route.EndPoint, route.ContractDistance,
+                        triggerProgress[i], ship.TraveledDistance, out routeDistance))
+                {
+                    continue;
+                }
+
+                label = $"해적 조우 (진행도 {triggerProgress[i] * 100f:F0}%)";
+                return true;
+            }
+
+            return false;
         }
 
         /// <summary>발동 기록을 지운다. 검증 코드가 항해를 되돌릴 때도 쓴다.</summary>

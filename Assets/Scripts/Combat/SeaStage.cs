@@ -43,6 +43,9 @@ namespace ProjectCargo.Combat
         [Tooltip("폭풍 진행. 전투와 같은 자리에서 켜고 끈다")]
         public StormRun storm;
 
+        [Tooltip("폭풍 전용 표시. 파도 방향·각도·손상률·남은 구간")]
+        public GameObject stormHud;
+
         /// <summary>타각·속도 표시를 켜고 끈다. 지도를 펴면 하단 항로 문구와 겹친다.</summary>
         public void SetShipHudVisible(bool visible)
         {
@@ -165,9 +168,16 @@ namespace ProjectCargo.Combat
 
             // 폭풍 계통도 같은 방식으로 켜고 끈다. 컴포넌트를 꺼 두면 Update가 돌지 않아
             // 항해 중에 파도가 조용히 흐르는 일이 없다.
+            bool inStorm = mode == SeaMode.Storm;
+
             if (storm != null)
             {
-                storm.enabled = mode == SeaMode.Storm;
+                storm.enabled = inStorm;
+            }
+
+            if (stormHud != null && stormHud.activeSelf != inStorm)
+            {
+                stormHud.SetActive(inStorm);
             }
         }
     }

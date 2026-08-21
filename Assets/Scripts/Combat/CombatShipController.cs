@@ -130,6 +130,18 @@ namespace ProjectCargo.Combat
                       $"타 중앙 / 선체 {HullIntegrity:F0}/{maxHullIntegrity:F0}");
         }
 
+        /// <summary>
+        /// 속도를 가감속 없이 그 값으로 세운다.
+        ///
+        /// 최고 속도까지 90초가 걸리는 구조라, 검증에서 "75% 속도의 손상"을 재려면
+        /// 90초를 기다리는 동안의 가속 구간이 값에 섞인다. 그걸 빼고 각도나 속도의 효과만
+        /// 보기 위한 진입점이다. Advance(deltaTime)를 Update와 분리해 둔 것과 같은 이유다.
+        /// </summary>
+        public void SetSpeedDirect(float speed)
+        {
+            CurrentSpeed = Mathf.Clamp(speed, 0f, maxSpeed);
+        }
+
         /// <summary>선체를 새것으로 되돌린다. 계약이 시작될 때만 부른다.</summary>
         public void RestoreHull()
         {
