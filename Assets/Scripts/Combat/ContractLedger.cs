@@ -12,7 +12,10 @@ namespace ProjectCargo.Combat
     /// 다섯 번 넘게 털리면 적자다. 전투를 잘할 이유가 여기서 처음 생긴다.
     ///
     /// 수치는 전부 임시다. 5단계에서 화물 종류·위험도가 붙으면 다시 잡는다.
-    /// 돈은 아직 어디에도 누적되지 않는다 — 소지금은 항구·구매가 들어올 때의 몫이다.
+    ///
+    /// 순수익은 PlayerFunds로 흘러 소지금이 된다. 잔액 줄도 여기서 함께 만드는 이유는,
+    /// 화면과 콘솔이 같은 목록을 읽어야 둘이 어긋나지 않기 때문이다 —
+    /// 표시하는 쪽에서 줄을 따로 이어 붙이면 한쪽만 고치는 실수가 난다.
     /// </summary>
     public class ContractLedger : MonoBehaviour
     {
@@ -26,6 +29,9 @@ namespace ProjectCargo.Combat
 
         [Tooltip("실제로 지나온 거리를 읽을 곳. 수동으로 돌아다닌 몫까지 연료가 든다")]
         public ShipController ship;
+
+        [Tooltip("소지금. 연결하면 수지 아래에 잔액 줄이 붙는다")]
+        public PlayerFunds funds;
 
         [Header("단가 (임시 — 5단계에서 재조정)")]
         [Tooltip("이송비. 거리 km당. 나중에 화물 종류와 위험도가 여기에 곱해진다")]
@@ -55,12 +61,20 @@ namespace ProjectCargo.Combat
             /// <summary>결론 줄인지. 가장 크게 그린다.</summary>
             public readonly bool IsTotal;
 
-            public Line(string label, float amount, bool isDivider = false, bool isTotal = false)
+            /// <summary>
+            /// 잔액 줄인지. 수입도 지출도 아니라 부호를 강제로 붙이지 않는다.
+            /// "+$50,000"은 5만 원을 벌었다는 뜻으로 읽힌다 — 잔액은 그런 값이 아니다.
+            /// </summary>
+            public readonly bool IsBalance;
+
+            public Line(string label, float amount, bool isDivider = false, bool isTotal = false,
+                        bool isBalance = false)
             {
                 Label = label;
                 Amount = amount;
                 IsDivider = isDivider;
                 IsTotal = isTotal;
+                IsBalance = isBalance;
             }
         }
 
@@ -97,7 +111,7 @@ namespace ProjectCargo.Combat
         {
             int raids = summary != null ? summary.TotalRaided : 0;
 
-            return new List<Line>
+            var lines = new List<Line>
             {
                 new Line("이송비", Shipping),
                 new Line($"약탈 손실 ({raids}회)", -RaidLoss),
@@ -108,6 +122,16 @@ namespace ProjectCargo.Combat
                 new Line(string.Empty, 0f, isDivider: true),
                 new Line("순수익", Net, isTotal: true),
             };
+
+            // 이전 잔액 → 순수익 → 새 잔액. 순수익이 가운데 있어 셋이 한 줄기로 읽힌다.
+            if (funds != null)
+            {
+                lines.Add(new Line(string.Empty, 0f, isDivider: true));
+                lines.Add(new Line("이전 잔액", funds.PreviousBalance, isBalance: true));
+                lines.Add(new Line("새 잔액", funds.Balance, isBalance: true));
+            }
+
+            return lines;
         }
 
         /// <summary>
@@ -119,6 +143,17 @@ namespace ProjectCargo.Combat
         {
             string sign = float.IsNegative(amount) ? "-" : "+";
             return $"{sign}{CurrencySymbol}{Mathf.Abs(Mathf.Round(amount)):N0}";
+        }
+
+        /// <summary>
+        /// 잔액. 수지 항목과 달리 부호를 강제로 붙이지 않는다.
+        /// 마이너스일 때만 붙는데, 그때는 그게 빚이라는 뜻이라 붙는 게 맞다.
+        /// </summary>
+        public static string FormatBalance(float amount)
+        {
+            float rounded = Mathf.Round(amount);
+            string sign = rounded < 0f ? "-" : string.Empty;
+            return $"{sign}{CurrencySymbol}{Mathf.Abs(rounded):N0}";
         }
 
         /// <summary>콘솔용 한 줄 요약.</summary>

@@ -271,7 +271,11 @@ namespace ProjectCargo.VoyageEditor
             summary.combatSession = combatSession;
             combatSession.summary = summary;
 
-            ContractLedger ledger = CreateContractResultPanel(systemsObject, summary, route, font);
+            PlayerFunds funds = systemsObject.AddComponent<PlayerFunds>();
+            funds.startingFunds = StartingFunds;
+
+            ContractLedger ledger = CreateContractResultPanel(
+                systemsObject, summary, route, funds, font, out ContractResultPanel resultPanel);
 
             // 위험 구역이 조우 횟수를 정한다. 직진은 지름을 통째로 지나 3회, 완전 우회는 1회다.
             DangerZone dangerZone = CreateDangerZone(systemsObject, route);
@@ -302,6 +306,20 @@ namespace ProjectCargo.VoyageEditor
             stormTrigger.damagePerInsideKm = StormDamagePerInsideKm;
             combatSession.stormTrigger = stormTrigger;
 
+            // 계약과 계약 사이를 잇는다. 소지금은 판을 이어야 뜻이 생긴다.
+            ContractFlow flow = systemsObject.AddComponent<ContractFlow>();
+            flow.summary = summary;
+            flow.ledger = ledger;
+            flow.panel = resultPanel;
+            flow.funds = funds;
+            flow.ship = ship;
+            flow.route = route;
+            flow.scheduler = scheduler;
+            flow.stormTrigger = stormTrigger;
+            flow.timeAccelerator = accelerator;
+            flow.session = combatSession;
+            resultPanel.flow = flow;
+
             // 테스트 전용. 정식 빌드에서는 이 한 줄과 Assets/Scripts/TestOnly 폴더를 지우면 된다.
             VoyageTestShortcuts shortcuts = systemsObject.AddComponent<VoyageTestShortcuts>();
             shortcuts.ship = ship;
@@ -312,7 +330,7 @@ namespace ProjectCargo.VoyageEditor
             RouteRenderer routeRenderer = CreateRouteRenderer(routeObject, route, ship, materials);
 
             combatSession.sailingHudObject =
-                CreateHud(ship, accelerator, font, out TextMeshProUGUI sailingStateText);
+                CreateHud(ship, accelerator, funds, font, out TextMeshProUGUI sailingStateText);
 
             TopDownCameraController cameraController = camera.gameObject.AddComponent<TopDownCameraController>();
             cameraController.targetCamera = camera;
@@ -722,7 +740,7 @@ namespace ProjectCargo.VoyageEditor
         }
 
         private static GameObject CreateHud(
-            ShipController ship, TimeAccelerator accelerator, TMP_FontAsset font,
+            ShipController ship, TimeAccelerator accelerator, PlayerFunds funds, TMP_FontAsset font,
             out TextMeshProUGUI stateText)
         {
             var canvasObject = new GameObject("HUD Canvas");
@@ -767,6 +785,11 @@ namespace ProjectCargo.VoyageEditor
             state.alignment = TextAlignmentOptions.TopLeft;
             state.text = "자동 항행";
 
+            // 소지금은 자동/수동 바로 아래다. 지도에서 우회 비용을 볼 때 같은 화면에 있어야 한다.
+            TextMeshProUGUI fundsLine = CreateUguiText(panelObject.transform, "Funds", HudStateFontSize, font);
+            fundsLine.alignment = TextAlignmentOptions.TopLeft;
+            fundsLine.text = "소지금   $0";
+
             TextMeshProUGUI body = CreateUguiText(panelObject.transform, "Body", HudBodyFontSize, font);
             body.alignment = TextAlignmentOptions.TopLeft;
             body.text = "남은 거리   0.0 unit\n남은 시간   00:00\n현재 속도   0.0 unit/s";
@@ -778,6 +801,10 @@ namespace ProjectCargo.VoyageEditor
             hud.timeAccelerator = accelerator;
             hud.bodyText = body;
             hud.speedMultiplierText = multiplier;
+            hud.fundsText = fundsLine;
+            hud.funds = funds;
+            hud.fundsColor = ParseColor(LedgerBalanceHex);
+            hud.debtColor = ParseColor(LedgerExpenseHex);
             return canvasObject;
         }
 
@@ -788,7 +815,8 @@ namespace ProjectCargo.VoyageEditor
         // 정박 결과 패널. 해도 톤(#0E2A47)에 주황 테두리로, 항구·배속 표시와 같은 계열을 쓴다.
         // 수지가 위, 시간·전투 요약이 아래다 — 계약의 결론이 먼저 읽혀야 한다.
         private const float ResultPanelWidth = 560f;
-        private const float ResultPanelHeight = 600f;
+        // 잔액 줄(구분선 + 이전/새)이 붙으면서 수지가 세 줄 늘었고, 빚일 때는 본문도 두 줄 는다.
+        private const float ResultPanelHeight = 660f;
         private const float ResultPanelPadding = 28f;
         private const float ResultTitleSize = 32f;
         private const float ResultLedgerSize = 20f;
@@ -798,13 +826,19 @@ namespace ProjectCargo.VoyageEditor
         private const string ResultPanelHex = "#0E2A47";
         private const string ResultAccentHex = "#FFA23A";
 
-        // 수지 영역의 높이. 8줄에 순수익 한 줄이 1.7배라 넉넉히 잡는다.
-        private const float ResultLedgerHeight = 300f;
+        // 수지 영역의 높이. 11줄에 순수익 한 줄이 1.7배라 넉넉히 잡는다.
+        private const float ResultLedgerHeight = 340f;
 
         // 수입 / 지출 / 순수익(흑자) 색.
         private const string LedgerIncomeHex = "#FFFFFF";
         private const string LedgerExpenseHex = "#C23A3A";
         private const string LedgerProfitHex = "#A3DAFF";
+
+        // 잔액. 수입도 지출도 아니라 흰색이고, 마이너스일 때만 붉어진다 — 그때는 빚이다.
+        private const string LedgerBalanceHex = "#FFFFFF";
+
+        // 시작 자금. 계약 하나 순수익이 무개입 $12,306 / 완벽 방어 $60,052이라 그 중간쯤이다.
+        private const float StartingFunds = 50000f;
         private const float LedgerTotalScale = 170f;
 
         /// <summary>
@@ -1063,7 +1097,8 @@ namespace ProjectCargo.VoyageEditor
         }
 
         private static ContractLedger CreateContractResultPanel(
-            GameObject systemsObject, ContractSummary summary, VoyageRoute route, TMP_FontAsset font)
+            GameObject systemsObject, ContractSummary summary, VoyageRoute route,
+            PlayerFunds funds, TMP_FontAsset font, out ContractResultPanel resultPanel)
         {
             var canvasObject = new GameObject("Result Canvas");
             Canvas canvas = canvasObject.AddComponent<Canvas>();
@@ -1150,10 +1185,13 @@ namespace ProjectCargo.VoyageEditor
             ContractLedger ledger = systemsObject.AddComponent<ContractLedger>();
             ledger.summary = summary;
             ledger.route = route;
+            ledger.funds = funds;
 
             ContractResultPanel panel = systemsObject.AddComponent<ContractResultPanel>();
+            resultPanel = panel;
             panel.summary = summary;
             panel.ledger = ledger;
+            panel.funds = funds;
             panel.panelRoot = borderObject;
             panel.titleText = title;
             panel.ledgerLabelText = ledgerLabels;
@@ -1163,6 +1201,7 @@ namespace ProjectCargo.VoyageEditor
             panel.incomeColor = ParseColor(LedgerIncomeHex);
             panel.expenseColor = ParseColor(LedgerExpenseHex);
             panel.profitColor = ParseColor(LedgerProfitHex);
+            panel.balanceColor = ParseColor(LedgerBalanceHex);
             panel.totalScale = LedgerTotalScale;
 
             borderObject.SetActive(false);

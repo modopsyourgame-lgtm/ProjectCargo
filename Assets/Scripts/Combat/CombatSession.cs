@@ -256,6 +256,46 @@ namespace ProjectCargo.Combat
             CombatFinished?.Invoke(outcome);
         }
 
+        /// <summary>
+        /// 진행 중이던 조우를 결과 없이 접고 항해 상태로 되돌린다. 계약이 바뀔 때만 쓴다.
+        ///
+        /// 계약이 전투 도중에 끝나는 길이 있다 — 마지막 조우가 정박과 같은 프레임에 열리면 그렇다.
+        /// 그대로 두면 다음 계약이 멈춘 배와 꺼진 HUD로 시작한다. 실제로 그렇게 났고,
+        /// "지도를 펴도 소지금이 남는가"를 보던 검사가 그걸 잡았다.
+        ///
+        /// 집계에는 넣지 않는다. 끝나지 않은 싸움이라 전과도 손실도 확정된 것이 없다.
+        /// </summary>
+        public void AbortToSailing()
+        {
+            if (Phase == VoyagePhase.Sailing)
+            {
+                return;
+            }
+
+            // 페이드 코루틴이 돌고 있을 수 있다. 그대로 두면 검은 화면이 남는다.
+            StopAllCoroutines();
+
+            if (IsStorm)
+            {
+                stage?.EndStorm();
+            }
+            else
+            {
+                stage?.EndCombat();
+            }
+
+            IsStorm = false;
+            Phase = VoyagePhase.Sailing;
+            resolution = null;
+
+            SetSailingHudActive(true);
+            ship.IsPaused = false;
+            fader?.SetAlpha(0f);
+            viewDirector?.ApplyImmediate();
+
+            Debug.Log("[전투] 계약이 바뀌어 진행 중이던 조우를 접는다 (집계에는 넣지 않는다)");
+        }
+
         private void SetSailingHudActive(bool active)
         {
             if (sailingHudObject != null && sailingHudObject.activeSelf != active)

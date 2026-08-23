@@ -23,6 +23,12 @@ namespace ProjectCargo.Combat
         [Tooltip("수지 계산")]
         public ContractLedger ledger;
 
+        [Tooltip("소지금. 빚 상태 표시를 여기서 읽는다")]
+        public PlayerFunds funds;
+
+        [Tooltip("계약을 잇는 쪽. 패널이 뜨기 전에 정산이 끝나 있어야 한다")]
+        public ContractFlow flow;
+
         [Tooltip("수지 항목 이름. 왼쪽 정렬")]
         public TMP_Text ledgerLabelText;
 
@@ -41,6 +47,9 @@ namespace ProjectCargo.Combat
 
         [Tooltip("순수익이 양수일 때")]
         public Color profitColor = new Color(0.639f, 0.855f, 1f, 1f);      // #A3DAFF
+
+        [Tooltip("잔액. 빚이 아니면 이 색이다")]
+        public Color balanceColor = new Color(1f, 1f, 1f, 1f);
 
         [Tooltip("순수익 글자 배율 (%). 계약의 결론이라 가장 크다")]
         public float totalScale = 170f;
@@ -106,6 +115,10 @@ namespace ProjectCargo.Combat
         /// <summary>결과를 채워 넣고 띄운다.</summary>
         public void Show()
         {
+            // 값이 화면보다 먼저다. 둘 다 Update에서 도는데 순서가 정해져 있지 않아,
+            // 여기서 확인하지 않으면 정산 전 잔액을 그릴 수 있다.
+            flow?.EnsureSettled();
+
             IsShowing = true;
             shownFor = 0f;
 
@@ -150,6 +163,13 @@ namespace ProjectCargo.Combat
             }
         }
 
+        /// <summary>다음 계약을 위해 되돌린다. 닫았던 기록을 지워야 다시 뜰 수 있다.</summary>
+        public void ResetPanel()
+        {
+            WasDismissed = false;
+            Hide();
+        }
+
         /// <summary>
         /// 수지 한 컬럼. 이름과 금액을 따로 그려야 자릿수가 맞는다 —
         /// 한 덩어리 문자열로는 비례폭 글꼴에서 숫자가 들쭉날쭉해진다.
@@ -174,7 +194,11 @@ namespace ProjectCargo.Combat
                 }
 
                 string color = ColorUtility.ToHtmlStringRGB(ResolveLineColor(line));
-                string content = amounts ? ContractLedger.FormatAmount(line.Amount) : line.Label;
+                string content = amounts
+                    ? (line.IsBalance
+                        ? ContractLedger.FormatBalance(line.Amount)
+                        : ContractLedger.FormatAmount(line.Amount))
+                    : line.Label;
 
                 text.AppendLine(line.IsTotal
                     ? $"<size={totalScale}%><color=#{color}>{content}</color></size>"
@@ -187,6 +211,12 @@ namespace ProjectCargo.Combat
         /// <summary>수입은 흰색, 지출은 붉은색, 순수익은 남으면 하늘색 잃으면 붉은색.</summary>
         private Color ResolveLineColor(ContractLedger.Line line)
         {
+            // 잔액은 그 자체로 수입도 지출도 아니다. 마이너스일 때만 붉어진다 — 그게 빚이다.
+            if (line.IsBalance)
+            {
+                return line.Amount < 0f ? expenseColor : balanceColor;
+            }
+
             if (line.IsTotal)
             {
                 return line.Amount >= 0f ? profitColor : expenseColor;
@@ -221,6 +251,17 @@ namespace ProjectCargo.Combat
             {
                 text.AppendLine($"전투 {record.Index}   {record.Seconds:F0}초   {record.Outcome}   " +
                                 $"약탈 {record.Raided} · 격파 {record.Destroyed} · 저지 {record.Suppressed}");
+            }
+
+            // 빚은 결론이라 맨 아래에 둔다.
+            //
+            // 무엇이 막히는지는 적지 않는다. 저위험 계약만 제시하는 제한은 계약 목록이 생기는
+            // 5-2에서 붙고, 그전까지 그렇게 적으면 화면이 아직 못 지키는 약속을 하는 셈이다.
+            if (funds != null && funds.InDebt)
+            {
+                string color = ColorUtility.ToHtmlStringRGB(expenseColor);
+                text.AppendLine();
+                text.AppendLine($"<color=#{color}>빚 {ContractLedger.FormatBalance(funds.Debt)}</color>");
             }
 
             return text.ToString().TrimEnd();

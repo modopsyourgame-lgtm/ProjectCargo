@@ -1,3 +1,4 @@
+using ProjectCargo.Combat;
 using TMPro;
 using UnityEngine;
 
@@ -16,6 +17,18 @@ namespace ProjectCargo.Voyage
         public TMP_Text bodyText;
         public TMP_Text speedMultiplierText;
 
+        [Tooltip("소지금 줄. 자동/수동 바로 아래에 둔다")]
+        public TMP_Text fundsText;
+
+        [Tooltip("소지금. 없으면 그 줄을 숨긴다")]
+        public PlayerFunds funds;
+
+        [Header("소지금 색")]
+        public Color fundsColor = new Color(1f, 1f, 1f, 1f);
+
+        [Tooltip("빚일 때")]
+        public Color debtColor = new Color(0.761f, 0.227f, 0.227f, 1f); // #C23A3A
+
         private void Update()
         {
             if (ship != null && bodyText != null)
@@ -27,7 +40,45 @@ namespace ProjectCargo.Voyage
             {
                 speedMultiplierText.text = $"{timeAccelerator.Multiplier:0.#}x";
             }
+
+            RefreshFunds();
         }
+
+        /// <summary>
+        /// 소지금 줄.
+        ///
+        /// 항해 중에는 값이 바뀌지 않지만 판단에 쓰인다 — 지도에서 경유점을 끌면 하단에
+        /// "추가 비용 -$8,044"가 뜨는데, 그걸 감당할 수 있는지 알려면 잔액이 같은 화면에 있어야 한다.
+        /// 결과 화면에서 본 숫자를 외우고 있으라고 할 수는 없다.
+        ///
+        /// 그래서 지도를 펴도 이 패널은 남는다. 조타 표시는 하단 항로 문구와 겹쳐 숨기지만
+        /// 이 값은 지도에서 오히려 더 필요하다.
+        /// </summary>
+        public void RefreshFunds()
+        {
+            if (fundsText == null)
+            {
+                return;
+            }
+
+            bool show = funds != null;
+            if (fundsText.gameObject.activeSelf != show)
+            {
+                fundsText.gameObject.SetActive(show);
+            }
+
+            if (!show)
+            {
+                return;
+            }
+
+            fundsText.color = funds.InDebt ? debtColor : fundsColor;
+            fundsText.text = BuildFunds();
+        }
+
+        /// <summary>소지금 줄의 문자열. 검증 코드가 같은 것을 읽는다.</summary>
+        public string BuildFunds() =>
+            funds == null ? string.Empty : $"소지금   {ContractLedger.FormatBalance(funds.Balance)}";
 
         /// <summary>HUD 본문 문자열. 서식이 깨지지 않았는지 검증 코드에서 직접 확인한다.</summary>
         public string BuildBody()
