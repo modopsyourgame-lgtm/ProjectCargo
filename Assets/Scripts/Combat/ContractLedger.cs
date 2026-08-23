@@ -7,9 +7,16 @@ namespace ProjectCargo.Combat
     /// <summary>
     /// 계약 한 판의 수지를 계산한다. 전투 결과가 돈으로 환산되는 유일한 지점이다.
     ///
-    /// 배분의 의도는 "가만히 있으면 남는 게 없고, 잘 막을수록 돈이 된다"이다 —
-    /// 무개입(약탈 3.3회)이면 거의 본전, 완벽 방어면 이송비의 절반쯤이 남고,
-    /// 다섯 번 넘게 털리면 적자다. 전투를 잘할 이유가 여기서 처음 생긴다.
+    /// 배분의 의도는 "가만히 있으면 남는 게 없고, 잘 막을수록 돈이 된다"이다.
+    /// 적자를 만드는 것은 약탈이어야 한다 — 전투를 잘할 이유가 거기서 생긴다.
+    ///
+    /// 그래서 운항비(연료 + 인건)는 아무리 크게 돌아가도 계약을 삼키지 않아야 한다.
+    /// 한동안 연료 25% + 인건 20%가 둘 다 거리 비례였고, 그러면 우회 대가가 두 번 붙어
+    /// 크게 돌아가는 순간 운항비만으로 이송비를 넘어섰다 — 그건 "돌아가면 손해"가 아니라
+    /// "돌아가면 계약이 무의미해진다"였고, 판단이 아니라 금지였다.
+    ///
+    /// 지금은 인건이 계약 고정이고 연료만 거리 비례다. 경유점 다섯 개로 만들 수 있는
+    /// 가장 긴 항로(지도 안 30,099 km, 계약의 11배)에서도 기본 수지가 남는다.
     ///
     /// 수치는 전부 임시다. 5단계에서 화물 종류·위험도가 붙으면 다시 잡는다.
     ///
@@ -37,10 +44,10 @@ namespace ProjectCargo.Combat
         [Tooltip("이송비. 거리 km당. 나중에 화물 종류와 위험도가 여기에 곱해진다")]
         public float shippingPerKm = 44f;
 
-        [Tooltip("연료비. 거리 km당. 이송비의 25%")]
-        public float fuelPerKm = 11f;
+        [Tooltip("연료비. 항행 거리 km당. 경유점 5개 최대 우회(지도 안 30,099 km)에서도 기본 수지가 남는 값")]
+        public float fuelPerKm = 3.1f;
 
-        [Tooltip("승조원 인건비. 거리 km당. 이송비의 20%")]
+        [Tooltip("승조원 인건비. 계약 거리 km당 — 실제로 몇 km를 달렸는지와 무관하다")]
         public float crewPerKm = 8.8f;
 
         [Tooltip("수리비. 선체 손상 1당. 지금은 손상원이 없어 항상 0이다")]
@@ -98,10 +105,33 @@ namespace ProjectCargo.Combat
         public float DetourKm => Mathf.Max(0f, SailedKm - ContractKm);
 
         public float Shipping => ContractKm * shippingPerKm;
+
+        /// <summary>연료비. 실제로 지나온 거리에 붙는다 — 돌아가면 기름을 더 쓴다.</summary>
         public float Fuel => SailedKm * fuelPerKm;
-        public float Crew => SailedKm * crewPerKm;
+
+        /// <summary>
+        /// 승조원 인건비. 계약 거리에 붙는다 — 우회해도 늘지 않는다.
+        ///
+        /// 한동안 항행 거리 비례였는데, 그러면 우회 대가가 연료와 인건 양쪽으로 두 번 붙어
+        /// 크게 돌아가는 순간 운항비만으로 계약이 무의미해졌다.
+        /// 사람 삯은 "이 계약을 맡는 값"이지 "몇 km를 달렸는가"가 아니라, 이쪽이 뜻도 맞는다.
+        /// 우회하면 기름값만 는다.
+        /// </summary>
+        public float Crew => ContractKm * crewPerKm;
         public float RaidLoss => (summary != null ? summary.TotalRaided : 0) * raidLossPerEvent;
         public float Repair => (summary != null ? summary.TotalHullDamage : 0f) * repairPerHullDamage;
+
+        /// <summary>
+        /// 이 항행 거리로 갔을 때의 운항비 (연료 + 인건).
+        ///
+        /// 인건은 계약 고정이라 거리에 붙지 않는다. 이 식을 쓰는 쪽이 저마다
+        /// "연료 + 인건" 한 덩어리로 곱하면 우회 대가가 실제의 네 배로 나온다 —
+        /// 인건을 고정으로 바꾼 날 화면과 검증 셋이 전부 그렇게 틀렸다.
+        /// </summary>
+        public float OperatingCostFor(float sailedKm) => sailedKm * fuelPerKm + ContractKm * crewPerKm;
+
+        /// <summary>우회로 더 드는 돈. 늘어난 거리에는 연료만 붙는다.</summary>
+        public float DetourCostFor(float extraKm) => extraKm * fuelPerKm;
 
         /// <summary>순수익. 양수면 남고 음수면 적자다.</summary>
         public float Net => Shipping - RaidLoss - Fuel - Crew - Repair;

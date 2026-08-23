@@ -251,7 +251,7 @@ namespace ProjectCargo.VoyageEditor
         private static void CheckTiers(
             DangerZone zone, VoyageRoute route, ContractLedger ledger, RouteEditor editor)
         {
-            float perKm = ledger.fuelPerKm + ledger.crewPerKm;
+            // 운항비 식은 ContractLedger가 들고 있다. 여기서 다시 곱하면 인건이 거리에 붙는다.
             float contractKm = route.ContractDistance;
             float shipping = contractKm * ledger.shippingPerKm;
 
@@ -280,7 +280,7 @@ namespace ProjectCargo.VoyageEditor
 
                 route.SetWaypoints(best);
                 float km = route.Distance;
-                float cost = (km - contractKm) * perKm;
+                float cost = ledger.DetourCostFor(km - contractKm);
                 measured.Add((name, km, zone.ExpectedEvents, cost));
 
                 Debug.Log($"[위험구역] {name} (최저) — 경유점 {best.Count}개 / " +
@@ -325,7 +325,8 @@ namespace ProjectCargo.VoyageEditor
 
                 foreach ((string name, float km, int events, float cost) in measured)
                 {
-                    float net = shipping - events * raids * ledger.raidLossPerEvent - km * perKm;
+                    float net = shipping - events * raids * ledger.raidLossPerEvent
+                                - ledger.OperatingCostFor(km);
                     line.Add($"{name} {ContractLedger.FormatAmount(net)}");
                     if (net > bestNet)
                     {

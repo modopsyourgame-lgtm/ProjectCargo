@@ -303,19 +303,34 @@ namespace ProjectCargo.Combat
                        && stage.helm.SpeedCap < 0.99f);
             }
 
-            /// <summary>하나 더 찍었다가 눌렀다 떼서 지운다.</summary>
+            /// <summary>
+            /// 하나 더 찍었다가 눌렀다 떼서 지운다.
+            ///
+            /// 찍는 자리는 폭풍 구역에서 먼 쪽으로 잡는다. 한 번은 배 앞쪽에 찍었다가
+            /// 그 점이 항로를 폭풍 안으로 되돌려, 지우기가 실패한 김에 손상이 10.0에서 12.74로
+            /// 늘어 버렸다 — 삭제를 시험하려다 폭풍 결과를 망친 것이다.
+            /// 지운 뒤에는 경유점 수가 시험 전으로 돌아와 있어야 한다.
+            /// </summary>
             private IEnumerator DeleteOne()
             {
-                Vector3 spot = ship.transform.position
-                               + (route.EndPoint - ship.transform.position).normalized * 400f;
+                int before = route.waypoints.Count;
+
+                // 도착지 쪽으로 크게 벗어난 자리. 폭풍 구역과 멀어 항로를 되돌리지 않는다.
+                Vector3 axis = (route.EndPoint - ship.transform.position).normalized;
+                Vector3 side = new Vector3(-axis.z, 0f, axis.x);
+                Vector3 spot = route.EndPoint - axis * 300f + side * 600f;
                 Vector2 screen = ToScreen(spot);
 
                 yield return Press(screen);
                 yield return Release(screen);
 
                 int added = route.waypoints.Count;
+                if (added != before + 1)
+                {
+                    Report($"지우기 시험용 경유점을 찍지 못했다 — {before} → {added}개", false);
+                    yield break;
+                }
 
-                // 방금 찍은 점을 다시 눌렀다 뗀다 — 움직이지 않았으면 삭제다.
                 int index = NearestWaypoint(spot);
                 if (index < 0)
                 {
@@ -323,12 +338,19 @@ namespace ProjectCargo.Combat
                     yield break;
                 }
 
+                // 편집기가 그 자리에서 실제로 점을 집는지 먼저 본다.
+                // 이걸 확인하지 않으면 "안 지워졌다"가 클릭이 빗나간 것인지
+                // 지우기가 고장 난 것인지 구분되지 않는다.
                 Vector2 markerScreen = ToScreen(route.waypoints[index]);
+                int hit = editor.FindWaypointAt(markerScreen);
+                Report($"경유점을 집는다 — 자리 ({markerScreen.x:F0},{markerScreen.y:F0}) / " +
+                       $"집힌 index {hit} (기대 {index})", hit == index);
+
                 yield return Press(markerScreen);
                 yield return Release(markerScreen);
 
                 int afterDelete = route.waypoints.Count;
-                Report($"폭풍 중 경유점 지우기 — {added} → {afterDelete}개", afterDelete == added - 1);
+                Report($"폭풍 중 경유점 지우기 — {added} → {afterDelete}개", afterDelete == before);
             }
 
             /// <summary>지도를 접고 미니맵에 원판이 남아 있는지 본다.</summary>

@@ -59,8 +59,27 @@ namespace ProjectCargo.Voyage
         public Color warningColor = new Color(0.761f, 0.227f, 0.227f, 1f); // #C23A3A
         public Color readoutColor = new Color(0.949f, 0.949f, 0.949f, 1f);
 
-        [Tooltip("상한 초과 알림이 떠 있는 시간 (초)")]
+        [Tooltip("거절 알림이 떠 있는 시간 (초)")]
         public float warningSeconds = 1.6f;
+
+        /// <summary>
+        /// 지도 한 변의 절반 (unit). 경유점은 이 밖으로 나가지 못한다.
+        ///
+        /// 바다 평면이 끝나는 자리다. 그 밖에는 아무것도 없고, 거기까지 항로를 늘일 수 있으면
+        /// "최대 우회"가 정의되지 않는다 — 운항비 균형이 그 최댓값 위에 서 있으므로
+        /// 묶어 두지 않으면 균형이 성립하지 않는다.
+        /// </summary>
+        public float MapHalfSize =>
+            mapController != null ? mapController.mapHalfSize : float.PositiveInfinity;
+
+        /// <summary>그 자리가 지도 밖인지.</summary>
+        public bool IsOutsideMap(Vector3 point) =>
+            Mathf.Abs(point.x) > MapHalfSize + 0.01f || Mathf.Abs(point.z) > MapHalfSize + 0.01f;
+
+        /// <summary>지도 경계 안으로 끌어당긴다. 끌어도 경계에서 멈춘다.</summary>
+        public Vector3 ClampToMap(Vector3 point) => new Vector3(
+            Mathf.Clamp(point.x, -MapHalfSize, MapHalfSize), 0f,
+            Mathf.Clamp(point.z, -MapHalfSize, MapHalfSize));
 
         /// <summary>
         /// 지금 편집할 수 있는 상태인지. 전체 화면 지도여야 한다.
@@ -145,7 +164,9 @@ namespace ProjectCargo.Voyage
 
                 if (dragMoved)
                 {
-                    route.waypoints[DraggingIndex] = GroundAt(screenPoint);
+                    Vector3 target = GroundAt(screenPoint);
+                    NoticeIfOutside(target);
+                    route.waypoints[DraggingIndex] = ClampToMap(target);
                     RebuildRoute();
                 }
 
@@ -178,10 +199,13 @@ namespace ProjectCargo.Voyage
         {
             if (route.waypoints.Count >= maxWaypoints)
             {
-                warningTimer = warningSeconds;
+                Refuse($"경유점은 {maxWaypoints}개까지");
                 Debug.Log($"[항로] 경유점 상한 {maxWaypoints}개 — 더 찍을 수 없다");
                 return;
             }
+
+            NoticeIfOutside(groundPoint);
+            groundPoint = ClampToMap(groundPoint);
 
             // 수동 중이었다면 경유점을 찍는 순간 자동으로 돌아간다.
             sailing?.ResumeAuto();
@@ -200,7 +224,7 @@ namespace ProjectCargo.Voyage
             }
 
             int segment = FindNearestSegment(groundPoint);
-            route.waypoints.Insert(segment, new Vector3(groundPoint.x, 0f, groundPoint.z));
+            route.waypoints.Insert(segment, groundPoint);
             RebuildRoute();
 
             Debug.Log($"[항로] 경유점 추가 — 구간 {segment}에 삽입 / {route.waypoints.Count}개 / " +
@@ -417,7 +441,7 @@ namespace ProjectCargo.Voyage
             if (warningTimer > 0f)
             {
                 readoutText.color = warningColor;
-                readoutText.text = $"경유점은 {maxWaypoints}개까지";
+                readoutText.text = warningMessage;
                 return;
             }
 
@@ -470,11 +494,44 @@ namespace ProjectCargo.Voyage
                    $"경유점 {route.waypoints.Count}/{maxWaypoints}{encounters}{storm}";
         }
 
-        /// <summary>우회로 더 드는 돈. 이송비는 계약 거리 기준이라 늘지 않는다.</summary>
+        /// <summary>
+        /// 우회로 더 드는 돈. 이송비는 계약 거리 기준이라 늘지 않고, 인건도 계약 고정이라 늘지 않는다.
+        /// 식은 ContractLedger가 들고 있다 — 화면이 제 나름대로 곱하면 실제와 어긋난다.
+        /// </summary>
         public float ExtraCost()
         {
-            return route.DetourDistance * (ledger.fuelPerKm + ledger.crewPerKm);
+            return ledger.DetourCostFor(route.DetourDistance);
         }
+
+        /// <summary>거절을 화면에 알린다. 조작이 씹힌 것으로 읽히지 않게 이유를 적는다.</summary>
+        private void Refuse(string message)
+        {
+            warningMessage = message;
+            warningTimer = warningSeconds;
+        }
+
+        /// <summary>
+        /// 지도 밖을 눌렀거나 끌었으면 한 번만 알린다.
+        ///
+        /// 끄는 동안 매 프레임 알리면 문구가 계속 되살아나 읽을 수가 없다.
+        /// 밖으로 나가는 순간에만 띄우고, 다시 안으로 들어오면 다음을 위해 되돌린다.
+        /// </summary>
+        private void NoticeIfOutside(Vector3 point)
+        {
+            bool outside = IsOutsideMap(point);
+
+            if (outside && !wasOutside)
+            {
+                Refuse("지도 밖으로는 나갈 수 없습니다");
+                Debug.Log($"[항로] 지도 밖 ({point.x:F0}, {point.z:F0}) — " +
+                          $"경계 ±{MapHalfSize:F0}에서 멈춘다");
+            }
+
+            wasOutside = outside;
+        }
+
+        private string warningMessage = string.Empty;
+        private bool wasOutside;
 
         private Vector2 dragStart;
         private bool dragMoved;

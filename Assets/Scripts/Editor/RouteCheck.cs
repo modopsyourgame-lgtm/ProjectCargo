@@ -300,14 +300,33 @@ namespace ProjectCargo.VoyageEditor
                       $"(상한 {editor.maxWaypoints}) / " +
                       $"{(route.waypoints.Count == editor.maxWaypoints ? "통과" : "실패")}");
 
+            // ④-2 지도 밖은 경계에서 멈추는지
+            route.ClearWaypoints();
+            float half = editor.MapHalfSize;
+            var outside = new Vector3(half * 2f, 0f, half * 2f);
+            editor.AddWaypoint(outside);
+
+            Vector3 placed = route.waypoints.Count > 0 ? route.waypoints[0] : Vector3.zero;
+            bool clamped = Mathf.Abs(placed.x) <= half + 0.01f && Mathf.Abs(placed.z) <= half + 0.01f;
+            bool onEdge = Mathf.Abs(Mathf.Abs(placed.x) - half) < 0.01f
+                          || Mathf.Abs(Mathf.Abs(placed.z) - half) < 0.01f;
+
+            Debug.Log($"[항로검증] 지도 밖 경유점 — ({outside.x:F0}, {outside.z:F0}) 찍음 → " +
+                      $"({placed.x:F0}, {placed.z:F0}) / 경계 ±{half:F0} / " +
+                      $"읽기값 \"{editor.BuildReadout()}\" / " +
+                      $"{(clamped && onEdge ? "통과" : "실패")}");
+
+            route.ClearWaypoints();
+            editor.AddWaypoint(Vector3.Lerp(start, end, 0.5f) + new Vector3(0f, 0f, 400f));
+
             // ⑤ 읽기값이 실제 수지와 맞는지
-            float expectedExtra = route.DetourDistance * (editor.ledger.fuelPerKm + editor.ledger.crewPerKm);
+            float expectedExtra = editor.ledger.DetourCostFor(route.DetourDistance);
             bool extraOk = Mathf.Abs(editor.ExtraCost() - expectedExtra) < 0.01f;
 
             Debug.Log($"[항로검증] 읽기값 — \"{editor.BuildReadout()}\"");
             Debug.Log($"[항로검증] 추가 비용 — {ContractLedger.FormatAmount(-editor.ExtraCost())} " +
-                      $"(우회 {route.DetourDistance:F0} km × 연료+인건 " +
-                      $"{editor.ledger.fuelPerKm + editor.ledger.crewPerKm:F1}) / " +
+                      $"(우회 {route.DetourDistance:F0} km × 연료 {editor.ledger.fuelPerKm:0.##} — " +
+                      $"인건은 계약 고정이라 붙지 않는다) / " +
                       $"{(extraOk ? "통과" : "실패")}");
 
             // 추가 비용이 순수익 감소분과 같아야 한다. 다르면 어느 한쪽이 거짓말을 하는 것이다.
@@ -342,7 +361,9 @@ namespace ProjectCargo.VoyageEditor
 
             bool shippingFixed = Mathf.Abs(ledger.Shipping - baseShipping) < 0.01f;
             bool fuelGrew = ledger.Fuel > baseFuel + 0.01f;
-            bool crewGrew = ledger.Crew > baseCrew + 0.01f;
+            // 인건은 계약 고정이라 우회해도 그대로여야 한다. 늘면 우회 대가가 두 번 붙는 것이고,
+            // 그러면 크게 돌아가는 순간 운항비만으로 계약이 무의미해진다.
+            bool crewFixed = Mathf.Abs(ledger.Crew - baseCrew) < 0.01f;
             bool netDropped = ledger.Net < baseNet - 0.01f;
 
             Debug.Log($"[항로검증] 우회 수지 — 계약 {ledger.ContractKm:F0} km · 항행 {ledger.SailedKm:F0} km " +
@@ -353,8 +374,8 @@ namespace ProjectCargo.VoyageEditor
                       $"순수익 {ContractLedger.FormatAmount(ledger.Net)}");
 
             Debug.Log($"[항로검증] 우회 규칙 — 이송비 고정 {shippingFixed} / 연료비 증가 {fuelGrew} / " +
-                      $"인건비 증가 {crewGrew} / 순수익 감소 {netDropped} / " +
-                      $"{(shippingFixed && fuelGrew && crewGrew && netDropped ? "통과" : "실패")}");
+                      $"인건비 고정 {crewFixed} / 순수익 감소 {netDropped} / " +
+                      $"{(shippingFixed && fuelGrew && crewFixed && netDropped ? "통과" : "실패")}");
 
             Debug.Log($"[항로검증] 우회 대가 — 순수익 {ContractLedger.FormatAmount(baseNet)} → " +
                       $"{ContractLedger.FormatAmount(ledger.Net)} " +

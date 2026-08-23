@@ -153,7 +153,7 @@ namespace ProjectCargo.VoyageEditor
             VoyageRoute route, ContractLedger ledger, DangerZone zone, StormZone stormZone,
             StormTrigger trigger, ShipController ship, float calmRaids, float stormRaids)
         {
-            float perKm = ledger.fuelPerKm + ledger.crewPerKm;
+            // 운항비 식은 ContractLedger가 들고 있다. 인건은 계약 고정이라 거리에 붙지 않는다.
             float contractKm = route.ContractDistance;
             float shipping = contractKm * ledger.shippingPerKm;
             float raidLoss = ledger.raidLossPerEvent;
@@ -210,11 +210,11 @@ namespace ProjectCargo.VoyageEditor
                       $"계획 {avoidPlanned:F0} km / 실제 항해 {avoidKm:F0} km " +
                       $"(+{avoidKm - avoidPlanned:F0}, 조타로 크게 돈 몫) / " +
                       $"계약 대비 +{avoidKm - contractKm:F0} km = " +
-                      $"{ContractLedger.FormatAmount(-(avoidKm - contractKm) * perKm)} / " +
+                      $"{ContractLedger.FormatAmount(-ledger.DetourCostFor(avoidKm - contractKm))} / " +
                       $"조우 {avoidPirates}회 (전부 해적)");
 
             // ── 3. 중도 탈출 ───────────────────────────────────────────────
-            List<Escape> escapes = BuildEscapes(route, zone, stormZone, trigger, perKm, repair, contractKm);
+            List<Escape> escapes = BuildEscapes(route, zone, stormZone, trigger, ledger, contractKm);
 
             // 실제로 항해해 본다. 급하게 꺾는 항로일수록 계획 거리가 값을 낮춰 잡는다.
             foreach (Escape escape in escapes)
@@ -234,15 +234,15 @@ namespace ProjectCargo.VoyageEditor
             }
 
             float Through(float skill) =>
-                shipping - throughSailed * perKm - stormRepair
+                shipping - ledger.OperatingCostFor(throughSailed) - stormRepair
                 - (throughStormy * stormRaids + throughCalm * calmRaids) * (1f - skill) * raidLoss;
 
             float Around(float skill) =>
-                shipping - avoidKm * perKm
+                shipping - ledger.OperatingCostFor(avoidKm)
                 - avoidPirates * calmRaids * (1f - skill) * raidLoss;
 
             float Escaping(float moment, float skill) => BestEscapeNet(
-                escapes, moment, skill, shipping, perKm, repair, raidLoss,
+                escapes, moment, skill, shipping, ledger, raidLoss,
                 throughDamage, trigger.damagePerInsideKm, calmRaids, stormRaids);
 
             // ══ 표 1. 출항 시점 — 폭풍에 들어갈까 말까 ═════════════════════
@@ -335,8 +335,8 @@ namespace ProjectCargo.VoyageEditor
 
         /// <summary>그 시점에 그린 탈출 중 가장 나은 순수익.</summary>
         private static float BestEscapeNet(
-            List<Escape> escapes, float moment, float skill, float shipping, float perKm,
-            float repair, float raidLoss, float throughDamage, float damagePerInsideKm,
+            List<Escape> escapes, float moment, float skill, float shipping, ContractLedger ledger,
+            float raidLoss, float throughDamage, float damagePerInsideKm,
             float calmRaids, float stormRaids)
         {
             float best = float.NegativeInfinity;
@@ -351,7 +351,8 @@ namespace ProjectCargo.VoyageEditor
                 float stormy = pirates * escape.StormShare;
                 float calm = pirates - stormy;
 
-                float net = shipping - escape.SailedKm * perKm - damage * repair
+                float net = shipping - ledger.OperatingCostFor(escape.SailedKm)
+                            - damage * ledger.repairPerHullDamage
                             - (stormy * stormRaids + calm * calmRaids) * (1f - skill) * raidLoss;
 
                 if (net > best)
@@ -414,7 +415,7 @@ namespace ProjectCargo.VoyageEditor
 
         private static List<Escape> BuildEscapes(
             VoyageRoute route, DangerZone zone, StormZone stormZone, StormTrigger trigger,
-            float perKm, float repair, float contractKm)
+            ContractLedger ledger, float contractKm)
         {
             var result = new List<Escape>();
 
