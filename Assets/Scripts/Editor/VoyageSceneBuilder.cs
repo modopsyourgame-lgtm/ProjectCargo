@@ -53,6 +53,78 @@ namespace ProjectCargo.VoyageEditor
         private const string PortAName = "Singapore";
         private const string PortBName = "Colombo";
 
+        // ── 항구 여섯 개 (인도양~말라카) ────────────────────────────────
+        //
+        // 좌표는 실제 위경도에서 낸다. 눈대중으로 흩어 놓으면 거리 폭도 위치 관계도 임의값이 되고,
+        // 그 위에서 잡은 균형은 근거가 없다.
+        //
+        // 환산 기준은 이미 있던 두 항구다. Singapore(1330,-308)와 Colombo(-1330,308)를
+        // 그대로 맞히는 축척을 쓰므로 그 둘은 한 자리도 움직이지 않는다 —
+        // 위험 구역과 폭풍 구역이 그 두 점 위에 놓여 있고, 지금까지 잰 균형이 전부 거기 서 있다.
+        //
+        // 경도와 위도의 축척이 미세하게 다르다(110.97 vs 110.40 unit/도, 0.5% 차이).
+        // 하나로 합치면 두 기준 항구가 각각 10 unit쯤 움직인다 — 그쪽이 지리적으로는 더 옳지만,
+        // 기준점이 움직이면 지금까지 잰 값이 전부 어긋난다. 여기서는 기준점 보존을 택했다.
+        private const float AnchorLon = 103.82f;    // Singapore
+        private const float AnchorLat = 1.35f;
+        private const float SecondLon = 79.85f;     // Colombo
+        private const float SecondLat = 6.93f;
+
+        // 축척은 적어 두지 않고 두 기준 항구에서 낸다.
+        // 110.97처럼 반올림한 값을 적으면 Colombo가 0.05 unit 어긋난다 —
+        // 눈에 보이지도 않는 크기지만, "기준점은 움직이지 않는다"가 규칙이면 지켜져야 확인이 된다.
+        private static float LonPerUnit =>
+            (PortBPosition.x - PortAPosition.x) / (SecondLon - AnchorLon);   // 110.9721
+
+        private static float LatPerUnit =>
+            (PortBPosition.z - PortAPosition.z) / (SecondLat - AnchorLat);   // 110.3943
+
+        /// <summary>항구 하나의 정의. 이름과 실제 위경도만 든다 — 좌표는 여기서 낸다.</summary>
+        private readonly struct PortSpec
+        {
+            public readonly string Name;
+            public readonly float Latitude;
+            public readonly float Longitude;
+
+            public PortSpec(string name, float latitude, float longitude)
+            {
+                Name = name;
+                Latitude = latitude;
+                Longitude = longitude;
+            }
+
+            public Vector3 Position => new Vector3(
+                (Longitude - AnchorLon) * LonPerUnit + PortAPosition.x, 0f,
+                (Latitude - AnchorLat) * LatPerUnit + PortAPosition.z);
+        }
+
+        // ── 화물 네 종류 ────────────────────────────────────────────────
+        //
+        // 배수는 손실에 비례시키지 않는다. 비례시키면 네 화물이 한 점에서 동시에 갈려
+        // 가운데 둘(의류·자동차)이 죽은 선택지가 된다. 비싼 쪽으로 갈수록 배수 증가폭을 줄여
+        // 갈림점을 어긋나게 놓으면 네 칸이 각각 자기 실력 구간을 갖는다.
+        //
+        // 배수를 키우는 데도 상한이 있다. 손실 차이($32,000)가 이송 기준액($120,138)에 비해 커서,
+        // 전자제품이 1.88배를 넘으면 무개입에서도 전자제품이 이득이 되어 선택이 사라진다.
+        // 지금 값이면 실력 0~21% 곡물 / 21~49% 의류 / 49~77% 자동차 / 77~100% 전자제품이다.
+        private static readonly (string Name, float Loss, float Multiplier)[] Cargoes =
+        {
+            ("곡물", 8000f, 1.00f),
+            ("의류", 14000f, 1.13f),
+            ("자동차", 24000f, 1.27f),
+            ("전자제품", 40000f, 1.37f),
+        };
+
+        private static readonly PortSpec[] Ports =
+        {
+            new PortSpec("Singapore", 1.35f, 103.82f),
+            new PortSpec("Penang", 5.41f, 100.34f),
+            new PortSpec("Yangon", 16.87f, 96.20f),
+            new PortSpec("Kolkata", 22.57f, 88.36f),
+            new PortSpec("Chennai", 13.08f, 80.27f),
+            new PortSpec("Colombo", 6.93f, 79.85f),
+        };
+
         // 카메라 기본 size. 항로 가로 반경 1330을 16:9로 담으면 748.125가 필요하고 여백 195를 더한 값이다.
         private const float CameraSize = 943.125f;
 
@@ -224,8 +296,21 @@ namespace ProjectCargo.VoyageEditor
             Mesh dotMesh = SaveMesh(
                 VoyageMeshFactory.CreateDisc(PortDotDiameter), "PortDot");
 
-            PortMarker portA = CreatePort(PortAName, PortAPosition, materials, font, ringMesh, dotMesh);
-            PortMarker portB = CreatePort(PortBName, PortBPosition, materials, font, ringMesh, dotMesh);
+            var registryObject = new GameObject("Ports");
+            PortRegistry registry = registryObject.AddComponent<PortRegistry>();
+
+            foreach (PortSpec spec in Ports)
+            {
+                PortMarker marker = CreatePort(
+                    spec.Name, spec.Position, materials, font, ringMesh, dotMesh);
+                marker.transform.SetParent(registryObject.transform, worldPositionStays: true);
+                registry.ports.Add(marker);
+            }
+
+            PortMarker portA = registry.Find(PortAName);
+            PortMarker portB = registry.Find(PortBName);
+
+            VerifyPorts(registry);
 
             var routeObject = new GameObject("Route");
             VoyageRoute route = routeObject.AddComponent<VoyageRoute>();
@@ -264,6 +349,17 @@ namespace ProjectCargo.VoyageEditor
             loader.seaSceneName = SeaSceneName;
             loader.session = combatSession;
             loader.viewDirector = viewDirector;
+
+            CargoCatalog cargo = systemsObject.AddComponent<CargoCatalog>();
+            foreach ((string name, float loss, float multiplier) in Cargoes)
+            {
+                cargo.cargoes.Add(new CargoType
+                {
+                    name = name,
+                    raidLossPerEvent = loss,
+                    shippingMultiplier = multiplier,
+                });
+            }
 
             ContractSummary summary = systemsObject.AddComponent<ContractSummary>();
             summary.ship = ship;
@@ -599,6 +695,74 @@ namespace ProjectCargo.VoyageEditor
 
             // 물리를 쓰지 않으므로 콜라이더는 남기지 않는다.
             UnityEngine.Object.DestroyImmediate(map.GetComponent<MeshCollider>());
+        }
+
+        /// <summary>
+        /// 항구 배치가 실제 지리와 맞는지, 지도 안에 들어오는지.
+        /// 기준 항구 둘이 움직이면 지금까지 잰 균형이 전부 어긋나므로 그것부터 본다.
+        /// </summary>
+        private static void VerifyPorts(PortRegistry registry)
+        {
+            float half = MapSize / 2f;
+            float margin = PortOuterDiameter * 0.5f;
+            int outside = 0;
+
+            foreach (PortMarker port in registry.ports)
+            {
+                Vector3 at = port.Position;
+                bool inside = Mathf.Abs(at.x) + margin <= half && Mathf.Abs(at.z) + margin <= half;
+                if (!inside)
+                {
+                    outside++;
+                }
+
+                Debug.Log($"[항구] {port.portName} — ({at.x:F0}, {at.z:F0}) / " +
+                          $"지도 경계까지 x {half - Mathf.Abs(at.x):F0} · z {half - Mathf.Abs(at.z):F0} unit / " +
+                          $"{(inside ? "안" : "밖")}");
+            }
+
+            Debug.Log($"[항구] 개수 {registry.Count}개 / 지도 밖 {outside}개 / " +
+                      $"{(registry.Count == Ports.Length && outside == 0 ? "통과" : "실패")}");
+
+            PortMarker anchorA = registry.Find(PortAName);
+            PortMarker anchorB = registry.Find(PortBName);
+            bool anchored = anchorA != null && anchorB != null
+                            && Vector3.Distance(anchorA.Position, PortAPosition) < 0.01f
+                            && Vector3.Distance(anchorB.Position, PortBPosition) < 0.01f;
+
+            Debug.Log($"[항구] 기준 두 항구가 그대로 — " +
+                      $"{PortAName} ({anchorA?.Position.x:F0}, {anchorA?.Position.z:F0}) / " +
+                      $"{PortBName} ({anchorB?.Position.x:F0}, {anchorB?.Position.z:F0}) / " +
+                      $"{(anchored ? "통과" : "실패")}");
+
+            // 계약 거리 폭. 5-2d에서 "가까운 것 / 중간 / 먼 것"을 뽑을 근거가 된다.
+            float shortest = float.PositiveInfinity;
+            float longest = 0f;
+            string shortestPair = string.Empty;
+            string longestPair = string.Empty;
+
+            for (int i = 0; i < registry.Count; i++)
+            {
+                for (int j = i + 1; j < registry.Count; j++)
+                {
+                    float km = registry.DistanceBetween(registry.ports[i], registry.ports[j]);
+                    if (km < shortest)
+                    {
+                        shortest = km;
+                        shortestPair = $"{registry.ports[i].portName}-{registry.ports[j].portName}";
+                    }
+
+                    if (km > longest)
+                    {
+                        longest = km;
+                        longestPair = $"{registry.ports[i].portName}-{registry.ports[j].portName}";
+                    }
+                }
+            }
+
+            Debug.Log($"[항구] 계약 거리 폭 — 최단 {shortest:F0} km ({shortestPair}) / " +
+                      $"최장 {longest:F0} km ({longestPair}) / " +
+                      $"비율 {longest / shortest:F1}배 / 쌍 {registry.Count * (registry.Count - 1) / 2}개");
         }
 
         private static PortMarker CreatePort(

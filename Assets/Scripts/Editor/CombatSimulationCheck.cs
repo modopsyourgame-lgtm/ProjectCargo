@@ -902,8 +902,10 @@ namespace ProjectCargo.VoyageEditor
         /// </summary>
         private static void CheckManualAiming(CombatShipController helm)
         {
-            var aiming = Object.FindFirstObjectByType<ManualAiming>();
-            var squad = Object.FindFirstObjectByType<PirateSquad>();
+            // 조준·편대는 전투 HUD 안에 있어 항해 중에는 꺼져 있다.
+            // 여기서는 Advance를 직접 돌려 재므로 켜짐 여부와 무관하다.
+            var aiming = Object.FindFirstObjectByType<ManualAiming>(FindObjectsInactive.Include);
+            var squad = Object.FindFirstObjectByType<PirateSquad>(FindObjectsInactive.Include);
             if (aiming == null || squad == null)
             {
                 Debug.LogError("[수동검증] ManualAiming을 찾지 못했다.");

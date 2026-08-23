@@ -208,7 +208,9 @@ namespace ProjectCargo.VoyageEditor
         private static void CheckDistanceBar(
             CombatShipController helm, PirateSquad squad, SecurityTeam team, BoardingSystem boarding)
         {
-            var rings = Object.FindFirstObjectByType<TargetRingIndicator>();
+            // 표적 링은 전투 HUD 안에 있어 항해 중에는 꺼져 있다.
+            // 여기서는 Refresh를 직접 불러 재므로 켜짐 여부와 무관하다.
+            var rings = Object.FindFirstObjectByType<TargetRingIndicator>(FindObjectsInactive.Include);
             if (rings == null || rings.distanceBars.Count == 0)
             {
                 Debug.LogError("[조타검증] 거리 바를 찾지 못했다.");
