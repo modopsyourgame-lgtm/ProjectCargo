@@ -48,6 +48,7 @@ namespace ProjectCargo.Combat
             private ContractSummary summary;
             private VoyageRoute route;
             private ShipController ship;
+            private ContractSelectPanel port;
 
             private IEnumerator Start()
             {
@@ -73,6 +74,7 @@ namespace ProjectCargo.Combat
                 summary = FindFirstObjectByType<ContractSummary>();
                 route = FindFirstObjectByType<VoyageRoute>();
                 ship = FindFirstObjectByType<ShipController>();
+                port = FindFirstObjectByType<ContractSelectPanel>();
 
                 if (shortcuts == null || funds == null || ledger == null || panel == null
                     || flow == null || summary == null || route == null || ship == null)
@@ -158,18 +160,54 @@ namespace ProjectCargo.Combat
                     yield return null;
                 }
 
-                // ── 다음 계약 ──────────────────────────────────────────────
-                bool swapped = route.origin.portName == destinationBefore
-                               && route.destination.portName == originBefore;
+                // ── 항구 화면 ──────────────────────────────────────────────
+                //
+                // 결과를 닫으면 곧바로 다음 계약이 열리지 않는다. 항구 화면이 먼저 뜨고,
+                // 계약을 골라야 배가 움직인다 — 5-2d에서 그 사이에 화면이 들어왔다.
+                waited = 0f;
+                while (port != null && !port.IsShowing && waited < 5f)
+                {
+                    waited += Time.unscaledDeltaTime;
+                    yield return null;
+                }
 
+                Report($"결과를 닫으면 항구 화면이 뜬다 — 떠 있음 {(port != null && port.IsShowing)}",
+                       port != null && port.IsShowing);
+                Report($"계약을 고르기 전에는 다음 계약이 열리지 않는다 — 계약 #{flow.ContractNumber}",
+                       flow.ContractNumber == 1);
+                Report($"항구 화면에 계약이 넷 뜬다 — {(port != null ? port.Offers.Count : 0)}개",
+                       port != null && port.Offers.Count == ContractBoard.SlotCount);
+
+                // 둘째 줄을 고른다. 첫 줄이면 "그냥 맨 위가 되는 것"과 구별되지 않는다.
+                const int pick = 1;
+                Contract wanted = port.Offers[pick].Contract;
+                string wantedDestination = wanted.destination.portName;
+                string wantedCargo = wanted.cargoName;
+
+                port.Advance(port.inputDelay + 0.1f, pick, clicked: true);
+                Report($"한 번 누르면 확인을 기다린다 — 선택 {port.SelectedRow} / " +
+                       $"확인대기 {port.AwaitingConfirm}",
+                       port.SelectedRow == pick && port.AwaitingConfirm && port.Chosen == null);
+
+                port.Advance(port.inputDelay + 0.1f, pick, clicked: true);
+
+                for (int i = 0; i < 5; i++)
+                {
+                    yield return null;
+                }
+
+                // ── 다음 계약 ──────────────────────────────────────────────
                 Debug.Log($"[계약연결] 다음 계약 — #{flow.ContractNumber} " +
                           $"{route.origin.portName} → {route.destination.portName} / " +
+                          $"고른 것 {wantedDestination} · {wantedCargo} / " +
                           $"진행도 {ship.TraveledDistance:F1} unit / 정박 {ship.IsDocked} / " +
                           $"소지금 {ContractLedger.FormatBalance(funds.Balance)}");
 
                 Report($"다음 계약이 열렸다 — 계약 #{flow.ContractNumber}", flow.ContractNumber == 2);
-                Report($"항로가 뒤집혔다 — {route.origin.portName} → {route.destination.portName}",
-                       swapped);
+                Report($"항로가 고른 계약을 따른다 — {route.origin.portName} → " +
+                       $"{route.destination.portName} (고른 것 {wantedDestination})",
+                       route.origin.portName == destinationBefore
+                       && route.destination.portName == wantedDestination);
                 var newSession = FindFirstObjectByType<CombatSession>();
                 Report($"항해가 다시 시작됐다 — 정박 {ship.IsDocked} / 집계 끝 {summary.IsFinished} / " +
                        $"단계 {newSession?.Phase} / 멈춤 {ship.IsPaused}",

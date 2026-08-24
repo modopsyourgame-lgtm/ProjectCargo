@@ -26,15 +26,31 @@ namespace ProjectCargo.Combat
 
         public readonly int ExpectedEvents;
 
+        /// <summary>이 항로가 폭풍 구역 안을 지나는 거리 (km). 0이면 날씨가 없다.</summary>
+        public readonly float StormKm;
+
+        /// <summary>
+        /// 이송비 총액. 화물 배수가 곱해진, 실제로 받는 돈이다.
+        ///
+        /// 화면이 이걸 다시 계산하지 않게 여기서 든다. 화면이 제 셈을 하면 단가가 바뀌었을 때
+        /// 목록에 적힌 금액과 정산 금액이 어긋나고, 그건 화면이 못 지킬 약속을 하는 것이다.
+        /// </summary>
+        public readonly float Shipping;
+
         public ContractOffer(Contract contract, string slot, float distanceKm,
-                             float insideKm, int expectedEvents)
+                             float insideKm, int expectedEvents, float stormKm, float shipping)
         {
             Contract = contract;
             Slot = slot;
             DistanceKm = distanceKm;
             InsideKm = insideKm;
             ExpectedEvents = expectedEvents;
+            StormKm = stormKm;
+            Shipping = shipping;
         }
+
+        /// <summary>이 항로에 날씨가 있는지.</summary>
+        public bool HasStorm => StormKm > 0f;
 
         /// <summary>
         /// 위험 구역이 이 항로에 깔려 있는지.
@@ -46,9 +62,11 @@ namespace ProjectCargo.Combat
 
         public string Label =>
             $"{Slot} — {Contract.origin.portName} → {Contract.destination.portName} · " +
-            $"{Contract.cargoName} / {DistanceKm:N0} km / 통과 {InsideKm:N0} km / " +
+            $"{Contract.cargoName} / {DistanceKm:N0} km / " +
+            $"이송 {ContractLedger.FormatAmount(Shipping)} / 통과 {InsideKm:N0} km / " +
             $"조우 {ExpectedEvents}회" +
-            $"{(ZonePlaced ? string.Empty : " · 구역 미배치 (5-3 대기)")}";
+            $"{(HasStorm ? $" / 폭풍 {StormKm:N0} km" : string.Empty)}" +
+            $"{(ZonePlaced ? string.Empty : " · 구역 미배치")}";
     }
 
     /// <summary>
@@ -73,6 +91,12 @@ namespace ProjectCargo.Combat
 
         [Tooltip("빚 상태를 읽을 곳. 없으면 평소 규칙으로 뽑는다")]
         public PlayerFunds funds;
+
+        [Tooltip("폭풍 통과 거리를 잴 곳. 없으면 0으로 둔다")]
+        public StormZone stormZone;
+
+        [Tooltip("이송비 단가를 읽을 곳. 화면이 제 셈을 하지 않게 여기서 낸다")]
+        public ContractLedger ledger;
 
         /// <summary>한 번에 내미는 계약 수.</summary>
         public const int SlotCount = 4;
@@ -335,6 +359,12 @@ namespace ProjectCargo.Combat
 
             float distance = ports.DistanceBetween(origin, destination);
 
+            // 이송비는 계약 거리 x 전역 단가 x 화물 배수다. 수지가 쓰는 식과 같아야 한다 —
+            // 여기서 따로 세면 목록에 적힌 금액과 정산 금액이 어긋난다.
+            float shipping = ledger != null
+                ? distance * ledger.shippingPerKm * contract.shippingMultiplier
+                : 0f;
+
             // 구역은 살아 있는 항로를 건드리지 않고 잰다. 두 항구를 잇는 직선만 넘긴다 —
             // 항로를 바꿔 재면 지금 항해 중인 계약의 조우 배치가 흔들린다.
             float inside = 0f;
@@ -346,7 +376,13 @@ namespace ProjectCargo.Combat
                 events = dangerZone.EventsFor(inside);
             }
 
-            return new ContractOffer(contract, slot, distance, inside, events);
+            float stormKm = 0f;
+            if (stormZone != null)
+            {
+                stormKm = stormZone.MeasureInside(new[] { origin.Position, destination.Position });
+            }
+
+            return new ContractOffer(contract, slot, distance, inside, events, stormKm, shipping);
         }
 
         /// <summary>출발항을 뺀 나머지 항구를 가까운 순으로.</summary>

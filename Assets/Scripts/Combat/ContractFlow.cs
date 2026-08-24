@@ -31,6 +31,12 @@ namespace ProjectCargo.Combat
         [Tooltip("지금 계약. 다음 계약은 여기서 정하고 항로가 그걸 받는다")]
         public ActiveContract contract;
 
+        [Tooltip("항구 화면. 결과를 닫으면 여기서 다음 계약을 고른다")]
+        public ContractSelectPanel selectPanel;
+
+        [Tooltip("계약 뽑기 난수의 씨앗. 검증이 고정해 같은 목록을 재현한다")]
+        public int drawSeed = 20260824;
+
         /// <summary>지금 몇 번째 계약인지. 1부터 센다.</summary>
         public int ContractNumber { get; private set; } = 1;
 
@@ -55,10 +61,46 @@ namespace ProjectCargo.Combat
                 EnsureSettled();
             }
 
-            if (IsSettled && panel != null && panel.WasDismissed)
+            if (!IsSettled || panel == null || !panel.WasDismissed)
+            {
+                return;
+            }
+
+            // 결과를 닫으면 항구 화면이 이어서 뜬다. 화면이 없으면 예전처럼 항로를 뒤집는다 —
+            // 검증 하네스가 화면 없이 계약을 잇는 길이 아직 여럿 있다.
+            if (selectPanel == null)
+            {
+                BeginNextContract();
+                return;
+            }
+
+            if (!selectPanel.IsShowing && selectPanel.Chosen == null)
+            {
+                OpenPort();
+                return;
+            }
+
+            if (selectPanel.Chosen != null)
             {
                 BeginNextContract();
             }
+        }
+
+        /// <summary>
+        /// 항구 화면을 연다. 지금 정박한 항구가 다음 계약의 출발항이다.
+        ///
+        /// 씨앗을 계약 번호로 흔든다. 고정 씨앗 하나만 쓰면 항구가 같을 때 늘 같은 넷이 나와,
+        /// 두 번째 방문이 첫 번째와 똑같아진다.
+        /// </summary>
+        public void OpenPort()
+        {
+            if (selectPanel == null || contract == null)
+            {
+                return;
+            }
+
+            PortMarker here = contract.current.destination;
+            selectPanel.Show(here, contract.current, new System.Random(drawSeed + ContractNumber));
         }
 
         /// <summary>
@@ -88,10 +130,23 @@ namespace ProjectCargo.Combat
             // 계약이 전투 도중에 끝나고, 그대로 두면 배가 멈춘 채로 다음 판이 열린다.
             session?.AbortToSailing();
 
-            // 계약이 주인이다. 방향을 계약에서 뒤집고 항로가 그걸 받는다 —
-            // 항로만 뒤집으면 "계약은 Colombo행인데 배는 Singapore로 간다"가 생긴다.
-            // 계약을 목록에서 고르는 일은 5-2c 이후이고, 그때 이 Reverse 자리에 선택이 들어온다.
-            contract?.Reverse();
+            // 계약이 주인이다. 고른 계약을 여기서 받고 항로가 그걸 받는다 —
+            // 항로만 바꾸면 "계약은 Colombo행인데 배는 Singapore로 간다"가 생긴다.
+            //
+            // 화면에서 고른 것이 있으면 그것을 쓴다. 없으면 방향을 뒤집는다 —
+            // 화면 없이 계약을 잇는 검증 하네스가 그 길로 돈다.
+            Contract picked = selectPanel != null ? selectPanel.Chosen : null;
+            if (picked != null && contract != null)
+            {
+                contract.Set(picked.origin, picked.destination, picked.cargoName,
+                             picked.shippingMultiplier, picked.raidLossPerEvent);
+                selectPanel.ResetPanel();
+            }
+            else
+            {
+                contract?.Reverse();
+            }
+
             contract?.ApplyToRoute(route);
 
             if (route != null)

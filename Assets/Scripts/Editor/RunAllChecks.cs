@@ -46,6 +46,7 @@ namespace ProjectCargo.VoyageEditor
             ("CargoCheck", CargoCheck.Run),
             ("ContractDataCheck", ContractDataCheck.Run),
             ("ContractDrawCheck", ContractDrawCheck.Run),
+            ("ContractSelectCheck", ContractSelectCheck.Run),
         };
 
         private static int failureLines;

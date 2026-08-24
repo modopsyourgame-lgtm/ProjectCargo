@@ -449,6 +449,7 @@ namespace ProjectCargo.VoyageEditor
             ledger.contract = activeContract;
 
             board.funds = funds;
+            board.ledger = ledger;
 
             // 위험 구역이 조우 횟수를 정한다. 직진은 지름을 통째로 지나 3회, 완전 우회는 1회다.
             DangerZone dangerZone = CreateDangerZone(systemsObject, route);
@@ -456,6 +457,7 @@ namespace ProjectCargo.VoyageEditor
 
             // 폭풍 구역은 횟수가 아니라 성격을 바꾼다. 안에서 터지는 조우가 해적 대신 폭풍이 된다.
             StormZone stormZone = CreateStormZone(systemsObject, route);
+            board.stormZone = stormZone;
 
             PirateEventScheduler scheduler = systemsObject.AddComponent<PirateEventScheduler>();
             scheduler.ship = ship;
@@ -493,6 +495,7 @@ namespace ProjectCargo.VoyageEditor
             flow.timeAccelerator = accelerator;
             flow.session = combatSession;
             flow.contract = activeContract;
+            flow.selectPanel = CreateContractSelectPanel(systemsObject, board, funds, font);
             resultPanel.flow = flow;
 
             // 테스트 전용. 정식 빌드에서는 이 한 줄과 Assets/Scripts/TestOnly 폴더를 지우면 된다.
@@ -1072,6 +1075,32 @@ namespace ProjectCargo.VoyageEditor
         // 수지 영역의 높이. 11줄에 순수익 한 줄이 1.7배라 넉넉히 잡는다.
         private const float ResultLedgerHeight = 340f;
 
+        // ── 항구 화면 (계약 선택) ───────────────────────────────────────
+        //
+        // 결과 패널(560x660)보다 넓다. 열이 일곱이라 560에 밀어 넣으면 글자를 줄여야 하고,
+        // 그러면 계약끼리 값을 견주는 이 화면의 일이 어려워진다.
+        //
+        // 색과 테두리는 결과 패널과 같다. 같은 흐름에서 이어 뜨는 화면이라 다르게 할 이유가 없다.
+        private const float SelectPanelWidth = 900f;
+        private const float SelectPanelHeight = 420f;
+        private const float SelectTitleSize = 28f;
+        private const float SelectDebtSize = 16f;
+        private const float SelectRowSize = 18f;
+        private const float SelectRowHeight = 34f;
+        private const float SelectRowsTop = 132f;
+
+        /// <summary>열 일곱의 왼쪽 끝과 폭 (px). 표식·도착항·화물·거리·이송비·위험·폭풍.</summary>
+        private static readonly (float Left, float Width, bool RightAligned)[] SelectColumns =
+        {
+            (0f, 26f, false),      // 표식 ▸
+            (26f, 150f, false),    // 도착항
+            (176f, 110f, false),   // 화물
+            (286f, 120f, true),    // 거리
+            (406f, 150f, true),    // 이송비
+            (556f, 180f, true),    // 위험 구역
+            (736f, 108f, true),    // 폭풍
+        };
+
         // 수입 / 지출 / 순수익(흑자) 색.
         private const string LedgerIncomeHex = "#FFFFFF";
         private const string LedgerExpenseHex = "#C23A3A";
@@ -1355,6 +1384,111 @@ namespace ProjectCargo.VoyageEditor
             component.ship = ship;
             component.marker = rect;
             component.edgeMargin = MinimapMarkerEdgeMargin;
+        }
+
+        /// <summary>
+        /// 항구 화면. 결과 패널과 같은 캔버스 위에, 그보다 위 순서로 둔다.
+        ///
+        /// 열마다 TMP를 따로 두는 것은 결과 패널이 수지를 두 컬럼으로 나눈 것과 같은 이유다 —
+        /// 한 덩어리로 그리면 비례폭 글꼴에서 자릿수가 어긋나 계약끼리 값을 견줄 수 없다.
+        /// </summary>
+        private static ContractSelectPanel CreateContractSelectPanel(
+            GameObject systemsObject, ContractBoard board, PlayerFunds funds, TMP_FontAsset font)
+        {
+            var canvasObject = new GameObject("Port Canvas");
+            Canvas canvas = canvasObject.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 95;
+
+            CanvasScaler scaler = canvasObject.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ConstantPixelSize;
+            scaler.scaleFactor = 1f;
+
+            var borderObject = new GameObject("Panel", typeof(RectTransform));
+            borderObject.transform.SetParent(canvasObject.transform, false);
+
+            var borderRect = (RectTransform)borderObject.transform;
+            borderRect.anchorMin = new Vector2(0.5f, 0.5f);
+            borderRect.anchorMax = new Vector2(0.5f, 0.5f);
+            borderRect.pivot = new Vector2(0.5f, 0.5f);
+            borderRect.sizeDelta = new Vector2(SelectPanelWidth, SelectPanelHeight);
+            borderRect.anchoredPosition = Vector2.zero;
+
+            Image border = borderObject.AddComponent<Image>();
+            border.color = ParseColor(ResultAccentHex);
+            border.raycastTarget = false;
+
+            var backObject = new GameObject("Background", typeof(RectTransform));
+            backObject.transform.SetParent(borderObject.transform, false);
+
+            var backRect = (RectTransform)backObject.transform;
+            backRect.anchorMin = Vector2.zero;
+            backRect.anchorMax = Vector2.one;
+            backRect.offsetMin = new Vector2(ResultBorder, ResultBorder);
+            backRect.offsetMax = new Vector2(-ResultBorder, -ResultBorder);
+
+            Color panelColor = ParseColor(ResultPanelHex);
+            panelColor.a = 0.92f;
+
+            Image background = backObject.AddComponent<Image>();
+            background.color = panelColor;
+            background.raycastTarget = false;
+
+            TextMeshProUGUI title =
+                CreateUguiText(backObject.transform, "Title", SelectTitleSize, font);
+            title.color = ParseColor(ResultAccentHex);
+            title.alignment = TextAlignmentOptions.TopLeft;
+            Stretch(title.rectTransform, ResultPanelPadding, ResultPanelPadding,
+                ResultPanelPadding, SelectPanelHeight - ResultPanelPadding - SelectTitleSize - 8f);
+
+            TextMeshProUGUI debt =
+                CreateUguiText(backObject.transform, "Debt", SelectDebtSize, font);
+            debt.alignment = TextAlignmentOptions.TopLeft;
+            debt.text = string.Empty;
+            Stretch(debt.rectTransform, ResultPanelPadding, ResultPanelPadding,
+                ResultPanelPadding + SelectTitleSize + 12f,
+                SelectPanelHeight - ResultPanelPadding - SelectTitleSize - 12f - SelectDebtSize - 8f);
+
+            var columns = new List<TMP_Text>();
+            for (int i = 0; i < SelectColumns.Length; i++)
+            {
+                (float left, float width, bool rightAligned) = SelectColumns[i];
+
+                TextMeshProUGUI column =
+                    CreateUguiText(backObject.transform, $"Column{i}", SelectRowSize, font);
+                column.alignment = rightAligned
+                    ? TextAlignmentOptions.TopRight
+                    : TextAlignmentOptions.TopLeft;
+                column.text = string.Empty;
+
+                float leftPad = ResultPanelPadding + left;
+                float rightPad = SelectPanelWidth - leftPad - width;
+
+                Stretch(column.rectTransform, leftPad, rightPad, SelectRowsTop,
+                    SelectPanelHeight - SelectRowsTop - SelectRowHeight * 5f);
+
+                columns.Add(column);
+            }
+
+            TextMeshProUGUI hint =
+                CreateUguiText(backObject.transform, "Hint", ResultHintSize, font);
+            hint.alignment = TextAlignmentOptions.BottomLeft;
+            Stretch(hint.rectTransform, ResultPanelPadding, ResultPanelPadding,
+                SelectPanelHeight - ResultPanelPadding - ResultHintSize - 8f, ResultPanelPadding);
+
+            ContractSelectPanel panel = systemsObject.AddComponent<ContractSelectPanel>();
+            panel.panelRoot = borderObject;
+            panel.titleText = title;
+            panel.debtText = debt;
+            panel.hintText = hint;
+            panel.columnTexts = columns;
+            panel.board = board;
+            panel.funds = funds;
+            panel.rowsTop = SelectRowsTop;
+            panel.rowHeight = SelectRowHeight;
+
+            borderObject.SetActive(false);
+            return panel;
         }
 
         private static ContractLedger CreateContractResultPanel(
