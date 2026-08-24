@@ -253,7 +253,7 @@ namespace ProjectCargo.VoyageEditor
         {
             // 운항비 식은 ContractLedger가 들고 있다. 여기서 다시 곱하면 인건이 거리에 붙는다.
             float contractKm = route.ContractDistance;
-            float shipping = contractKm * ledger.shippingPerKm;
+            float shipping = contractKm * ledger.shippingPerKm * ledger.ShippingMultiplier;
 
             // 세 칸의 값은 '가능한 최저 비용'으로 잰다.
             // 내가 그린 우회 항로의 비용을 재면 플레이어가 더 싼 길을 찾는 순간 균형이 무너진다.
@@ -325,7 +325,7 @@ namespace ProjectCargo.VoyageEditor
 
                 foreach ((string name, float km, int events, float cost) in measured)
                 {
-                    float net = shipping - events * raids * ledger.raidLossPerEvent
+                    float net = shipping - events * raids * ledger.RaidLossPerEvent
                                 - ledger.OperatingCostFor(km);
                     line.Add($"{name} {ContractLedger.FormatAmount(net)}");
                     if (net > bestNet)
@@ -343,7 +343,7 @@ namespace ProjectCargo.VoyageEditor
             }
 
             // 칸과 칸 사이의 경계. 실력이 이 값을 지날 때마다 답이 한 칸씩 옮겨간다.
-            float raid = ledger.raidLossPerEvent;
+            float raid = ledger.RaidLossPerEvent;
             float fullToPartial = (full - partial) / raid;
             float partialToStraight = partial / raid;
 

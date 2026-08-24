@@ -155,8 +155,8 @@ namespace ProjectCargo.VoyageEditor
         {
             // 운항비 식은 ContractLedger가 들고 있다. 인건은 계약 고정이라 거리에 붙지 않는다.
             float contractKm = route.ContractDistance;
-            float shipping = contractKm * ledger.shippingPerKm;
-            float raidLoss = ledger.raidLossPerEvent;
+            float shipping = contractKm * ledger.shippingPerKm * ledger.ShippingMultiplier;
+            float raidLoss = ledger.RaidLossPerEvent;
             float repair = ledger.repairPerHullDamage;
 
             // ── 1. 폭풍 통과 — 직진 ────────────────────────────────────────

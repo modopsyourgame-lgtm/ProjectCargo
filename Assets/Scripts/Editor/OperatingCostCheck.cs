@@ -40,7 +40,7 @@ namespace ProjectCargo.VoyageEditor
             }
 
             float contractKm = route.ContractDistance;
-            float shipping = contractKm * ledger.shippingPerKm;
+            float shipping = contractKm * ledger.shippingPerKm * ledger.ShippingMultiplier;
             float crew = contractKm * ledger.crewPerKm;
 
             Debug.Log($"[운항비] 단가 — 이송 {ledger.shippingPerKm:0.##}/km (계약 거리) / " +

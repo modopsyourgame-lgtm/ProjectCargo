@@ -192,10 +192,10 @@ namespace ProjectCargo.Combat
 
                 float contractKm = ledger.ContractKm;
                 float sailedKm = ledger.SailedKm;
-                float expectedShipping = contractKm * ledger.shippingPerKm;
+                float expectedShipping = contractKm * ledger.shippingPerKm * ledger.ShippingMultiplier;
                 float expectedFuel = sailedKm * ledger.fuelPerKm;
                 float expectedCrew = sailedKm * ledger.crewPerKm;
-                float expectedRaid = panel.summary.TotalRaided * ledger.raidLossPerEvent;
+                float expectedRaid = panel.summary.TotalRaided * ledger.RaidLossPerEvent;
                 float expectedNet = expectedShipping - expectedRaid - expectedFuel - expectedCrew
                                     - panel.summary.TotalHullDamage * ledger.repairPerHullDamage;
 

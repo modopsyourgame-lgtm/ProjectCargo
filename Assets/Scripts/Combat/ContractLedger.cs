@@ -40,8 +40,16 @@ namespace ProjectCargo.Combat
         [Tooltip("소지금. 연결하면 수지 아래에 잔액 줄이 붙는다")]
         public PlayerFunds funds;
 
-        [Header("단가 (임시 — 5단계에서 재조정)")]
-        [Tooltip("이송비. 거리 km당. 나중에 화물 종류와 위험도가 여기에 곱해진다")]
+        [Tooltip("지금 계약. 이송비 배수와 약탈 손실을 여기서 읽는다")]
+        public ActiveContract contract;
+
+        // ── 전역 단가 ───────────────────────────────────────────────────
+        //
+        // 계약마다 달라지는 값은 여기 두지 않는다. 어디서 어디로 무엇을 옮기는지는 계약이 정하고,
+        // "km당 얼마"와 "손상 1당 얼마"는 세상이 정한다. 섞으면 하나를 고칠 때 어디를 봐야 할지
+        // 알 수 없게 된다.
+        [Header("전역 단가 (임시 — 5단계에서 재조정)")]
+        [Tooltip("이송비 기준. 거리 km당. 여기에 계약의 화물 배수가 곱해진다")]
         public float shippingPerKm = 44f;
 
         [Tooltip("연료비. 항행 거리 km당. 경유점 5개 최대 우회(지도 안 30,099 km)에서도 기본 수지가 남는 값")]
@@ -53,8 +61,24 @@ namespace ProjectCargo.Combat
         [Tooltip("수리비. 선체 손상 1당. 지금은 손상원이 없어 항상 0이다")]
         public float repairPerHullDamage = 600f;
 
-        [Tooltip("약탈 1회당 손실. 이송비의 15%")]
-        public float raidLossPerEvent = 18000f;
+        // ── 계약이 정하는 값 ────────────────────────────────────────────
+        //
+        // 값 자체는 계약이 들고 여기서는 읽기만 한다. 여기에도 한 벌 두면 두 곳이 생겨
+        // 한쪽만 고치는 실수가 나고, 그때 화면과 검증이 서로 다른 수지를 낸다.
+
+        /// <summary>
+        /// 이송비 배수. 계약의 화물이 정한다.
+        /// 계약이 없으면 1배다 — 곱하는 값이라 1이 무해하고, 그때는 거리 기준액이 그대로 나온다.
+        /// </summary>
+        public float ShippingMultiplier => contract != null ? contract.ShippingMultiplier : 1f;
+
+        /// <summary>
+        /// 약탈 1회당 손실. 계약의 화물이 정한다.
+        ///
+        /// 계약이 없으면 0이다. 여기에 임의 기본값을 주면 그 값이 조용히 수지에 섞여 들어
+        /// "왜 손실이 이만큼인가"를 되짚을 수 없게 된다. 0이면 약탈이 공짜로 보여 바로 이상하다.
+        /// </summary>
+        public float RaidLossPerEvent => contract != null ? contract.RaidLossPerEvent : 0f;
 
         /// <summary>수지 한 줄. 부호는 금액에 그대로 들어 있다.</summary>
         public readonly struct Line
@@ -104,7 +128,7 @@ namespace ProjectCargo.Combat
         /// <summary>우회로 늘어난 거리 (km).</summary>
         public float DetourKm => Mathf.Max(0f, SailedKm - ContractKm);
 
-        public float Shipping => ContractKm * shippingPerKm;
+        public float Shipping => ContractKm * shippingPerKm * ShippingMultiplier;
 
         /// <summary>연료비. 실제로 지나온 거리에 붙는다 — 돌아가면 기름을 더 쓴다.</summary>
         public float Fuel => SailedKm * fuelPerKm;
@@ -118,7 +142,7 @@ namespace ProjectCargo.Combat
         /// 우회하면 기름값만 는다.
         /// </summary>
         public float Crew => ContractKm * crewPerKm;
-        public float RaidLoss => (summary != null ? summary.TotalRaided : 0) * raidLossPerEvent;
+        public float RaidLoss => (summary != null ? summary.TotalRaided : 0) * RaidLossPerEvent;
         public float Repair => (summary != null ? summary.TotalHullDamage : 0f) * repairPerHullDamage;
 
         /// <summary>
@@ -189,7 +213,8 @@ namespace ProjectCargo.Combat
         /// <summary>콘솔용 한 줄 요약.</summary>
         public string BuildOneLine()
         {
-            return $"계약 {ContractKm:F0} km · 항행 {SailedKm:F0} km / " +
+            return $"계약 {ContractKm:F0} km · 항행 {SailedKm:F0} km" +
+                   $"{(contract != null ? " · " + contract.Label : string.Empty)} / " +
                    $"이송 {FormatAmount(Shipping)} / 약탈 {FormatAmount(-RaidLoss)} / " +
                    $"연료 {FormatAmount(-Fuel)} / 인건 {FormatAmount(-Crew)} / " +
                    $"수리 {FormatAmount(-Repair)} → 순수익 {FormatAmount(Net)} {CurrencyCode}";

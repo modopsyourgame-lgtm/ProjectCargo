@@ -28,6 +28,9 @@ namespace ProjectCargo.Combat
         [Tooltip("진행 중이던 조우를 접을 곳. 계약이 전투 도중에 끝나는 길이 있다")]
         public CombatSession session;
 
+        [Tooltip("지금 계약. 다음 계약은 여기서 정하고 항로가 그걸 받는다")]
+        public ActiveContract contract;
+
         /// <summary>지금 몇 번째 계약인지. 1부터 센다.</summary>
         public int ContractNumber { get; private set; } = 1;
 
@@ -85,12 +88,14 @@ namespace ProjectCargo.Combat
             // 계약이 전투 도중에 끝나고, 그대로 두면 배가 멈춘 채로 다음 판이 열린다.
             session?.AbortToSailing();
 
+            // 계약이 주인이다. 방향을 계약에서 뒤집고 항로가 그걸 받는다 —
+            // 항로만 뒤집으면 "계약은 Colombo행인데 배는 Singapore로 간다"가 생긴다.
+            // 계약을 목록에서 고르는 일은 5-2c 이후이고, 그때 이 Reverse 자리에 선택이 들어온다.
+            contract?.Reverse();
+            contract?.ApplyToRoute(route);
+
             if (route != null)
             {
-                PortMarker origin = route.origin;
-                route.origin = route.destination;
-                route.destination = origin;
-
                 route.ClearWaypoints();
                 route.ClearStartOverride();
                 route.Invalidate();
@@ -105,8 +110,7 @@ namespace ProjectCargo.Combat
             timeAccelerator?.SelectStep(0);
 
             Debug.Log($"[계약] #{ContractNumber} 시작 — " +
-                      $"{(route != null ? route.origin.portName : "?")} → " +
-                      $"{(route != null ? route.destination.portName : "?")} / " +
+                      $"{(contract != null ? contract.Label : "?")} / " +
                       $"소지금 {ContractLedger.FormatBalance(funds.Balance)}" +
                       $"{(funds.InDebt ? " (빚 상태)" : string.Empty)}");
         }

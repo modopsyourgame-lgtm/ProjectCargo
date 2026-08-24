@@ -107,6 +107,17 @@ namespace ProjectCargo.VoyageEditor
         // 배수를 키우는 데도 상한이 있다. 손실 차이($32,000)가 이송 기준액($120,138)에 비해 커서,
         // 전자제품이 1.88배를 넘으면 무개입에서도 전자제품이 이득이 되어 선택이 사라진다.
         // 지금 값이면 실력 0~21% 곡물 / 21~49% 의류 / 49~77% 자동차 / 77~100% 전자제품이다.
+        // ── 기준 계약 ───────────────────────────────────────────────────
+        //
+        // 5-2b 1단계는 구조만 옮긴다. 값은 옛 하드코딩(배수 1.00 · 손실 $18,000)을 그대로 넣어
+        // 수지가 한 자리도 달라지지 않는지부터 본다 — 구조가 틀린 것과 값이 바뀐 것이 섞이면
+        // 어느 쪽 때문인지 알 수 없다. 2단계에서 이 두 값이 화물표에서 오는 값으로 바뀐다.
+        //
+        // 계약을 목록에서 골라 받는 일은 5-2c 이후다. 그때까지 기준 계약 하나를 둔다.
+        private const string InitialCargoName = "곡물";
+        private const float LegacyMultiplier = 1.00f;
+        private const float LegacyRaidLoss = 18000f;
+
         private static readonly (string Name, float Loss, float Multiplier)[] Cargoes =
         {
             ("곡물", 8000f, 1.00f),
@@ -314,11 +325,29 @@ namespace ProjectCargo.VoyageEditor
 
             var routeObject = new GameObject("Route");
             VoyageRoute route = routeObject.AddComponent<VoyageRoute>();
-            route.origin = portA;
-            route.destination = portB;
             route.lineHeight = RouteHeight;
 
             var systemsObject = new GameObject("Systems");
+
+            CargoCatalog cargo = systemsObject.AddComponent<CargoCatalog>();
+            foreach ((string name, float loss, float multiplier) in Cargoes)
+            {
+                cargo.cargoes.Add(new CargoType
+                {
+                    name = name,
+                    raidLossPerEvent = loss,
+                    shippingMultiplier = multiplier,
+                });
+            }
+
+            // 지금 계약. 두 항구는 계약이 정하고 항로가 그걸 받는다 — 계약이 주인이다.
+            // 항로에도 따로 적어 두면 둘이 어긋난 상태를 만들 수 있고, 그때 화면은
+            // "Colombo행 계약인데 배는 Singapore로 간다"가 된다.
+            //
+            ActiveContract activeContract = systemsObject.AddComponent<ActiveContract>();
+            activeContract.Set(portA, portB, InitialCargoName, LegacyMultiplier, LegacyRaidLoss);
+            activeContract.ApplyToRoute(route);
+
             TimeAccelerator accelerator = systemsObject.AddComponent<TimeAccelerator>();
             accelerator.steps = SpeedSteps;
             accelerator.startIndex = StartSpeedIndex;
@@ -350,17 +379,6 @@ namespace ProjectCargo.VoyageEditor
             loader.session = combatSession;
             loader.viewDirector = viewDirector;
 
-            CargoCatalog cargo = systemsObject.AddComponent<CargoCatalog>();
-            foreach ((string name, float loss, float multiplier) in Cargoes)
-            {
-                cargo.cargoes.Add(new CargoType
-                {
-                    name = name,
-                    raidLossPerEvent = loss,
-                    shippingMultiplier = multiplier,
-                });
-            }
-
             ContractSummary summary = systemsObject.AddComponent<ContractSummary>();
             summary.ship = ship;
             summary.timeAccelerator = accelerator;
@@ -372,6 +390,7 @@ namespace ProjectCargo.VoyageEditor
 
             ContractLedger ledger = CreateContractResultPanel(
                 systemsObject, summary, route, funds, font, out ContractResultPanel resultPanel);
+            ledger.contract = activeContract;
 
             // 위험 구역이 조우 횟수를 정한다. 직진은 지름을 통째로 지나 3회, 완전 우회는 1회다.
             DangerZone dangerZone = CreateDangerZone(systemsObject, route);
@@ -414,6 +433,7 @@ namespace ProjectCargo.VoyageEditor
             flow.stormTrigger = stormTrigger;
             flow.timeAccelerator = accelerator;
             flow.session = combatSession;
+            flow.contract = activeContract;
             resultPanel.flow = flow;
 
             // 테스트 전용. 정식 빌드에서는 이 한 줄과 Assets/Scripts/TestOnly 폴더를 지우면 된다.
