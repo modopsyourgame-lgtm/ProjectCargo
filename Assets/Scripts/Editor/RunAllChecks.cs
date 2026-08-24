@@ -49,10 +49,20 @@ namespace ProjectCargo.VoyageEditor
 
         private static int failureLines;
 
+        /// <summary>
+        /// 판정 줄 수. "통과" 또는 "실패"가 적힌 줄을 센다.
+        ///
+        /// 검사가 몇 개를 봤는지가 여기 남는다. 0이면 검사가 대상에 닿지 않은 것이다 —
+        /// 실제로 인자가 안 넘어가 Unity가 아무것도 안 하고 종료 0을 낸 적이 있고,
+        /// 그때 22개가 7초 만에 "전부 통과"로 보였다. 통과는 결과가 아니라 주장이라,
+        /// 그 주장이 대상에 닿았다는 증거가 함께 있어야 한다.
+        /// </summary>
+        private static int verdictLines;
+
         [MenuItem("Tools/Voyage/Run All Checks")]
         public static void Run()
         {
-            var results = new List<(string Name, int Failures, string Error)>();
+            var results = new List<(string Name, int Failures, int Verdicts, double Seconds, string Error)>();
 
             Application.logMessageReceived += Count;
 
@@ -60,10 +70,12 @@ namespace ProjectCargo.VoyageEditor
             {
                 foreach ((string name, Action run) in Checks)
                 {
-                    int before = failureLines;
+                    int failuresBefore = failureLines;
+                    int verdictsBefore = verdictLines;
                     string error = null;
 
                     Debug.Log($"[전체검증] ── {name} ──");
+                    var clock = System.Diagnostics.Stopwatch.StartNew();
 
                     try
                     {
@@ -77,7 +89,10 @@ namespace ProjectCargo.VoyageEditor
                         Debug.LogError($"[전체검증] {name} 실행 중 예외 — {error}");
                     }
 
-                    results.Add((name, failureLines - before, error));
+                    clock.Stop();
+
+                    results.Add((name, failureLines - failuresBefore, verdictLines - verdictsBefore,
+                                 clock.Elapsed.TotalSeconds, error));
                 }
             }
             finally
@@ -100,36 +115,58 @@ namespace ProjectCargo.VoyageEditor
                 return;
             }
 
+            if (condition.Contains("통과") || condition.Contains("실패"))
+            {
+                verdictLines++;
+            }
+
             if (condition.Contains("실패") && !condition.Contains("실패 0건"))
             {
                 failureLines++;
             }
         }
 
-        private static void Summarise(List<(string Name, int Failures, string Error)> results)
+        private static void Summarise(
+            List<(string Name, int Failures, int Verdicts, double Seconds, string Error)> results)
         {
             Debug.Log("[전체검증] ═══ 요약 ═══");
 
             int failedChecks = 0;
-            int total = 0;
+            int totalFailures = 0;
+            int totalVerdicts = 0;
+            double totalSeconds = 0f;
+            int silent = 0;
 
-            foreach ((string name, int failures, string error) in results)
+            foreach ((string name, int failures, int verdicts, double seconds, string error) in results)
             {
-                total += failures;
-                if (failures > 0 || error != null)
+                totalFailures += failures;
+                totalVerdicts += verdicts;
+                totalSeconds += seconds;
+
+                // 아무 판정도 남기지 않은 검사는 통과가 아니다. 대상에 닿지 않았다는 뜻이다.
+                bool reached = verdicts > 0;
+                if (!reached)
+                {
+                    silent++;
+                }
+
+                if (failures > 0 || error != null || !reached)
                 {
                     failedChecks++;
                 }
 
-                string verdict = error != null
-                    ? $"예외 ({error})"
+                string verdict = error != null ? $"예외 ({error})"
+                    : !reached ? "판정 없음 — 대상에 닿지 않았다"
                     : failures > 0 ? $"실패 {failures}줄" : "통과";
 
-                Debug.Log($"[전체검증]   {name,-24} {verdict}");
+                Debug.Log($"[전체검증]   {name,-24} {verdict,-32} " +
+                          $"판정 {verdicts,3}줄 / {seconds,6:F1}초");
             }
 
-            Debug.Log($"[전체검증] 검사 {results.Count}개 / 문제 있는 검사 {failedChecks}개 / " +
-                      $"실패 줄 {total}개 / {(failedChecks == 0 ? "전부 통과" : "확인 필요")}");
+            Debug.Log($"[전체검증] 검사 {results.Count}개 / 문제 있는 검사 {failedChecks}개 " +
+                      $"(그중 판정 없음 {silent}개) / 실패 줄 {totalFailures}개 / " +
+                      $"판정 합계 {totalVerdicts}줄 / {totalSeconds:F1}초 / " +
+                      $"{(failedChecks == 0 ? "전부 통과" : "확인 필요")}");
         }
     }
 }
