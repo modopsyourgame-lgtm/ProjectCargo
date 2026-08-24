@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -109,14 +110,9 @@ namespace ProjectCargo.VoyageEditor
         // 지금 값이면 실력 0~21% 곡물 / 21~49% 의류 / 49~77% 자동차 / 77~100% 전자제품이다.
         // ── 기준 계약 ───────────────────────────────────────────────────
         //
-        // 5-2b 1단계는 구조만 옮긴다. 값은 옛 하드코딩(배수 1.00 · 손실 $18,000)을 그대로 넣어
-        // 수지가 한 자리도 달라지지 않는지부터 본다 — 구조가 틀린 것과 값이 바뀐 것이 섞이면
-        // 어느 쪽 때문인지 알 수 없다. 2단계에서 이 두 값이 화물표에서 오는 값으로 바뀐다.
-        //
+        // 계약 조건(배수·손실)은 화물표에서 온다. 여기서 정하는 것은 어느 화물이냐뿐이다.
         // 계약을 목록에서 골라 받는 일은 5-2c 이후다. 그때까지 기준 계약 하나를 둔다.
         private const string InitialCargoName = "곡물";
-        private const float LegacyMultiplier = 1.00f;
-        private const float LegacyRaidLoss = 18000f;
 
         private static readonly (string Name, float Loss, float Multiplier)[] Cargoes =
         {
@@ -344,8 +340,18 @@ namespace ProjectCargo.VoyageEditor
             // 항로에도 따로 적어 두면 둘이 어긋난 상태를 만들 수 있고, 그때 화면은
             // "Colombo행 계약인데 배는 Singapore로 간다"가 된다.
             //
+            // 이송비 배수와 약탈 손실은 화물표에서 베껴 온다. 계약은 맺는 순간 조건이 확정되는
+            // 것이라 값을 그때 들고, 이후 화물표를 손봐도 이미 맺은 계약이 뒤에서 바뀌지 않는다.
+            CargoType initialCargo = cargo.Find(InitialCargoName);
+            if (initialCargo == null)
+            {
+                throw new InvalidOperationException(
+                    $"화물표에 \"{InitialCargoName}\"이 없다 — 기준 계약을 만들 수 없다");
+            }
+
             ActiveContract activeContract = systemsObject.AddComponent<ActiveContract>();
-            activeContract.Set(portA, portB, InitialCargoName, LegacyMultiplier, LegacyRaidLoss);
+            activeContract.Set(portA, portB, initialCargo.name,
+                               initialCargo.shippingMultiplier, initialCargo.raidLossPerEvent);
             activeContract.ApplyToRoute(route);
 
             TimeAccelerator accelerator = systemsObject.AddComponent<TimeAccelerator>();

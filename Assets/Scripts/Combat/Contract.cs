@@ -23,12 +23,17 @@ namespace ProjectCargo.Combat
         public PortMarker destination;
 
         [Tooltip("화물 종류. 이름은 표시용이고, 돈은 아래 두 값이 정한다")]
-        public string cargoName = "곡물";
+        public string cargoName = "(미지정)";
+
+        // 아래 두 값의 기본값은 "아직 채우지 않았다"는 뜻이다. 여기에 그럴듯한 수를 적어 두면
+        // 계약을 채우는 걸 빠뜨렸을 때 화면이 멀쩡해 보이고, 균형만 조용히 어긋난다.
+        // 배수 1은 곱해도 아무것도 안 하는 값이고, 손실 0은 약탈이 공짜로 보여 바로 이상하다.
+        // 실제 값은 CargoCatalog에서 와 Set으로 들어온다.
 
         [Tooltip("이송비 배수. 전역 km당 단가에 곱한다")]
         public float shippingMultiplier = 1f;
 
         [Tooltip("약탈 1회당 손실")]
-        public float raidLossPerEvent = 18000f;
+        public float raidLossPerEvent;
     }
 }
