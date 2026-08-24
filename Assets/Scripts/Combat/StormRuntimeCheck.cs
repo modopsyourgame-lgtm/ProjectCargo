@@ -18,6 +18,7 @@ namespace ProjectCargo.Combat
     /// 공통점은 "코드가 맞는가"만 봤다는 것이다. 여기서는 "재생에서 그 코드에 닿는가"를 본다.
     /// 환경변수 VOYAGE_STORM_CHECK=1 일 때만 동작한다.
     /// </summary>
+    [PlayModeCheck("VOYAGE_STORM_CHECK")]
     public static class StormRuntimeCheck
     {
         private const float TimeoutSeconds = 180f;

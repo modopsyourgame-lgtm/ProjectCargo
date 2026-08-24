@@ -19,6 +19,7 @@ namespace ProjectCargo.VoyageEditor
     /// 종료는 검사가 맡는다(EditorApplication.Exit). 그래서 <b>-quit 없이</b> 실행해야 한다.
     /// -quit을 주면 재생이 시작되기 전에 에디터가 닫혀 아무것도 확인하지 못한 채 0으로 끝난다.
     /// </summary>
+    [LaunchesPlayModeCheck("VOYAGE_CONTRACT_CHECK")]
     public static class ContractPlayCheck
     {
         private const string ScenePath = "Assets/Scenes/Voyage.unity";

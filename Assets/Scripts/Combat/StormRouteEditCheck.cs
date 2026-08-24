@@ -21,6 +21,7 @@ namespace ProjectCargo.Combat
     ///
     /// 환경변수 VOYAGE_STORMEDIT_CHECK=1 일 때만 동작한다.
     /// </summary>
+    [PlayModeCheck("VOYAGE_STORMEDIT_CHECK")]
     public static class StormRouteEditCheck
     {
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]

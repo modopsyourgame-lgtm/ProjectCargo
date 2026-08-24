@@ -13,6 +13,7 @@ namespace ProjectCargo.VoyageEditor
     /// 먼저 붙은 보트가 계속 최근접이 되어 사격을 끌어가고, 그동안 뒤 파는 무사히 접근한다.
     /// 이런 되먹임은 식으로 풀리지 않아 돌려 보는 쪽이 정확하다.
     /// </summary>
+    [NotACheck("판정을 내지 않는다. 균형 수치 후보를 돌려 표로 내는 도구다")]
     public static class CombatBalanceSweep
     {
         private const float FixedStep = 1f / 60f;

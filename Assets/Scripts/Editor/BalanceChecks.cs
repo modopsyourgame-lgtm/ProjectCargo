@@ -5,6 +5,8 @@ using System.Security.Cryptography;
 using System.Text;
 using UnityEditor;
 using UnityEngine;
+using ProjectCargo.Combat;
+
 
 namespace ProjectCargo.VoyageEditor
 {
@@ -19,6 +21,7 @@ namespace ProjectCargo.VoyageEditor
     /// 그건 사람의 기억에 맡길 일이 아니므로 도장으로 강제한다. 여기서 통과하면 균형에 닿는
     /// 파일들의 해시를 찍어 두고, 빠른 쪽이 그 도장을 대조해 어긋나면 실패로 알린다.
     /// </summary>
+    [NotACheck("검사가 아니라 느린 검사 목록 자체다")]
     public static class BalanceChecks
     {
         /// <summary>
@@ -53,6 +56,23 @@ namespace ProjectCargo.VoyageEditor
             ("DangerZoneBalance", DangerZoneCheck.RunBalance),
             ("StormBalanceCheck", StormBalanceCheck.Run),
         };
+
+        /// <summary>
+        /// 이 목록이 부르는 검사들. CheckRosterCheck가 "누가 안 돌고 있나"를 셀 때 쓴다.
+        ///
+        /// 이름이 아니라 타입으로 낸다 — 이름으로 맞추면 검사 이름을 바꿨을 때 조용히 어긋나고,
+        /// 그러면 목록에 든 검사가 "명단에 없다"로 잘못 걸린다.
+        /// </summary>
+        public static IEnumerable<Type> ListedTypes
+        {
+            get
+            {
+                foreach ((string _, Action run) in Checks)
+                {
+                    yield return run.Method.DeclaringType;
+                }
+            }
+        }
 
         [MenuItem("Tools/Voyage/Run Balance Checks (느림)")]
         public static void Run()

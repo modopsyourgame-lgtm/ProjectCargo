@@ -11,6 +11,7 @@ namespace ProjectCargo.VoyageEditor
     /// 배경을 만들기 전에 이걸 먼저 알아야 한다 — 수평선이 화면에 없으면
     /// 하늘을 아무리 잘 만들어도 한 픽셀도 보이지 않는다.
     /// </summary>
+    [NotACheck("판정을 내지 않는다. 배경을 만들기 전에 3인칭 화면이 무엇을 담는지 재는 도구다")]
     public static class SeaBackdropCheck
     {
         [MenuItem("Tools/Voyage/Run Sea Backdrop Check")]

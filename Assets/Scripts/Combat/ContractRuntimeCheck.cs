@@ -24,6 +24,7 @@ namespace ProjectCargo.Combat
     /// (ContractPlayCheck가 표식을 켜고 재생으로 들어간다. 배치에서는 -quit 없이 실행할 것).
     /// 표식이 없으면 동작하지 않는다 — 평소 재생을 검사가 가로채면 안 된다.
     /// </summary>
+    [PlayModeCheck("VOYAGE_CONTRACT_CHECK")]
     public static class ContractRuntimeCheck
     {
         private const float TimeoutSeconds = 300f;

@@ -23,6 +23,7 @@ namespace ProjectCargo.Combat
     ///
     /// 환경변수 VOYAGE_MINIMAP_CHECK=1 일 때만 동작한다.
     /// </summary>
+    [PlayModeCheck("VOYAGE_MINIMAP_CHECK")]
     public static class MinimapContentCheck
     {
         private const int CaptureSize = 256;

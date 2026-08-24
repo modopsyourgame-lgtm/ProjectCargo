@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
+using ProjectCargo.Combat;
+
 
 namespace ProjectCargo.VoyageEditor
 {
@@ -18,6 +20,7 @@ namespace ProjectCargo.VoyageEditor
     /// 검사 로직은 하나도 건드리지 않는다. 각 검사가 시작할 때 씬을 Single로 다시 열므로
     /// 앞 검사가 남긴 씬 변경은 이어지지 않는다 — 따로 실행할 때와 같은 조건에서 돈다.
     /// </summary>
+    [NotACheck("검사가 아니라 검사 목록 자체다")]
     public static class RunAllChecks
     {
         /// <summary>실행 순서. 가벼운 것부터가 아니라 서로 얽힌 순서대로 둔다.</summary>
@@ -48,6 +51,23 @@ namespace ProjectCargo.VoyageEditor
             ("ContractDrawCheck", ContractDrawCheck.Run),
             ("ContractSelectCheck", ContractSelectCheck.Run),
         };
+
+        /// <summary>
+        /// 이 목록이 부르는 검사들. CheckRosterCheck가 "누가 안 돌고 있나"를 셀 때 쓴다.
+        ///
+        /// 이름이 아니라 타입으로 낸다 — 이름으로 맞추면 검사 이름을 바꿨을 때 조용히 어긋나고,
+        /// 그러면 목록에 든 검사가 "명단에 없다"로 잘못 걸린다.
+        /// </summary>
+        public static IEnumerable<Type> ListedTypes
+        {
+            get
+            {
+                foreach ((string _, Action run) in Checks)
+                {
+                    yield return run.Method.DeclaringType;
+                }
+            }
+        }
 
         private static int failureLines;
 
@@ -96,6 +116,13 @@ namespace ProjectCargo.VoyageEditor
                     results.Add((name, failureLines - failuresBefore, verdictLines - verdictsBefore,
                                  clock.Elapsed.TotalSeconds, error));
                 }
+
+                // 검사 명단도 검사 하나로 센다. 아무도 안 돌리는 검사가 있으면 여기서 걸린다 —
+                // 목록에 자기를 넣으면 자기를 세게 되므로 밖에서 부른다.
+                //
+                // 판정 세는 구독이 살아 있는 동안 불러야 한다. finally 뒤로 빼 두었더니
+                // 판정 두 줄을 찍고도 "판정 없음 — 대상에 닿지 않았다"로 세어졌다.
+                results.Add(RosterResult());
             }
             finally
             {
@@ -107,6 +134,21 @@ namespace ProjectCargo.VoyageEditor
             results.Add(BalanceStampResult());
 
             Summarise(results);
+        }
+
+        /// <summary>검사 명단. 아무도 안 돌리는 검사가 있는지 센다.</summary>
+        private static (string, int, int, double, string) RosterResult()
+        {
+            int failuresBefore = failureLines;
+            int verdictsBefore = verdictLines;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+
+            Debug.Log("[전체검증] ── CheckRosterCheck ──");
+            CheckRosterCheck.Run();
+            clock.Stop();
+
+            return ("CheckRosterCheck", failureLines - failuresBefore,
+                    verdictLines - verdictsBefore, clock.Elapsed.TotalSeconds, null);
         }
 
         /// <summary>

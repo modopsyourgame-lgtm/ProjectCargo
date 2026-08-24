@@ -21,6 +21,7 @@ namespace ProjectCargo.Combat
     ///
     /// 환경변수 VOYAGE_AUTOHELM_CHECK=1 일 때만 동작한다.
     /// </summary>
+    [PlayModeCheck("VOYAGE_AUTOHELM_CHECK")]
     public static class AutoHelmCheck
     {
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]

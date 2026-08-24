@@ -20,6 +20,7 @@ namespace ProjectCargo.Combat
     ///
     /// 환경변수 VOYAGE_CHAIN_CHECK=1 일 때만 동작한다.
     /// </summary>
+    [PlayModeCheck("VOYAGE_CHAIN_CHECK")]
     public static class ContractChainCheck
     {
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
