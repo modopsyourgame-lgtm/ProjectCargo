@@ -385,6 +385,12 @@ namespace ProjectCargo.VoyageEditor
             loader.session = combatSession;
             loader.viewDirector = viewDirector;
 
+            // 계약 목록. 만들기만 하고 아무것도 그리지 않는다 — 화면은 5-2d다.
+            // 위험 구역과 소지금은 아래에서 만들어지므로 그때 이어 붙인다.
+            ContractBoard board = systemsObject.AddComponent<ContractBoard>();
+            board.ports = registry;
+            board.catalog = cargo;
+
             ContractSummary summary = systemsObject.AddComponent<ContractSummary>();
             summary.ship = ship;
             summary.timeAccelerator = accelerator;
@@ -398,8 +404,11 @@ namespace ProjectCargo.VoyageEditor
                 systemsObject, summary, route, funds, font, out ContractResultPanel resultPanel);
             ledger.contract = activeContract;
 
+            board.funds = funds;
+
             // 위험 구역이 조우 횟수를 정한다. 직진은 지름을 통째로 지나 3회, 완전 우회는 1회다.
             DangerZone dangerZone = CreateDangerZone(systemsObject, route);
+            board.dangerZone = dangerZone;
 
             // 폭풍 구역은 횟수가 아니라 성격을 바꾼다. 안에서 터지는 조우가 해적 대신 폭풍이 된다.
             StormZone stormZone = CreateStormZone(systemsObject, route);
