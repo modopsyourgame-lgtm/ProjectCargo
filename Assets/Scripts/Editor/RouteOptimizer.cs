@@ -31,6 +31,19 @@ namespace ProjectCargo.VoyageEditor
         public const int BalanceRestarts = 1600;
 
         /// <summary>
+        /// 통과로 칠 여유값. 한계값에 비례시키되 한계값 자체를 넘지 않게 묶는다.
+        ///
+        /// 고정 0.5를 더하면 "통과 거리 0.5 km 미만" 같은 작은 한계에서 조건이 음수가 되어
+        /// 어떤 항로도 통과하지 못한다 — 실제로 폭풍 우회가 그렇게 막혔다.
+        ///
+        /// 안에 숨기지 않고 낸 이유가 있다. RouteOptimizerCheck가 격자 전수와 견줄 때
+        /// 같은 조건으로 재야 한다. 식을 저쪽에 베껴 두면 여기만 바뀌었을 때 조용히 어긋나고,
+        /// 검사 쪽이 더 빡빡해지는 방향으로 어긋나면 격자가 답을 덜 찾아
+        /// 최적화가 손쉽게 이긴다 — 통과했는데 아무것도 확인하지 않은 게 된다.
+        /// </summary>
+        public static float Epsilon(float limit) => Mathf.Min(limit * 0.01f, 0.5f);
+
+        /// <summary>
         /// 통과 거리를 limit 아래로 내리는 가장 짧은 항로.
         /// </summary>
         /// <returns>찾지 못하면 null.</returns>
@@ -61,10 +74,7 @@ namespace ProjectCargo.VoyageEditor
             Vector3 axis = (end - start).normalized;
             Vector3 side = new Vector3(-axis.z, 0f, axis.x);
             float length = Vector3.Distance(start, end);
-            // 여유값은 한계값에 비례시키되 한계값 자체를 넘지 않게 묶는다.
-            // 고정 0.5를 더하면 "통과 거리 0.5 km 미만" 같은 작은 한계에서
-            // 조건이 음수가 되어 어떤 항로도 통과하지 못한다 — 실제로 폭풍 우회가 그렇게 막혔다.
-            float epsilon = Mathf.Min(limit * 0.01f, 0.5f);
+            float epsilon = Epsilon(limit);
 
             List<Vector3> best = null;
             float bestLength = float.PositiveInfinity;
