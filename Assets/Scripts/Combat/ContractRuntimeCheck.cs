@@ -21,7 +21,7 @@ namespace ProjectCargo.Combat
     /// 정박 판정과 출력 경로는 손대지 않는다.
     ///
     /// 배치에서든 에디터에서든 Tools/Voyage/Run Contract Runtime Check (Play) 로 돌린다
-    /// (ContractPlayCheck가 표식을 켜고 재생으로 들어간다. 배치에서는 -quit 없이 실행할 것).
+    /// (PlayModeCheckLaunchers가 표식을 켜고 재생으로 들어간다. 배치에서는 -quit 없이 실행할 것).
     /// 표식이 없으면 동작하지 않는다 — 평소 재생을 검사가 가로채면 안 된다.
     /// </summary>
     [PlayModeCheck("VOYAGE_CONTRACT_CHECK")]
@@ -421,13 +421,13 @@ namespace ProjectCargo.Combat
                 if (verdicts == 0)
                 {
                     Debug.LogError("[계약런타임] 판정을 한 줄도 남기지 않았다 — 대상에 닿지 않았다 / 실패");
-                    Quit(1);
+                    PlayCheckExit.Finish("계약런타임", Flag, 1);
                     return;
                 }
 
                 Debug.Log($"[계약런타임] 검증 종료 — 판정 {verdicts}줄 / 실패 {failures}건 / " +
                           $"{(failures == 0 ? "전부 통과" : "확인 필요")}");
-                Quit(failures == 0 ? 0 : 1);
+                PlayCheckExit.Finish("계약런타임", Flag, failures);
             }
 
             private void Fail(string message)
@@ -435,36 +435,9 @@ namespace ProjectCargo.Combat
                 done = true;
                 failures++;
                 Debug.LogError($"[계약런타임] {message} / 실패");
-                Quit(1);
+                PlayCheckExit.Finish("계약런타임", Flag, failures);
             }
 
-            /// <summary>
-            /// 끝내는 방식은 어디서 도는지에 따라 달라야 한다.
-            ///
-            /// 배치에서는 프로세스를 끝내야 종료 코드가 결과가 된다. 하지만 사람이 에디터에서
-            /// 메뉴로 돌렸을 때 같은 짓을 하면 **에디터가 통째로 닫힌다** — 로그를 읽으려던 사람이
-            /// 로그와 함께 사라진다. 그때는 재생만 끄고 에디터는 남긴다.
-            /// </summary>
-            private static void Quit(int code)
-            {
-                // 이른 실패로 빠져나올 때 배율이 10배로 남으면 다음에 재생을 켠 사람이
-                // 영문 모를 속도를 보게 된다.
-                Time.timeScale = 1f;
-
-                if (Application.isBatchMode)
-                {
-                    EditorApplication.Exit(code);
-                    return;
-                }
-
-                // 에디터에서는 한 번만 돌아야 한다. 표식을 남겨 두면 다음에 그냥 재생을 눌렀을 때도
-                // 검사가 끼어들어 배가 제멋대로 달리고 재생이 저절로 꺼진다.
-                SessionState.SetBool(Flag, false);
-
-                Debug.Log($"[계약런타임] 에디터에서 돌았으므로 재생만 끄고 표식을 내린다 " +
-                          $"(종료 코드 {code} 상당)");
-                EditorApplication.isPlaying = false;
-            }
         }
     }
 }

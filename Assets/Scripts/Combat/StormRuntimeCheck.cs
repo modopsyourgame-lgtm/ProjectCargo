@@ -21,12 +21,15 @@ namespace ProjectCargo.Combat
     [PlayModeCheck("VOYAGE_STORM_CHECK")]
     public static class StormRuntimeCheck
     {
+        /// <summary>이 검사를 켜는 환경변수 이름. 진입점이 같은 이름을 켜야 짝이 맞는다.</summary>
+        public const string Flag = "VOYAGE_STORM_CHECK";
+
         private const float TimeoutSeconds = 180f;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Bootstrap()
         {
-            if (Environment.GetEnvironmentVariable("VOYAGE_STORM_CHECK") != "1")
+            if (Environment.GetEnvironmentVariable(Flag) != "1")
             {
                 return;
             }
@@ -194,7 +197,7 @@ namespace ProjectCargo.Combat
             private void Finish()
             {
                 Debug.Log($"[폭풍런타임] 끝 — 실패 {failures}건");
-                EditorApplication.Exit(0);
+                PlayCheckExit.Finish("폭풍런타임", Flag, failures);
             }
         }
     }

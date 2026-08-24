@@ -52,10 +52,15 @@ namespace ProjectCargo.VoyageEditor
                     tools.Add((type, notACheck.Why));
                 }
 
+                // 진입점 하나가 검사 여럿을 켤 수 있으므로 표시가 여러 개 붙는다.
+                // GetCustomAttribute<T>() 단수형은 그때 AmbiguousMatchException으로 터진다 —
+                // 명단을 세는 검사가 명단이 커졌다는 이유로 죽는 셈이라, 복수형으로 훑는다.
+                bool isLauncher = false;
                 foreach (LaunchesPlayModeCheckAttribute launcher in
                          type.GetCustomAttributes<LaunchesPlayModeCheckAttribute>())
                 {
                     launched.Add(launcher.Flag);
+                    isLauncher = true;
                 }
 
                 var play = type.GetCustomAttribute<PlayModeCheckAttribute>();
@@ -67,8 +72,6 @@ namespace ProjectCargo.VoyageEditor
 
                 // 진입점은 검사가 아니다. 자기가 켜는 검사가 명단에 이미 들어 있고,
                 // 진입점을 또 세면 같은 것을 두 번 세는 셈이 된다.
-                bool isLauncher = type.GetCustomAttribute<LaunchesPlayModeCheckAttribute>() != null;
-
                 if (notACheck != null || isLauncher || listed.Contains(type))
                 {
                     continue;

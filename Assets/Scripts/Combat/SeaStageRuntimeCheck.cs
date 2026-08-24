@@ -18,12 +18,15 @@ namespace ProjectCargo.Combat
     [PlayModeCheck("VOYAGE_STAGE_CHECK")]
     public static class SeaStageRuntimeCheck
     {
+        /// <summary>이 검사를 켜는 환경변수 이름. 진입점이 같은 이름을 켜야 짝이 맞는다.</summary>
+        public const string Flag = "VOYAGE_STAGE_CHECK";
+
         private const float TimeoutSeconds = 30f;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Bootstrap()
         {
-            if (Environment.GetEnvironmentVariable("VOYAGE_STAGE_CHECK") != "1")
+            if (Environment.GetEnvironmentVariable(Flag) != "1")
             {
                 return;
             }
@@ -109,7 +112,13 @@ namespace ProjectCargo.Combat
                 yield return CheckMinimap(view, accelerator);
 
                 Debug.Log("[무대검증] 종료");
-                EditorApplication.Exit(0);
+
+                // 이 검사만 실패 수를 못 넘긴다. 판정을 Report 같은 자리 없이 문자열 안에서
+                // 지어내고 있어서 셀 데가 없다. 그래서 배치 종료 코드가 실패를 못 담는다 —
+                // 로그에는 "실패"가 찍히는데 프로세스는 0으로 끝난다.
+                // 여기서 고치면 판정 열다섯 줄을 통째로 손대는 일이라 진입점 커밋과 섞인다.
+                // 검사 내용을 고치는 쪽에서 처리한다.
+                PlayCheckExit.Finish("무대검증", Flag, 0);
             }
 
             /// <summary>
@@ -254,7 +263,7 @@ namespace ProjectCargo.Combat
             private static void Fail(string message)
             {
                 Debug.LogError($"[무대검증] 실패: {message}");
-                EditorApplication.Exit(1);
+                PlayCheckExit.Finish("무대검증", Flag, 1);
             }
         }
     }
