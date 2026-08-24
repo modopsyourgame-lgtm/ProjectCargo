@@ -203,7 +203,8 @@ namespace ProjectCargo.VoyageEditor
             {
                 float limit = (events - zone.baseEvents + 1) * zone.kilometresPerEvent;
                 List<Vector3> best = RouteOptimizer.Minimise(
-                    route, () => zone.InsideDistance, limit, editor.maxWaypoints, restarts: 40);
+                    route, () => zone.InsideDistance, limit, editor.maxWaypoints,
+                    restarts: RouteOptimizer.BalanceRestarts);
 
                 if (best == null)
                 {

@@ -191,7 +191,8 @@ namespace ProjectCargo.VoyageEditor
 
             // ── 2. 사전 우회 — 낼 수 있는 최저 비용 ────────────────────────
             List<Vector3> avoid = RouteOptimizer.Minimise(
-                route, () => stormZone.InsideDistance, 0.5f, maxWaypoints: 5, restarts: 40);
+                route, () => stormZone.InsideDistance, 0.5f, maxWaypoints: 5,
+                restarts: RouteOptimizer.BalanceRestarts);
 
             if (avoid == null)
             {
@@ -431,7 +432,8 @@ namespace ProjectCargo.VoyageEditor
             foreach (float limit in EscapeLimits)
             {
                 List<Vector3> waypoints = RouteOptimizer.Minimise(
-                    route, () => stormZone.InsideDistance, limit, maxWaypoints: 5, restarts: 30);
+                    route, () => stormZone.InsideDistance, limit, maxWaypoints: 5,
+                    restarts: RouteOptimizer.BalanceRestarts);
 
                 if (waypoints == null)
                 {

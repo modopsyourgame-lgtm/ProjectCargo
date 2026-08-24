@@ -19,14 +19,43 @@ namespace ProjectCargo.VoyageEditor
     public static class RouteOptimizer
     {
         /// <summary>
+        /// 균형을 잴 때 쓸 재시작 횟수.
+        ///
+        /// 이 값이 충분하다는 근거는 "400으로 정했다"가 아니라 "400 이후로 더 안 내려간다"이다.
+        /// RouteOptimizerCheck가 400 · 800 · 1600을 실제로 돌려 그 수렴을 확인한다.
+        ///
+        /// 40으로 돌던 때 완전 우회를 $1,644로 보고했는데 진짜 최저는 $386이었다 — 4.3배다.
+        /// 탐색이 모자라면 "우회가 비싸다"는 결론이 나오고, 그 위에서 잡은 균형은 플레이어가
+        /// 더 싼 길을 찾는 순간 통째로 무너진다. 구조가 아니라 자가 틀린 경우다.
+        /// </summary>
+        public const int BalanceRestarts = 200;
+
+        /// <summary>
         /// 통과 거리를 limit 아래로 내리는 가장 짧은 항로.
         /// </summary>
         /// <returns>찾지 못하면 null.</returns>
+        /// <param name="checkpoints">
+        /// 중간 재시작 수들. 각 지점까지만 돌았다면 얼마였을지를 <paramref name="checkpointBest"/>에 적는다.
+        ///
+        /// 표본이 포개지므로(개수마다 난수를 따로 열기 때문에) 재시작 R까지의 최선해는
+        /// 재시작 R로 따로 돌린 결과와 정확히 같다. 그래서 수렴을 보려고 200·400·800을
+        /// 세 번 돌릴 필요가 없다 — 800을 한 번 돌리면서 200과 400 지점을 적어 두면 된다.
+        /// 세 값이 같은 실행에서 나오므로 포개짐이 논증이 아니라 구성으로 보장된다.
+        /// </param>
+        /// <param name="checkpointBest">체크포인트마다의 최단 거리. checkpoints와 길이가 같아야 한다.</param>
         public static List<Vector3> Minimise(
             VoyageRoute route, Func<float> insideDistance, float limit,
-            int maxWaypoints = 5, int restarts = 20, int seed = 12345)
+            int maxWaypoints = 5, int restarts = 20, int seed = 12345,
+            int[] checkpoints = null, float[] checkpointBest = null)
         {
-            var random = new System.Random(seed);
+            if (checkpoints != null && checkpointBest != null)
+            {
+                for (int i = 0; i < checkpointBest.Length; i++)
+                {
+                    checkpointBest[i] = float.PositiveInfinity;
+                }
+            }
+
             Vector3 start = route.StartPoint;
             Vector3 end = route.EndPoint;
             Vector3 axis = (end - start).normalized;
@@ -42,8 +71,27 @@ namespace ProjectCargo.VoyageEditor
 
             for (int count = 1; count <= maxWaypoints; count++)
             {
+                // 난수를 경유점 개수마다 새로 연다.
+                //
+                // 하나의 난수열을 통째로 쓰면, 재시작을 두 배로 늘렸을 때 count=2 이후의 표본이
+                // 전부 다른 자리에서 시작한다 — 새 표본이 옛 표본을 **포함하지 않는다.**
+                // 그러면 더 돌렸는데 더 나쁜 값이 나오고("1600회 3,054 km / 3200회 3,067 km"),
+                // "더 돌려도 안 내려간다"를 근거로 쓸 수 없게 된다.
+                // 개수마다 따로 열면 표본이 포개져 최솟값이 재시작에 대해 단조롭게 내려간다.
+                var random = new System.Random(seed + count);
+
+                // 흔들기용 난수는 따로 연다. 같은 열에서 뽑으면 출발점 열이 밀려
+                // 옛 탐색과 같은 자리에서 시작하지 않게 되고, "옛것보다 나쁘지 않다"가 깨진다.
+                var hopRandom = new System.Random(seed + count + HopSeedOffset);
+
+                List<Vector3> localBest = null;
+                float localBestLength = float.PositiveInfinity;
+
                 for (int attempt = 0; attempt < restarts; attempt++)
                 {
+                    // ① 옛 탐색과 똑같은 무작위 출발. 같은 난수열, 같은 순서다 —
+                    //    그래서 새 탐색은 옛 탐색이 보던 것을 하나도 빠짐없이 보고,
+                    //    같은 재시작 수에서 값이 옛것보다 나빠질 수 없다.
                     var points = new List<Vector3>();
                     for (int i = 0; i < count; i++)
                     {
@@ -55,19 +103,75 @@ namespace ProjectCargo.VoyageEditor
                         points.Add(new Vector3(p.x, 0f, p.z));
                     }
 
-                    Refine(route, insideDistance, limit - epsilon, points);
+                    Consider(route, insideDistance, limit, epsilon, points,
+                             ref localBest, ref localBestLength);
 
-                    route.SetWaypoints(points);
-                    if (insideDistance() < limit - epsilon && route.Distance < bestLength)
+                    // ② 여기까지의 최선해를 흔들어 다시 다듬는다.
+                    //
+                    // 무작위 출발만 반복하면 좋은 골짜기를 찾고도 그 안을 더 파고들지 못한다.
+                    // 매번 지도 전체에 다시 뿌리느라 이미 찾은 답 근처를 안 보기 때문이다.
+                    // 재시작을 두 배로 늘려도 4~15 km씩 찔끔 내려가던 것이 그래서였다.
+                    if (localBest != null)
                     {
-                        bestLength = route.Distance;
-                        best = new List<Vector3>(points);
+                        float scale = HopMinKm + (HopMaxKm - HopMinKm) * (float)hopRandom.NextDouble();
+                        var hopped = new List<Vector3>(localBest.Count);
+                        foreach (Vector3 p in localBest)
+                        {
+                            hopped.Add(new Vector3(
+                                p.x + (float)(hopRandom.NextDouble() - 0.5) * 2f * scale,
+                                0f,
+                                p.z + (float)(hopRandom.NextDouble() - 0.5) * 2f * scale));
+                        }
+
+                        Consider(route, insideDistance, limit, epsilon, hopped,
+                                 ref localBest, ref localBestLength);
                     }
+
+                    // 이 개수에서 attempt+1번 돌았을 때의 최선해를 적어 둔다.
+                    // 전체 최선해는 개수별 최선해 중 가장 작은 것이므로 여기서 min을 취한다.
+                    if (checkpoints != null && checkpointBest != null)
+                    {
+                        for (int c = 0; c < checkpoints.Length && c < checkpointBest.Length; c++)
+                        {
+                            if (attempt + 1 == checkpoints[c])
+                            {
+                                checkpointBest[c] = Mathf.Min(checkpointBest[c], localBestLength);
+                            }
+                        }
+                    }
+                }
+
+                if (localBest != null && localBestLength < bestLength)
+                {
+                    bestLength = localBestLength;
+                    best = new List<Vector3>(localBest);
                 }
             }
 
             route.ClearWaypoints();
             return best;
+        }
+
+        /// <summary>흔들기 난수의 씨앗 간격. 출발점 난수열과 겹치지 않게만 하면 된다.</summary>
+        private const int HopSeedOffset = 9973;
+
+        /// <summary>흔드는 폭 (km). 다듬기 보폭(320)보다 작게도, 크게도 흔들어야 골짜기를 넘는다.</summary>
+        private const float HopMinKm = 40f;
+        private const float HopMaxKm = 600f;
+
+        /// <summary>다듬고, 조건을 지키면서 더 짧으면 최선해로 삼는다.</summary>
+        private static void Consider(
+            VoyageRoute route, Func<float> insideDistance, float limit, float epsilon,
+            List<Vector3> points, ref List<Vector3> best, ref float bestLength)
+        {
+            Refine(route, insideDistance, limit - epsilon, points);
+
+            route.SetWaypoints(points);
+            if (insideDistance() < limit - epsilon && route.Distance < bestLength)
+            {
+                bestLength = route.Distance;
+                best = new List<Vector3>(points);
+            }
         }
 
         /// <summary>

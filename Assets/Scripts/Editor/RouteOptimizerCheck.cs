@@ -1,0 +1,242 @@
+using System.Collections.Generic;
+using ProjectCargo.Combat;
+using ProjectCargo.Voyage;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+
+namespace ProjectCargo.VoyageEditor
+{
+    /// <summary>
+    /// 균형을 재는 자가 제대로 됐는지 확인한다. 세계가 아니라 **자**를 보는 검사다.
+    ///
+    /// 탐색이 모자라면 "가능한 최저 비용"이 아니라 "이번에 우연히 찾은 비용"을 재게 된다.
+    /// 재시작 40으로 돌던 때 완전 우회를 $1,644로 보고했는데 진짜 최저는 $386이었다 — 4.3배다.
+    /// 그 위에서 잡은 균형은 플레이어가 더 싼 길을 찾는 순간 통째로 무너진다.
+    ///
+    /// 두 가지를 본다.
+    ///   수렴 — 재시작을 두 배, 네 배로 올려도 더 안 내려가는가. 이게 "400이면 충분하다"의 근거다.
+    ///   단조 — 원을 하나 더했을 때 최저 우회 비용이 내려가지는 않는가.
+    ///          장애물이 늘면 후보 항로 집합은 줄기만 하므로 최솟값이 내려갈 수는 없다.
+    ///          내려갔다면 세계가 바뀐 게 아니라 탐색이 모자란 것이다 — 그 사고를 여기서 잡는다.
+    /// </summary>
+    public static class RouteOptimizerCheck
+    {
+        private const string VoyageScenePath = "Assets/Scenes/Voyage.unity";
+
+        /// <summary>수렴을 확인할 재시작 횟수. 기준값과 그 두 배·네 배.</summary>
+        private static readonly int[] Steps =
+            { RouteOptimizer.BalanceRestarts, RouteOptimizer.BalanceRestarts * 2,
+              RouteOptimizer.BalanceRestarts * 4 };
+
+        /// <summary>시험용 원의 반경 (km). 우회로 위에 놓이므로 걸리기만 하면 된다.</summary>
+        private const float ProbeRadiusKm = 300f;
+
+        /// <summary>
+        /// 허용 오차를 균형에서 역산할 때 쓰는 나눗수.
+        ///
+        /// 지금 균형이 걸린 가장 얇은 경계는 부분→직진이고, 그 자리는 부분 우회 비용을
+        /// 약탈 손실로 나눈 값이다. 그 경계를 0으로 미는 데 필요한 비용 변화가 곧
+        /// 부분 우회 비용 전체다 — 허용 오차는 그 1/5 아래여야 한다.
+        /// 감으로 1 km(=$3.1) 같은 수를 적으면 그게 균형에 큰지 작은지 알 수 없다.
+        /// </summary>
+        private const float ToleranceDivisor = 5f;
+
+        private static int failures;
+
+        /// <summary>사다리 한 칸의 결과. 거리와 그때의 경유점을 함께 든다.</summary>
+        private readonly struct Rung
+        {
+            public readonly float Distance;
+            public readonly List<Vector3> Waypoints;
+
+            public Rung(float distance, List<Vector3> waypoints)
+            {
+                Distance = distance;
+                Waypoints = waypoints;
+            }
+        }
+
+        [MenuItem("Tools/Voyage/Run Route Optimizer Check")]
+        public static void Run()
+        {
+            failures = 0;
+            EditorSceneManager.OpenScene(VoyageScenePath, OpenSceneMode.Single);
+
+            var zone = Object.FindFirstObjectByType<DangerZone>();
+            var route = Object.FindFirstObjectByType<VoyageRoute>();
+            var editor = Object.FindFirstObjectByType<RouteEditor>();
+            var ledger = Object.FindFirstObjectByType<ContractLedger>();
+
+            if (zone == null || route == null || editor == null || ledger == null)
+            {
+                Debug.LogError($"[탐색검증] 구성 누락 — 구역 {zone != null} / 항로 {route != null} / " +
+                               $"편집 {editor != null} / 수지 {ledger != null}");
+                return;
+            }
+
+            route.ClearWaypoints();
+
+            // 완전 우회(1회)와 부분 우회(2회). 균형이 이 두 값 위에 서 있다.
+            // 먼저 재 두고 판정은 나중에 한다 — 허용 오차를 이 값들에서 역산하기 때문이다.
+            // 같은 것을 두 번 재지 않는 것이기도 하다. 검사 시간의 대부분이 이 탐색이다.
+            Rung[] full = Ladder(zone, route, editor, EventLimit(zone, 1));
+            Rung[] partial = Ladder(zone, route, editor, EventLimit(zone, 2));
+
+            float tolerance = DeriveTolerance(ledger, route, partial[0].Distance);
+
+            Verdict("완전 우회", full, tolerance);
+            Verdict("부분 우회", partial, tolerance);
+
+            CheckMonotonic(zone, route, editor, full[0].Distance, full[Steps.Length - 1].Waypoints, tolerance);
+
+            route.ClearWaypoints();
+            Debug.Log($"[탐색검증] 끝 — 실패 {failures}건");
+        }
+
+        private static float EventLimit(DangerZone zone, int events) =>
+            (events - zone.baseEvents + 1) * zone.kilometresPerEvent;
+
+        /// <summary>
+        /// 기준 재시작 수와 그 두 배·네 배에서의 최저 거리.
+        ///
+        /// 세 번 돌리지 않는다. 가장 깊은 것 한 번을 돌리면서 중간 지점을 적어 둔다 —
+        /// 표본이 포개지므로 그 값은 따로 돌린 결과와 같고, 시간은 1400단위에서 800단위로 준다.
+        /// 세 값이 같은 실행에서 나오니 "더 돌려도 안 내려간다"의 근거도 더 곧다.
+        /// </summary>
+        private static Rung[] Ladder(
+            DangerZone zone, VoyageRoute route, RouteEditor editor, float limit)
+        {
+            int deepest = Steps[Steps.Length - 1];
+            var best = new float[Steps.Length];
+
+            List<Vector3> waypoints = RouteOptimizer.Minimise(
+                route, () => zone.InsideDistance, limit, editor.maxWaypoints,
+                restarts: deepest, checkpoints: Steps, checkpointBest: best);
+
+            var rungs = new Rung[Steps.Length];
+            for (int i = 0; i < Steps.Length; i++)
+            {
+                // 가장 깊은 칸의 경유점만 들고 있으면 된다. 단조성 검사가 그것만 쓴다.
+                rungs[i] = new Rung(best[i], i == Steps.Length - 1 ? waypoints : null);
+            }
+
+            route.ClearWaypoints();
+            return rungs;
+        }
+
+        /// <summary>
+        /// 허용 오차를 균형에서 역산한다. 감으로 잡지 않는다.
+        ///
+        /// 가장 얇은 경계는 부분→직진이고 그 자리는 (부분 우회 비용 / 약탈 1회 손실)이다.
+        /// 그 경계를 0으로 밀려면 부분 우회 비용만큼의 변화가 필요하므로, 그 1/5을 넘지 않는
+        /// 오차라면 경계를 뒤집지 못한다. 그 금액을 연료 단가로 나눠 거리로 되돌린다.
+        /// </summary>
+        private static float DeriveTolerance(
+            ContractLedger ledger, VoyageRoute route, float partialKm)
+        {
+            float partialCost = ledger.DetourCostFor(partialKm - route.ContractDistance);
+            float raidLoss = ledger.RaidLossPerEvent;
+            float boundary = raidLoss > 0f ? partialCost / raidLoss : 0f;
+
+            float toleranceMoney = partialCost / ToleranceDivisor;
+            float toleranceKm = toleranceMoney / Mathf.Max(0.0001f, ledger.fuelPerKm);
+
+            Debug.Log($"[탐색검증] 허용 오차 역산 — 부분 우회 {partialKm:N1} km / " +
+                      $"추가 비용 {ContractLedger.FormatAmount(-partialCost)} / " +
+                      $"약탈 1회 {ContractLedger.FormatAmount(-raidLoss)} → " +
+                      $"부분→직진 경계 {boundary:F4}회");
+            Debug.Log($"[탐색검증] 허용 오차 = {toleranceKm:F1} km " +
+                      $"({ContractLedger.FormatAmount(-toleranceMoney)}) — " +
+                      $"그 경계를 0으로 미는 비용 {ContractLedger.FormatAmount(-partialCost)}의 " +
+                      $"1/{ToleranceDivisor:F0}");
+
+            return toleranceKm;
+        }
+
+        /// <summary>재시작을 늘려도 최저 거리가 더 안 내려가는지.</summary>
+        private static void Verdict(string name, Rung[] rungs, float tolerance)
+        {
+            var text = new List<string>();
+            for (int i = 0; i < Steps.Length; i++)
+            {
+                text.Add($"{Steps[i]}회 {rungs[i].Distance:N1} km");
+            }
+
+            Debug.Log($"[탐색검증] {name} 수렴 — {string.Join(" / ", text)}");
+
+            // 기준값보다 더 짧은 길을 깊은 탐색이 찾아내면, 기준값은 최저가 아니었던 것이다.
+            float drop = rungs[0].Distance - Mathf.Min(rungs[1].Distance, rungs[2].Distance);
+
+            Report($"{name} — 재시작 {Steps[0]}회가 최저다 " +
+                   $"(두 배·네 배에서 {drop:F2} km 더 내려감, 허용 {tolerance:F1} km)",
+                   drop <= tolerance);
+        }
+
+        /// <summary>
+        /// 원을 하나 더하면 최저 우회 비용이 내려갈 수 없다.
+        ///
+        /// 시험용 원은 지금 찾은 최적 우회로 위에 놓는다. 아무 데나 놓으면 그 원이 항로에
+        /// 걸리지도 않아 두 값이 같게 나오고, 통과했지만 아무것도 확인하지 않은 게 된다.
+        /// </summary>
+        private static void CheckMonotonic(
+            DangerZone zone, VoyageRoute route, RouteEditor editor,
+            float baselineKm, List<Vector3> baselineRoute, float tolerance)
+        {
+            if (baselineRoute == null || baselineRoute.Count == 0)
+            {
+                Report("단조성 — 기준 우회로를 찾지 못해 확인할 수 없다", false);
+                return;
+            }
+
+            // 최적 우회로의 가운데 경유점 자리에 원을 하나 놓는다. 반드시 걸린다.
+            Vector3 blockAt = baselineRoute[baselineRoute.Count / 2];
+            var probe = new DangerZone.Circle
+            {
+                name = "탐색검증 임시 원",
+                center = new Vector3(blockAt.x, 0f, blockAt.z),
+                radius = ProbeRadiusKm,
+            };
+
+            zone.circles.Add(probe);
+            float with = Measure(zone, route, editor,
+                                 EventLimit(zone, 1), RouteOptimizer.BalanceRestarts).Distance;
+            zone.circles.Remove(probe);
+
+            Debug.Log($"[탐색검증] 단조성 — 원 없이 {baselineKm:N1} km / " +
+                      $"({probe.center.x:F0}, {probe.center.z:F0}) r={ProbeRadiusKm:F0} 추가 후 {with:N1} km");
+
+            Report($"원을 더하면 최저 우회가 짧아지지 않는다 — " +
+                   $"차이 {with - baselineKm:+0.0;-0.0} km (허용 {tolerance:F1} km)",
+                   with >= baselineKm - tolerance);
+        }
+
+        private static Rung Measure(
+            DangerZone zone, VoyageRoute route, RouteEditor editor, float limit, int restarts)
+        {
+            List<Vector3> best = RouteOptimizer.Minimise(
+                route, () => zone.InsideDistance, limit, editor.maxWaypoints, restarts: restarts);
+
+            if (best == null)
+            {
+                route.ClearWaypoints();
+                return new Rung(float.PositiveInfinity, null);
+            }
+
+            route.SetWaypoints(best);
+            float distance = route.Distance;
+            route.ClearWaypoints();
+            return new Rung(distance, best);
+        }
+
+        private static void Report(string message, bool passed)
+        {
+            if (!passed)
+            {
+                failures++;
+            }
+
+            Debug.Log($"[탐색검증] {message} / {(passed ? "통과" : "실패")}");
+        }
+    }
+}
