@@ -280,6 +280,9 @@ namespace ProjectCargo.VoyageEditor
                       $"{(crossoverOne >= 0f ? $"실력 {crossoverOne * 100f:F0}% 안팎" : "없음")} / " +
                       $"{(splitOne ? "통과" : "실패 (한쪽이 전 구간에서 이긴다)")}");
 
+            BalanceFindings.Record("폭풍 표1 갈림",
+                                   crossoverOne >= 0f ? $"실력 {crossoverOne * 100f:F0}%" : "없음");
+
             // ══ 표 2. 폭풍 진입 후 — 계속 갈까 빠져나갈까 ═════════════════
             //
             // 사전 우회는 여기 없다. 이미 폭풍 안이라 그 배는 지나갔다.
@@ -329,6 +332,9 @@ namespace ProjectCargo.VoyageEditor
             Debug.Log($"[폭풍균형] 표 2 갈림 — " +
                       $"{(crossoverTwo >= 0f ? $"실력 {crossoverTwo * 100f:F0}% 안팎" : "없음")} / " +
                       $"{(splitTwo ? "통과" : "실패 (한쪽이 전 구간에서 이긴다)")}");
+
+            BalanceFindings.Record("폭풍 표2 갈림",
+                                   crossoverTwo >= 0f ? $"실력 {crossoverTwo * 100f:F0}%" : "없음 (5-3(b) 대기)");
 
             Debug.Log($"[폭풍균형] 표 2 늦을수록 나빠지는가 — {(laterIsWorse ? "예" : "아니오")} / " +
                       $"{(laterIsWorse ? "통과" : "실패 (늦게 그려도 손해가 없으면 서두를 이유가 없다)")}");

@@ -51,12 +51,190 @@ namespace ProjectCargo.VoyageEditor
             route.ClearWaypoints();
 
             CheckLayout(zone, route);
+            CheckPortsClear(zone);
+            CheckAbsolutePlacement(zone, route);
+            CheckCoverage(zone);
             CheckGeometry(zone, route);
-            CheckTiers(zone, route, ledger, editor);
             CheckSchedule(zone, route, scheduler);
             CheckRelayout(zone, route, scheduler);
 
             route.ClearWaypoints();
+        }
+
+        /// <summary>
+        /// 세 칸 균형. **느리다** — 최저 우회를 깊게 탐색해야 하기 때문이다.
+        /// BalanceChecks가 부른다. 빠른 쪽에서는 돌지 않는다.
+        /// </summary>
+        public static void RunBalance()
+        {
+            EditorSceneManager.OpenScene(VoyageScenePath, OpenSceneMode.Single);
+
+            var zone = Object.FindFirstObjectByType<DangerZone>();
+            var route = Object.FindFirstObjectByType<VoyageRoute>();
+            var ledger = Object.FindFirstObjectByType<ContractLedger>();
+            var editor = Object.FindFirstObjectByType<RouteEditor>();
+
+            if (zone == null || route == null || ledger == null || editor == null)
+            {
+                Debug.LogError("[위험구역] 균형 — 컴포넌트를 찾지 못했다.");
+                return;
+            }
+
+            route.ClearWaypoints();
+            CheckTiers(zone, route, ledger, editor);
+            route.ClearWaypoints();
+        }
+
+        /// <summary>
+        /// Singapore–Colombo 직선의 통과 거리. 지금까지 잰 균형이 전부 이 값 위에 서 있다.
+        /// 왕복 표기로 못 박아 한 비트라도 움직이면 걸리게 한다.
+        ///
+        /// 5-3에서 1205.73486 → 1196.18225로 내려갔다(-9.55 km, -0.8%). 수마트라 앞바다 원이
+        /// Penang을 52 km 삼키고 있어 남서로 200 km 옮기고 반경을 300으로 줄인 대가다.
+        /// 항구가 위험 구역 안에 있으면 출항하자마자 습격당하는 상태라 그쪽을 택했다.
+        /// </summary>
+        private const string AnchorInsideKm = "1196.18225";
+
+        /// <summary>구역이 항구를 삼키지 않는지. 삼키면 출항하자마자 위험 구역 안이다.</summary>
+        private static void CheckPortsClear(DangerZone zone)
+        {
+            var registry = Object.FindFirstObjectByType<PortRegistry>();
+            if (registry == null)
+            {
+                Debug.Log("[위험구역] 항구 여유 — 항구 목록을 찾지 못했다 / 실패");
+                return;
+            }
+
+            float worst = float.PositiveInfinity;
+            string worstPair = "?";
+            int inside = 0;
+
+            foreach (PortMarker port in registry.ports)
+            {
+                foreach (DangerZone.Circle circle in zone.circles)
+                {
+                    float clearance = Vector3.Distance(port.Position, circle.center) - circle.radius;
+                    if (clearance < worst)
+                    {
+                        worst = clearance;
+                        worstPair = $"{port.portName} ↔ {circle.name}";
+                    }
+
+                    if (clearance <= 0f)
+                    {
+                        inside++;
+                        Debug.Log($"[위험구역] 항구 여유 — {port.portName}이 {circle.name} 안에 " +
+                                  $"{-clearance:F0} km 들어가 있다");
+                    }
+                }
+            }
+
+            Debug.Log($"[위험구역] 항구가 구역 밖에 있다 — 가장 가까운 쌍 {worstPair} 여유 {worst:F0} km / " +
+                      $"구역 안 {inside}건 / {(inside == 0 ? "통과" : "실패")}");
+        }
+
+        /// <summary>
+        /// 구역이 계약을 따라가지 않는지.
+        ///
+        /// 예전에는 구역을 항로 비율로 저술했다(PlaceOnRoute). 그래서 기준 계약을 바꿔 씬을
+        /// 다시 만들면 구역이 통째로 따라 옮겨갔고, 어느 항로를 골라도 위험이 똑같아졌다.
+        /// 절대 좌표로 바꾼 뒤라 이제 안 움직여야 한다 — 회귀로 돌아올 자리라 여기서 붙잡는다.
+        /// </summary>
+        private static void CheckAbsolutePlacement(DangerZone zone, VoyageRoute route)
+        {
+            var contract = Object.FindFirstObjectByType<ActiveContract>();
+            var registry = Object.FindFirstObjectByType<PortRegistry>();
+
+            if (contract == null || registry == null)
+            {
+                Debug.Log("[위험구역] 절대 배치 — 계약이나 항구 목록을 찾지 못했다 / 실패");
+                return;
+            }
+
+            var before = new List<Vector3>();
+            foreach (DangerZone.Circle circle in zone.circles)
+            {
+                before.Add(circle.center);
+            }
+
+            PortMarker savedOrigin = contract.current.origin;
+            PortMarker savedDestination = contract.current.destination;
+
+            // 축에서 완전히 벗어난 계약으로 갈아 끼운다. 구역이 항로를 따라오면 여기서 튄다.
+            PortMarker yangon = registry.Find("Yangon");
+            PortMarker kolkata = registry.Find("Kolkata");
+
+            contract.current.origin = yangon;
+            contract.current.destination = kolkata;
+            contract.ApplyToRoute(route);
+
+            float moved = 0f;
+            for (int i = 0; i < zone.circles.Count; i++)
+            {
+                moved = Mathf.Max(moved, Vector3.Distance(before[i], zone.circles[i].center));
+            }
+
+            Debug.Log($"[위험구역] 계약을 {yangon.portName}→{kolkata.portName}로 바꿈 — " +
+                      $"항로 {route.ContractDistance:F0} km / 통과 {zone.InsideDistance:F0} km");
+            Debug.Log($"[위험구역] 구역이 계약을 따라가지 않는다 — 가장 많이 움직인 원 {moved:F4} km / " +
+                      $"{(moved < 0.0001f ? "통과" : "실패")}");
+
+            contract.current.origin = savedOrigin;
+            contract.current.destination = savedDestination;
+            contract.ApplyToRoute(route);
+            route.ClearWaypoints();
+        }
+
+        /// <summary>
+        /// 항구 쌍 15개가 전부 구역에 닿는지, 그리고 기준 축의 값이 그대로인지.
+        ///
+        /// 닿지 않는 쌍이 있으면 그 계약은 "조우 없는 쉬운 계약"이 된다. 그건 선택지가 아니라
+        /// 정답이고, 나머지 칸이 죽는다.
+        /// </summary>
+        private static void CheckCoverage(DangerZone zone)
+        {
+            var registry = Object.FindFirstObjectByType<PortRegistry>();
+            if (registry == null)
+            {
+                Debug.Log("[위험구역] 덮개 — 항구 목록을 찾지 못했다 / 실패");
+                return;
+            }
+
+            int missing = 0;
+            int pairs = 0;
+
+            for (int i = 0; i < registry.ports.Count; i++)
+            {
+                for (int j = i + 1; j < registry.ports.Count; j++)
+                {
+                    PortMarker a = registry.ports[i];
+                    PortMarker b = registry.ports[j];
+                    float inside = zone.MeasureInside(new[] { a.Position, b.Position });
+                    pairs++;
+
+                    if (inside <= 0f)
+                    {
+                        missing++;
+                    }
+
+                    Debug.Log($"[위험구역] 덮개 {a.portName,-10}–{b.portName,-10} " +
+                              $"{registry.DistanceBetween(a, b),7:N0} km / 통과 {inside,7:N0} km / " +
+                              $"조우 {zone.EventsFor(inside)}회" +
+                              $"{(inside <= 0f ? "  ← 구역 미배치" : string.Empty)}");
+                }
+            }
+
+            Debug.Log($"[위험구역] 모든 항구 쌍이 구역에 닿는다 — 미배치 {missing}/{pairs}쌍 / " +
+                      $"{(missing == 0 ? "통과" : "실패")}");
+
+            float anchor = zone.MeasureInside(new[]
+            {
+                registry.Find("Singapore").Position, registry.Find("Colombo").Position,
+            });
+
+            string exact = anchor.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+            Debug.Log($"[위험구역] Singapore–Colombo 통과 거리가 그대로다 — {exact} " +
+                      $"(기준 {AnchorInsideKm}) / {(exact == AnchorInsideKm ? "통과" : "실패")}");
         }
 
         /// <summary>구역이 서로 겹치지 않는지, 항구를 삼키지 않는지.</summary>
@@ -354,9 +532,20 @@ namespace ProjectCargo.VoyageEditor
 
             Debug.Log($"[위험구역] 경계 — 이벤트당 약탈 {fullToPartial:F2}회에서 완전→부분, " +
                       $"{partialToStraight:F2}회에서 부분→직진");
+
+            BalanceFindings.Record("부분 우회", $"{measured[1].Km:N0} km / " +
+                                               $"{ContractLedger.FormatAmount(-partial)}");
+            BalanceFindings.Record("완전 우회", $"{measured[2].Km:N0} km / " +
+                                               $"{ContractLedger.FormatAmount(-full)}");
+            BalanceFindings.Record("세 칸 경계",
+                                   $"완전→부분 {fullToPartial:F3}회 / 부분→직진 {partialToStraight:F3}회");
             Debug.Log($"[위험구역] 의도한 갈림 — 무개입은 완전 우회 {(weakPicksFull ? "○" : "×")} / " +
                       $"완벽 방어는 직진 {(strongPicksStraight ? "○" : "×")} / " +
                       $"{(weakPicksFull && strongPicksStraight ? "통과" : "실패")}");
+
+            BalanceFindings.Record("세 칸 갈림",
+                                   $"무개입=완전 우회 {(weakPicksFull ? "○" : "×")} / " +
+                                   $"완벽방어=직진 {(strongPicksStraight ? "○" : "×")}");
         }
 
         /// <summary>발동 지점이 예전과 같은 자리에 깔리는지. 3회일 때 25/50/75%여야 한다.</summary>

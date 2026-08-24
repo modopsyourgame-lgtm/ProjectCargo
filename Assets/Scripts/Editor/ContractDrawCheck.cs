@@ -69,6 +69,7 @@ namespace ProjectCargo.VoyageEditor
             }
 
             funds.ResetFunds();
+            CheckSlotCharacter(board, registry);
             ShowExample(board, registry);
 
             Debug.Log($"[계약뽑기] 끝 — 실패 {failures}건");
@@ -256,6 +257,58 @@ namespace ProjectCargo.VoyageEditor
 
             Debug.Log($"[계약뽑기] {where} — 구역 미배치 계약 {zoneMissing}건 / " +
                       $"{Draws * ContractBoard.SlotCount}건 중 (5-3에서 항로별 구역을 깔면 줄어든다)");
+        }
+
+        /// <summary>
+        /// 칸 이름대로 위험이 갈리는지. 가까움 < 중간 < 먼 고위험 순으로 조우가 많아야 한다.
+        ///
+        /// 이게 무너지면 칸을 나눈 뜻이 사라진다 — "가까움"이 "먼 고위험"만큼 위험하면
+        /// 거리로 고를 이유가 없고, 네 칸이 이름만 다른 같은 계약이 된다.
+        /// 구역 배치를 손볼 때마다 여기가 먼저 무너지므로 값으로 붙잡아 둔다.
+        /// </summary>
+        private static void CheckSlotCharacter(ContractBoard board, PortRegistry registry)
+        {
+            var totals = new Dictionary<string, float>();
+            var counts = new Dictionary<string, int>();
+
+            foreach (PortMarker origin in registry.ports)
+            {
+                var random = new System.Random(Seed + origin.portName.GetHashCode());
+                Contract previous = null;
+
+                for (int draw = 0; draw < Draws; draw++)
+                {
+                    List<ContractOffer> offers = board.Draw(origin, previous, random);
+                    if (offers.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    foreach (ContractOffer offer in offers)
+                    {
+                        totals.TryGetValue(offer.Slot, out float sum);
+                        counts.TryGetValue(offer.Slot, out int n);
+                        totals[offer.Slot] = sum + offer.ExpectedEvents;
+                        counts[offer.Slot] = n + 1;
+                    }
+
+                    previous = offers[0].Contract;
+                }
+            }
+
+            float Mean(string slot) =>
+                counts.TryGetValue(slot, out int n) && n > 0 ? totals[slot] / n : 0f;
+
+            float near = Mean(ContractBoard.SlotNear);
+            float middle = Mean(ContractBoard.SlotMiddle);
+            float far = Mean(ContractBoard.SlotFarRisky);
+            float extra = Mean(ContractBoard.SlotRandom);
+
+            Debug.Log($"[계약뽑기] 칸별 평균 조우 — 가까움 {near:F2} / 중간 {middle:F2} / " +
+                      $"먼 고위험 {far:F2} / 무작위 {extra:F2}");
+
+            Report($"칸 성격이 이름대로 갈린다 — 가까움 {near:F2} < 중간 {middle:F2} < 먼 고위험 {far:F2}",
+                   near < middle && middle < far);
         }
 
         /// <summary>뽑힌 한 벌을 그대로 보여 준다. 규칙이 맞아도 결과가 밋밋하면 소용없다.</summary>

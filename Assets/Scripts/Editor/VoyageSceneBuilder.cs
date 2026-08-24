@@ -180,16 +180,48 @@ namespace ProjectCargo.VoyageEditor
         //
         // 우회가 싼 근본 원인은 항로가 길다는 것이고, 그건 5단계에서 계약이 여러 개
         // 생기면 짧은 항로가 나오면서 자연히 풀린다. 지금 항로 길이나 단가를 건드리지 않는다.
-        private static readonly float[] DangerFractions =
-            { 0.13f, 0.23f, 0.53f, 0.52f, 0.84f, 0.91f };
-        private static readonly float[] DangerOffsets =
-            { 329f, -122f, -344f, 372f, 121f, -440f };
-        private static readonly float[] DangerRadii =
-            { 325f, 325f, 325f, 325f, 325f, 325f };
-        private static readonly string[] DangerNames =
+        // 좌표는 지도 절대 좌표다. 항로 비율로 저술하지 않는다.
+        //
+        // 예전에는 "항로의 13% 지점에서 옆으로 329 km"처럼 적었다. 그러면 기준 계약을 바꿔
+        // 씬을 다시 만들 때 구역 여섯 개가 통째로 따라 옮겨간다 — 세계가 계약을 따라다니는 것이고,
+        // 그러면 어느 항로를 골라도 위험이 똑같아 고를 이유가 사라진다. 세계가 먼저 있어야 한다.
+        //
+        // 앞의 여섯 개는 옛 항로 기준 값을 그대로 환산한 것이다. Singapore–Colombo 통과 거리가
+        // 한 자리도 움직이지 않아야 지금까지 잰 균형이 그대로 선다 — 반올림해 적으면 미세하게
+        // 달라지므로 왕복 표기 그대로 박았다.
+        //
+        // 수마트라 앞바다는 5-3에서 남서로 200 km 옮기고 반경을 300으로 줄였다. 원래 자리는
+        // Penang을 52 km 삼키고 있어서 출항·정박이 위험 구역 안에서 일어났다 — 항구를 여섯 개로
+        // 늘린 5-2a에서 구역과 대조하지 않아 생긴 상태다. 옮긴 김에 이름도 참말이 됐다:
+        // 원래 중심은 3.71°N 98.56°E로 메단 부근 육지였고, 지금은 2.44°N 97.29°E 앞바다다.
+        //
+        // 뒤의 네 개는 5-3에서 더한 북쪽이다. 남쪽 여섯 개가 Singapore–Colombo 축에 일렬로
+        // 깔려 있어 벵골만 북부가 통째로 비어 있었고, Yangon 출발 계약의 62%가 위험 구역에
+        // 닿지 않았다. 넷 다 Singapore–Colombo 직선에서 멀리 떨어뜨려 그 축의 값을 건드리지 않는다.
+        // 이름은 좌표를 위경도로 되돌려 그 자리의 실제 해역에서 땄다 (아래 주석의 위경도).
+        private static readonly (string Name, float X, float Z, float Radius)[] DangerCircles =
         {
-            "말라카 해협", "수마트라 앞바다", "벵골만 동부",
-            "벵골만 서부", "스리랑카 동쪽", "콜롬보 앞바다",
+            ("말라카 해협", 909.9749f, -548.437744f, 325f),
+            ("수마트라 앞바다", 605.724243f, -187.4653854f, 300f),   //  2.44°N,  97.29°E
+            ("벵골만 동부", -2.19051361f, 353.611f, 325f),
+            ("벵골만 서부", -137.12616f, -350.089142f, 325f),
+            // 말라카 해협 북부도 태국만과 같은 사정이다. 3.86°N 101.67°E는 말레이 반도 내륙이고,
+            // Singapore–Penang 직선이 반도를 가로지르기 때문에 원이 여기 놓인다.
+            // 이상한 것은 원이 아니라 항로다.
+            // 육지 통행 제한이 들어오면 이 원은 말라카 해협(약 3.0°N 100.6°E)으로 옮겨야 한다.
+            ("말라카 해협 북부", 1091.72f, -31.48f, 180f),   //  3.86°N, 101.67°E
+            ("스리랑카 동쪽", -931.698547f, 91.5596161f, 325f),
+            ("콜롬보 앞바다", -991.3324f, 681.216f, 325f),
+
+            // 태국만은 말레이 반도 **동쪽**이다. Singapore–Yangon 항로가 실제로는 말라카 해협과
+            // 안다만해를 지나야 하는데 이 투영에서는 직선이 반도를 가로지르기 때문에 원이 여기 놓인다.
+            // 이상한 것은 원이 아니라 항로다.
+            // 육지 통행 제한이 들어오면 이 원은 안다만해(약 8.5°N 97.5°E)로 옮겨야 한다.
+            // 지금 항로가 반도를 가로지르기 때문에 여기 있는 것이다.
+            ("태국만", 900f, 550f, 325f),                    //  9.12°N,  99.95°E
+            ("라카인 앞바다", 50f, 1720f, 325f),              // 19.72°N,  92.29°E
+            ("벵골만 중부", -400f, 1200f, 325f),              // 15.01°N,  88.23°E
+            ("비샤카파트남 앞바다", -835f, 1511f, 325f),        // 17.83°N,  84.31°E
         };
 
         private const float DangerKilometresPerEvent = 548f;
@@ -1091,7 +1123,16 @@ namespace ProjectCargo.VoyageEditor
             zone.kilometresPerEvent = DangerKilometresPerEvent;
             zone.baseEvents = DangerBaseEvents;
             zone.maxEvents = DangerMaxEvents;
-            zone.PlaceOnRoute(DangerFractions, DangerOffsets, DangerRadii, DangerNames);
+            zone.circles.Clear();
+            foreach ((string name, float x, float z, float radius) in DangerCircles)
+            {
+                zone.circles.Add(new DangerZone.Circle
+                {
+                    name = name,
+                    center = new Vector3(x, 0f, z),
+                    radius = radius,
+                });
+            }
 
             var holder = new GameObject("Danger Zones");
             Material material = CreateUnlit("DangerZone", DangerZoneHex, DangerZoneAlpha);

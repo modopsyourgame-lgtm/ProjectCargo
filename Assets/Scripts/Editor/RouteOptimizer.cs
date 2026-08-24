@@ -28,7 +28,7 @@ namespace ProjectCargo.VoyageEditor
         /// 탐색이 모자라면 "우회가 비싸다"는 결론이 나오고, 그 위에서 잡은 균형은 플레이어가
         /// 더 싼 길을 찾는 순간 통째로 무너진다. 구조가 아니라 자가 틀린 경우다.
         /// </summary>
-        public const int BalanceRestarts = 200;
+        public const int BalanceRestarts = 1600;
 
         /// <summary>
         /// 통과 거리를 limit 아래로 내리는 가장 짧은 항로.
@@ -84,6 +84,10 @@ namespace ProjectCargo.VoyageEditor
                 // 옛 탐색과 같은 자리에서 시작하지 않게 되고, "옛것보다 나쁘지 않다"가 깨진다.
                 var hopRandom = new System.Random(seed + count + HopSeedOffset);
 
+                // 한 점만 흔드는 쪽도 자기 난수열을 쓴다. 위 두 열에 손대지 않아야
+                // 이전 탐색의 표본을 그대로 포함한다.
+                var nudgeRandom = new System.Random(seed + count + NudgeSeedOffset);
+
                 List<Vector3> localBest = null;
                 float localBestLength = float.PositiveInfinity;
 
@@ -125,6 +129,30 @@ namespace ProjectCargo.VoyageEditor
 
                         Consider(route, insideDistance, limit, epsilon, hopped,
                                  ref localBest, ref localBestLength);
+
+                        // ③ 경유점 **하나만** 흔들어 본다.
+                        //
+                        // ②는 다섯 개를 한꺼번에 흔든다. 그러면 이미 자리를 잘 잡은 네 개까지
+                        // 함께 흐트러져, 한 점만 어긋난 해를 고치지 못한다.
+                        // 원이 늘어 통로가 좁아질수록 그 "한 점만 어긋남"이 많아진다 —
+                        // 실제로 원이 6개에서 11개가 되자 재시작 200이 수렴에 미달했다.
+                        //
+                        // ②를 대신하지 않고 덧붙인다. 난수도 따로 연다. 그래서 이 탐색은
+                        // 이전 탐색이 보던 것을 하나도 빠짐없이 보고, 같은 재시작 수에서
+                        // 값이 나빠질 수 없다 — 논증이 아니라 구성으로 보장된다.
+                        int index = nudgeRandom.Next(0, localBest.Count);
+                        float nudge = HopMinKm
+                                      + (HopMaxKm - HopMinKm) * (float)nudgeRandom.NextDouble();
+
+                        var one = new List<Vector3>(localBest);
+                        Vector3 moved = one[index];
+                        one[index] = new Vector3(
+                            moved.x + (float)(nudgeRandom.NextDouble() - 0.5) * 2f * nudge,
+                            0f,
+                            moved.z + (float)(nudgeRandom.NextDouble() - 0.5) * 2f * nudge);
+
+                        Consider(route, insideDistance, limit, epsilon, one,
+                                 ref localBest, ref localBestLength);
                     }
 
                     // 이 개수에서 attempt+1번 돌았을 때의 최선해를 적어 둔다.
@@ -154,6 +182,9 @@ namespace ProjectCargo.VoyageEditor
 
         /// <summary>흔들기 난수의 씨앗 간격. 출발점 난수열과 겹치지 않게만 하면 된다.</summary>
         private const int HopSeedOffset = 9973;
+
+        /// <summary>한 점만 흔드는 쪽의 씨앗 간격. 위 둘과 또 달라야 한다.</summary>
+        private const int NudgeSeedOffset = 31337;
 
         /// <summary>흔드는 폭 (km). 다듬기 보폭(320)보다 작게도, 크게도 흔들어야 골짜기를 넘는다.</summary>
         private const float HopMinKm = 40f;

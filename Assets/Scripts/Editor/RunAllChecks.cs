@@ -33,7 +33,6 @@ namespace ProjectCargo.VoyageEditor
             ("HullCheck", HullCheck.Run),
             ("DangerZoneCheck", DangerZoneCheck.Run),
             ("RouteRebaseCheck", RouteRebaseCheck.Run),
-            ("StormBalanceCheck", StormBalanceCheck.Run),
             ("UiLayoutCheck", UiLayoutCheck.Run),
             ("SeaFollowCheck", SeaFollowCheck.Run),
             ("SeaSurfaceCheck", SeaSurfaceCheck.Run),
@@ -47,7 +46,6 @@ namespace ProjectCargo.VoyageEditor
             ("CargoCheck", CargoCheck.Run),
             ("ContractDataCheck", ContractDataCheck.Run),
             ("ContractDrawCheck", ContractDrawCheck.Run),
-            ("RouteOptimizerCheck", RouteOptimizerCheck.Run),
         };
 
         private static int failureLines;
@@ -103,7 +101,41 @@ namespace ProjectCargo.VoyageEditor
                 Application.logMessageReceived -= Count;
             }
 
+            // 도장 판정을 요약 **앞에** 둔다. 뒤에 두면 "전부 통과"가 먼저 눈에 들어오고,
+            // 그 아래 줄의 실패는 안 읽힌다 — 가른 검사에서 가장 위험한 오해가 그것이다.
+            results.Add(BalanceStampResult());
+
             Summarise(results);
+        }
+
+        /// <summary>
+        /// 균형을 다시 재야 하는지. 검사 하나로 세어 요약에 함께 들어가게 한다.
+        ///
+        /// 검사를 빠른 쪽·느린 쪽으로 가르면 "전부 통과"가 균형까지 봤다는 뜻으로 읽힌다.
+        /// 그 오해가 이번 사고(부풀려진 우회 비용 위에서 균형을 판단한 일)를 다시 부른다.
+        /// 세계가 바뀌었으면 여기서 실패로 알린다 — 사람의 기억에 맡기지 않는다.
+        /// </summary>
+        private static (string, int, int, double, string) BalanceStampResult()
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            bool fresh = BalanceChecks.StampMatches(out string detail);
+            clock.Stop();
+
+            Debug.Log($"[전체검증] 균형 도장 — {(fresh ? "지금 내용과 맞는다" : detail)} / " +
+                      $"{(fresh ? "통과" : "실패")}");
+
+            if (!fresh)
+            {
+                Debug.Log("[전체검증] 균형 도장 — Tools/Voyage/Run Balance Checks (느림) 를 돌려야 한다");
+            }
+            else
+            {
+                // 도장이 맞다는 것은 "재 봤다"지 "괜찮았다"가 아니다.
+                // 그때 무엇이 나왔는지를 여기 그대로 펼쳐, 알고 남긴 실패가 묻히지 않게 한다.
+                Debug.Log($"[전체검증] 마지막 균형 검증 기록 —\n{BalanceChecks.StampNotes()}");
+            }
+
+            return ("BalanceStamp", fresh ? 0 : 1, 1, clock.Elapsed.TotalSeconds, null);
         }
 
         /// <summary>
@@ -166,10 +198,14 @@ namespace ProjectCargo.VoyageEditor
                           $"판정 {verdicts,3}줄 / {seconds,6:F1}초");
             }
 
+            // "전부 통과"라는 말 옆에 균형을 안 봤다는 사실을 붙여 둔다.
+            // 이 줄만 읽고 균형까지 봤다고 오해할 여지를 남기지 않는다.
             Debug.Log($"[전체검증] 검사 {results.Count}개 / 문제 있는 검사 {failedChecks}개 " +
                       $"(그중 판정 없음 {silent}개) / 실패 줄 {totalFailures}개 / " +
                       $"판정 합계 {totalVerdicts}줄 / {totalSeconds:F1}초 / " +
-                      $"{(failedChecks == 0 ? "전부 통과" : "확인 필요")}");
+                      $"{(failedChecks == 0 ? "전부 통과" : "확인 필요")} " +
+                      "— 단, 균형(세 칸 비용·경계·폭풍 표)은 여기서 재지 않았다. " +
+                      "그쪽은 Tools/Voyage/Run Balance Checks (느림) 이다");
         }
     }
 }
