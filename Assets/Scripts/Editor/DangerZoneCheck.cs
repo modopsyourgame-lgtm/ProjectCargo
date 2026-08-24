@@ -24,6 +24,9 @@ namespace ProjectCargo.VoyageEditor
         // 측정값. BoardingCheck 무개입 평균 전투당 약탈 1.2척.
         private const float NoInterventionRaids = 1.2f;
 
+        // 도착 직전. 남은 폭이 0은 아니지만 거의 없는 자리라, 조우 몰림이 여기서 드러난다.
+        private const float NearDockProgress = 0.9995f;
+
         // 설계 단계에서 계산한 목표. 실제 경유점 항로가 이 근처로 나와야 한다.
         private const float PlannedPartialCost = 654f;
         private const float PlannedFullCost = 6938f;
@@ -426,9 +429,14 @@ namespace ProjectCargo.VoyageEditor
             }
 
             // 항해 도중 · 도착 직전 · 도착 지점. 마지막 둘이 남은 폭이 0에 닿는 자리다.
-            foreach (float progress in new[] { 0.40f, 0.9995f, 1.00f })
+            foreach (float progress in new[] { 0.40f, NearDockProgress, 1.00f })
             {
-                Relayout(zone, route, scheduler, ship, progress);
+                (float at, float[] points) = Relayout(zone, route, scheduler, ship, progress);
+
+                if (Mathf.Approximately(progress, NearDockProgress))
+                {
+                    PinNearDockClustering(route, at, points);
+                }
             }
 
             route.ClearWaypoints();
@@ -441,7 +449,8 @@ namespace ProjectCargo.VoyageEditor
         /// 배를 progress까지 보낸 뒤 조우 정원을 3→1(줄어듦), 1→3(늘어남)으로 바꿔 가며
         /// 다시 깔게 한다. 남은 지점이 전부 지금 진행도보다 앞인지, 그 자리에서 발동하지 않는지.
         /// </summary>
-        private static void Relayout(
+        /// <returns>실제 진행도와, 늘어남 단계에서 깔린 지점들.</returns>
+        private static (float At, float[] Points) Relayout(
             DangerZone zone, VoyageRoute route, PirateEventScheduler scheduler,
             ShipController ship, float progress)
         {
@@ -463,6 +472,46 @@ namespace ProjectCargo.VoyageEditor
 
             Step(zone, route, scheduler, ship, $"{where} 줄어듦", at, target: 1);
             Step(zone, route, scheduler, ship, $"{where} 늘어남", at, target: 3);
+
+            return (at, scheduler.triggerProgress);
+        }
+
+        /// <summary>
+        /// 도착 근처에서 정원이 늘 때 조우가 몰리는 것 — **의도적으로 이대로 둔 상태다.**
+        /// 지금 동작을 기대값으로 못 박아, 누가 바꾸면 여기서 실패가 뜨게 한다.
+        ///
+        /// 그냥 두기로 한 이유: 이 자리는 항구 1.4 km 앞에서 항로를 다시 그려 위험 구역 통과를
+        /// **늘려야만** 나온다. 실수로 밟는 자리가 아니고, 밟아도 플레이어가 얻는 게 없다.
+        ///
+        /// 반면 최소 간격 규칙을 넣으면 진행도 0에서도 "몇 개가 들어가느냐"에 관여해
+        /// 위험 구역 정원 계산과 겹친다. 계약이 여러 개가 된 뒤 5-4에서 정원 계산과 함께 볼 일이다.
+        /// </summary>
+        private static void PinNearDockClustering(VoyageRoute route, float at, float[] points)
+        {
+            float span = 1f - at;
+            bool countOk = points.Length == 3;
+
+            // 간격 규칙이 없으므로 남은 폭이 아무리 좁아도 셋이 균등하게 다 들어간다.
+            // 규칙이 생기면 개수가 줄거나 자리가 달라져 여기서 걸린다.
+            bool spacingOk = countOk;
+            for (int i = 0; countOk && i < points.Length; i++)
+            {
+                float expected = at + span * (i + 1f) / (points.Length + 1f);
+                if (Mathf.Abs(points[i] - expected) > 1e-5f)
+                {
+                    spacingOk = false;
+                }
+            }
+
+            float gapKm = countOk
+                ? (points[points.Length - 1] - points[0]) / (points.Length - 1) * route.ContractDistance
+                : 0f;
+
+            Debug.Log($"[위험구역] 재배치 도착 근처 몰림 — 남은 " +
+                      $"{span * route.ContractDistance:F1} km ({span * 100f:F2}%) 에 " +
+                      $"{points.Length}회가 균등하게 들어간다 (간격 {gapKm:F1} km) / " +
+                      $"{(countOk && spacingOk ? "통과" : "실패")} " +
+                      "— 간격 규칙 없음, 5-4에서 정원 계산과 함께 재검토 (의도된 상태)");
         }
 
         /// <summary>정원을 target으로 바꿔 다시 깔게 하고, 그 결과를 판정한다.</summary>
