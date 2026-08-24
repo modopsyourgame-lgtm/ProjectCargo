@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using ProjectCargo.Voyage;
 using UnityEngine;
 
@@ -94,6 +95,14 @@ namespace ProjectCargo.Combat
 
         /// <summary>폭풍이 가져간 조우 수.</summary>
         public int ConsumedCount { get; private set; }
+
+        /// <summary>
+        /// i번째 지점이 이미 결판났는지(발동했거나 폭풍이 가져갔거나).
+        /// 검증이 "남은 지점"만 골라 보려면 이 구분이 필요하다 —
+        /// 이미 쓴 자리는 배 뒤에 있는 게 정상이고, 남은 자리는 앞에 있어야 한다.
+        /// </summary>
+        public bool HasFired(int index) =>
+            fired != null && index >= 0 && index < fired.Length && fired[index];
 
         /// <summary>아직 남은 해적 조우 수.</summary>
         public int RemainingPirates()
@@ -252,7 +261,48 @@ namespace ProjectCargo.Combat
             int resolved = FiredCount + ConsumedCount;
             int remaining = Mathf.Max(0, planned - resolved);
 
-            var next = new float[resolved + remaining];
+            // 남은 지점은 지금 진행도보다 **앞에만** 놓는다.
+            //
+            // 진행도와 같거나 뒤에 놓으면 바로 다음 줄의 발동 검사(progress >= triggerProgress[i])가
+            // 그 프레임에 통과해 버린다. 진행도 1.0에서는 남은 폭이 0이라 남은 몫이 전부 1.0에
+            // 얹혔고, 그래서 도착과 동시에 조우가 열려 계약이 전투 도중에 끝났다.
+            //
+            // 앞에 자리가 없으면 버린다. 남은 항로가 없는데 조우를 치르게 할 방법은 없고,
+            // 억지로 끼워 넣으면 그게 정확히 "도착 지점 발동"이 된다.
+            // 진행도가 1을 넘어 폭이 음수가 되는 경우도 같은 자리에서 함께 걸린다.
+            var laid = new List<float>(remaining);
+            float span = 1f - progress;
+
+            // 정박했으면 남은 항로가 없다. 진행도만 보면 이 자리를 놓친다 —
+            // 배가 항로 끝에 닿아도 목적지까지의 직선 거리가 부동소수로 0이 아니라
+            // 폭이 아주 조금 남고, 거기에 지점이 하나 얹혀 영원히 결판나지 않는 조우가 된다.
+            bool arrived = ship != null && ship.IsDocked;
+
+            if (span > 0f && !arrived)
+            {
+                for (int i = 0; i < remaining; i++)
+                {
+                    float at = progress + span * (i + 1f) / (remaining + 1f);
+
+                    // 폭이 아주 좁으면 더해도 값이 그대로일 수 있다. 그건 앞에 놓은 게 아니다.
+                    // 균등 배치라 뒤로 갈수록 멀어지므로, 여기서 걸리면 그 뒤도 볼 것 없다.
+                    if (at <= progress)
+                    {
+                        break;
+                    }
+
+                    laid.Add(at);
+                }
+            }
+
+            if (laid.Count < remaining)
+            {
+                Debug.Log($"[이벤트] 남은 조우 {remaining - laid.Count}회를 버렸다 — " +
+                          $"진행도 {progress * 100f:F1}% 앞에 놓을 자리가 없다 " +
+                          $"({(arrived ? "정박함" : $"남은 폭 {Mathf.Max(0f, span) * 100f:F2}%")})");
+            }
+
+            var next = new float[resolved + laid.Count];
             var nextFired = new bool[next.Length];
 
             for (int i = 0; i < resolved; i++)
@@ -261,10 +311,9 @@ namespace ProjectCargo.Combat
                 nextFired[i] = true;
             }
 
-            float span = 1f - progress;
-            for (int i = 0; i < remaining; i++)
+            for (int i = 0; i < laid.Count; i++)
             {
-                next[resolved + i] = progress + span * (i + 1f) / (remaining + 1f);
+                next[resolved + i] = laid[i];
             }
 
             triggerProgress = next;

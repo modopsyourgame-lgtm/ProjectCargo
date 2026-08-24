@@ -51,6 +51,7 @@ namespace ProjectCargo.VoyageEditor
             CheckGeometry(zone, route);
             CheckTiers(zone, route, ledger, editor);
             CheckSchedule(zone, route, scheduler);
+            CheckRelayout(zone, route, scheduler);
 
             route.ClearWaypoints();
         }
@@ -401,6 +402,116 @@ namespace ProjectCargo.VoyageEditor
 
             route.ClearWaypoints();
             scheduler.ResetTriggers();
+        }
+
+        /// <summary>
+        /// 항해 도중에 발동 지점을 다시 깔 때, 남은 지점이 지금 진행도보다 앞에만 놓이는지.
+        ///
+        /// 예전에는 남은 폭을 그대로 나눠 깔았다. 진행도 1.0에서는 그 폭이 0이라 남은 몫이
+        /// 전부 도착 지점에 얹혔고, 정박과 동시에 조우가 열려 계약이 전투 도중에 끝났다.
+        /// 즉시 정박 단축키에서 먼저 드러났지만 원인은 거기가 아니다 —
+        /// 항해 중 항로를 다시 그려 조우 횟수가 바뀌는 길이 같은 자리로 들어온다.
+        ///
+        /// 그래서 정박 경로만 보지 않는다. 진행도 네 자리에서 줄어드는 경우와 늘어나는 경우를
+        /// 각각 잰다. 정원이 실제로 달라져야 다시 깔리므로, 늘어나는 경우는 먼저 줄여 놓고 잰다.
+        /// </summary>
+        private static void CheckRelayout(
+            DangerZone zone, VoyageRoute route, PirateEventScheduler scheduler)
+        {
+            var ship = Object.FindFirstObjectByType<ShipController>();
+            if (ship == null)
+            {
+                Debug.Log("[위험구역] 재배치 — 배를 찾지 못했다 / 실패");
+                return;
+            }
+
+            // 항해 도중 · 도착 직전 · 도착 지점. 마지막 둘이 남은 폭이 0에 닿는 자리다.
+            foreach (float progress in new[] { 0.40f, 0.9995f, 1.00f })
+            {
+                Relayout(zone, route, scheduler, ship, progress);
+            }
+
+            route.ClearWaypoints();
+            ship.ResetToStart();
+            scheduler.ResetTriggers();
+            scheduler.Evaluate();
+        }
+
+        /// <summary>
+        /// 배를 progress까지 보낸 뒤 조우 정원을 3→1(줄어듦), 1→3(늘어남)으로 바꿔 가며
+        /// 다시 깔게 한다. 남은 지점이 전부 지금 진행도보다 앞인지, 그 자리에서 발동하지 않는지.
+        /// </summary>
+        private static void Relayout(
+            DangerZone zone, VoyageRoute route, PirateEventScheduler scheduler,
+            ShipController ship, float progress)
+        {
+            // 출발 상태를 직진 · 정원 3회로 맞춘다.
+            route.ClearWaypoints();
+            ship.ResetToStart();
+            scheduler.ResetTriggers();
+            scheduler.Evaluate();
+
+            // 배를 원하는 진행도까지 흘려보낸다. 좌표를 직접 찍으면 진행도 계산이 달라진다.
+            float wanted = route.Distance * progress;
+            if (wanted > 0f)
+            {
+                ship.Advance(wanted / Mathf.Max(0.01f, ship.CurrentSpeed));
+            }
+
+            float at = ship.Progress;
+            string where = $"진행도 {at * 100f:F2}%";
+
+            Step(zone, route, scheduler, ship, $"{where} 줄어듦", at, target: 1);
+            Step(zone, route, scheduler, ship, $"{where} 늘어남", at, target: 3);
+        }
+
+        /// <summary>정원을 target으로 바꿔 다시 깔게 하고, 그 결과를 판정한다.</summary>
+        private static void Step(
+            DangerZone zone, VoyageRoute route, PirateEventScheduler scheduler,
+            ShipController ship, string label, float at, int target)
+        {
+            // 앞 단계에서 조우가 열렸으면 Evaluate가 통째로 건너뛴다. 항해 상태로 되돌린다.
+            var session = Object.FindFirstObjectByType<CombatSession>();
+            session?.AbortToSailing();
+
+            if (target < 3)
+            {
+                float limit = (target - zone.baseEvents + 1) * zone.kilometresPerEvent;
+                List<Vector3> best = RouteOptimizer.Minimise(route, () => zone.InsideDistance, limit);
+                if (best == null)
+                {
+                    Debug.Log($"[위험구역] 재배치 {label} — {target}회 항로를 찾지 못했다 / 실패");
+                    return;
+                }
+
+                route.SetWaypoints(best);
+            }
+            else
+            {
+                route.ClearWaypoints();
+            }
+
+            int firedBefore = scheduler.FiredCount;
+            scheduler.Evaluate();
+            int firedNow = scheduler.FiredCount - firedBefore;
+
+            // 남은 지점(아직 발동하지 않은 것)이 전부 지금 진행도보다 앞이어야 한다.
+            int behind = 0;
+            for (int i = 0; i < scheduler.triggerProgress.Length; i++)
+            {
+                if (scheduler.triggerProgress[i] <= at && !scheduler.HasFired(i))
+                {
+                    behind++;
+                }
+            }
+
+            Debug.Log($"[위험구역] 재배치 {label} — 정원 {zone.ExpectedEvents}회 / " +
+                      $"지점 {scheduler.triggerProgress.Length}개 " +
+                      $"[{string.Join(", ", System.Array.ConvertAll(scheduler.triggerProgress, t => t.ToString("F4")))}]");
+            Debug.Log($"[위험구역] 재배치 {label} — 남은 지점이 전부 진행도보다 앞이다 " +
+                      $"(뒤/같은 자리 {behind}개) / {(behind == 0 ? "통과" : "실패")}");
+            Debug.Log($"[위험구역] 재배치 {label} — 다시 깐 자리에서 조우가 열리지 않는다 " +
+                      $"(발동 {firedNow}회) / {(firedNow == 0 ? "통과" : "실패")}");
         }
     }
 }
