@@ -95,14 +95,24 @@ namespace ProjectCargo.VoyageEditor
         /// </summary>
         private const string AnchorInsideKm = "1196.18225";
 
-        /// <summary>구역이 항구를 삼키지 않는지. 삼키면 출항하자마자 위험 구역 안이다.</summary>
+        /// <summary>
+        /// 구역이 항구를 삼키지 않는지. 삼키면 출항하자마자 위험 구역 안이다.
+        /// 폭풍 원도 함께 본다 — Penang이 위험 구역에 삼켜져 있던 일이 날씨 쪽에서 되풀이되면 안 된다.
+        /// </summary>
         private static void CheckPortsClear(DangerZone zone)
         {
             var registry = Object.FindFirstObjectByType<PortRegistry>();
+            var storm = Object.FindFirstObjectByType<StormZone>();
             if (registry == null)
             {
                 Debug.Log("[위험구역] 항구 여유 — 항구 목록을 찾지 못했다 / 실패");
                 return;
+            }
+
+            var all = new List<DangerZone.Circle>(zone.circles);
+            if (storm != null)
+            {
+                all.AddRange(storm.circles);
             }
 
             float worst = float.PositiveInfinity;
@@ -111,7 +121,7 @@ namespace ProjectCargo.VoyageEditor
 
             foreach (PortMarker port in registry.ports)
             {
-                foreach (DangerZone.Circle circle in zone.circles)
+                foreach (DangerZone.Circle circle in all)
                 {
                     float clearance = Vector3.Distance(port.Position, circle.center) - circle.radius;
                     if (clearance < worst)
@@ -129,7 +139,9 @@ namespace ProjectCargo.VoyageEditor
                 }
             }
 
-            Debug.Log($"[위험구역] 항구가 구역 밖에 있다 — 가장 가까운 쌍 {worstPair} 여유 {worst:F0} km / " +
+            Debug.Log($"[위험구역] 항구가 구역 밖에 있다 (위험 {zone.circles.Count}개 + " +
+                      $"폭풍 {(storm != null ? storm.circles.Count : 0)}개) — " +
+                      $"가장 가까운 쌍 {worstPair} 여유 {worst:F0} km / " +
                       $"구역 안 {inside}건 / {(inside == 0 ? "통과" : "실패")}");
         }
 
@@ -151,8 +163,17 @@ namespace ProjectCargo.VoyageEditor
                 return;
             }
 
+            var storm = Object.FindFirstObjectByType<StormZone>();
+
+            // 위험 구역과 폭풍을 함께 본다. 위험 구역만 보면 날씨가 항로를 따라다녀도 안 걸린다.
+            var watched = new List<DangerZone.Circle>(zone.circles);
+            if (storm != null)
+            {
+                watched.AddRange(storm.circles);
+            }
+
             var before = new List<Vector3>();
-            foreach (DangerZone.Circle circle in zone.circles)
+            foreach (DangerZone.Circle circle in watched)
             {
                 before.Add(circle.center);
             }
@@ -169,15 +190,16 @@ namespace ProjectCargo.VoyageEditor
             contract.ApplyToRoute(route);
 
             float moved = 0f;
-            for (int i = 0; i < zone.circles.Count; i++)
+            for (int i = 0; i < watched.Count; i++)
             {
-                moved = Mathf.Max(moved, Vector3.Distance(before[i], zone.circles[i].center));
+                moved = Mathf.Max(moved, Vector3.Distance(before[i], watched[i].center));
             }
 
             Debug.Log($"[위험구역] 계약을 {yangon.portName}→{kolkata.portName}로 바꿈 — " +
                       $"항로 {route.ContractDistance:F0} km / 통과 {zone.InsideDistance:F0} km");
-            Debug.Log($"[위험구역] 구역이 계약을 따라가지 않는다 — 가장 많이 움직인 원 {moved:F4} km / " +
-                      $"{(moved < 0.0001f ? "통과" : "실패")}");
+            Debug.Log($"[위험구역] 구역이 계약을 따라가지 않는다 (위험 {zone.circles.Count}개 + " +
+                      $"폭풍 {(storm != null ? storm.circles.Count : 0)}개) — " +
+                      $"가장 많이 움직인 원 {moved:F4} km / {(moved < 0.0001f ? "통과" : "실패")}");
 
             contract.current.origin = savedOrigin;
             contract.current.destination = savedDestination;

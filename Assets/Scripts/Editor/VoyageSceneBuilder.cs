@@ -238,10 +238,22 @@ namespace ProjectCargo.VoyageEditor
         // 해적 대신 폭풍이 될 뿐이라, 계약 시간이 늘지 않는다.
         //
         // 붉은색은 적, 회청색은 날씨다. 같은 지도 위에서 두 종류의 위험을 색으로 가른다.
-        private static readonly float[] StormFractions = { 0.35f };
-        private static readonly float[] StormOffsets = { 180f };
-        private static readonly float[] StormRadii = { 380f };
-        private static readonly string[] StormNames = { "벵골만 저기압" };
+        // 좌표는 지도 절대 좌표다. 위험 구역과 같은 이유로 항로 비율을 쓰지 않는다 —
+        // 기준 계약을 바꿔 씬을 다시 만들면 날씨가 항로를 따라 옮겨 다니게 된다.
+        //
+        // 첫 번째는 옛 항로 기준 값을 그대로 환산한 것이다. Singapore–Colombo 폭풍 통과 거리
+        // 669.33 km가 한 자리도 움직이지 않아야 지금까지 잰 폭풍 균형이 그대로 선다.
+        // 이름은 고쳤다 — 그 자리(1.71°N 95.06°E)는 벵골만이 아니라 수마트라 서쪽 인도양 외해다.
+        //
+        // 뒤의 둘은 5-3(b)에서 더했다. 폭풍이 15쌍 중 1쌍에만 걸려 뽑힌 계약의 7.3%만 날씨를
+        // 만나고 있었다 — 위험 구역 미배치와 같은 문제다. 둘 다 Singapore–Colombo 직선에
+        // 닿지 않게 놓아 그 축의 값을 건드리지 않는다.
+        private static readonly (string Name, float X, float Z, float Radius)[] StormCircles =
+        {
+            ("수마트라 서쪽 외해", 358.3905f, -267.759247f, 380f),   //  1.71°N,  95.06°E
+            ("벵골만 저기압", -100f, 1250f, 380f),                   // 15.46°N,  90.93°E
+            ("안다만해 스콜", 700f, 700f, 380f),                     // 10.48°N,  98.14°E
+        };
 
         private const string StormZoneHex = "#7A8FA6";
         private const float StormZoneAlpha = 0.25f;
@@ -1167,7 +1179,16 @@ namespace ProjectCargo.VoyageEditor
         {
             StormZone zone = systemsObject.AddComponent<StormZone>();
             zone.route = route;
-            zone.PlaceOnRoute(StormFractions, StormOffsets, StormRadii, StormNames);
+            zone.circles.Clear();
+            foreach ((string name, float x, float z, float radius) in StormCircles)
+            {
+                zone.circles.Add(new DangerZone.Circle
+                {
+                    name = name,
+                    center = new Vector3(x, 0f, z),
+                    radius = radius,
+                });
+            }
 
             var holder = new GameObject("Storm Zones");
             Material material = CreateUnlit("StormZone", StormZoneHex, StormZoneAlpha);
