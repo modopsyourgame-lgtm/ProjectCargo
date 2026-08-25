@@ -1,6 +1,7 @@
 #if UNITY_EDITOR
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using ProjectCargo.Voyage;
 using UnityEditor;
 using UnityEngine;
@@ -41,7 +42,20 @@ namespace ProjectCargo.Combat
 
         private class Runner : MonoBehaviour
         {
+            /// <summary>
+            /// 전체 시간 제한. 이 검사만 없었다 — SeaStage 30초, Storm 180초, ContractRuntime 300초.
+            /// 없으면 어딘가에서 멈췄을 때 배치가 영영 안 끝나고, 밖에서 죽여야 한다.
+            /// </summary>
+            private const float TimeoutSeconds = 300f;
+
             private int failures;
+            private int verdicts;
+            private bool done;
+            private float elapsed;
+
+            /// <summary>지금 어디까지 왔는지. 멈췄을 때 어느 자리에서 멈췄는지 알려면 필요하다.</summary>
+            private string stage = "시작 전";
+
             private Keyboard keyboard;
 
             private VoyageTestShortcuts shortcuts;
@@ -54,8 +68,97 @@ namespace ProjectCargo.Combat
             private ShipController ship;
             private ContractSelectPanel port;
 
+            /// <summary>
+            /// 본체를 직접 굴린다. 예외로 죽어도 종료가 불리는 길이다.
+            ///
+            /// 실제로 여기서 죽었다. 항구 화면에 계약이 0개인데 Offers[1]을 집어
+            /// ArgumentOutOfRangeException이 났고, 코루틴이 그 자리에서 멈추면서 Finish에
+            /// 못 갔다. 아무도 종료를 안 부르니 배치가 420초를 태우고 밖에서 죽었다.
+            /// 판정 0줄과 같은 계열이다 — 죽은 검사와 아직 도는 검사가 화면에서 구별되지 않는다.
+            ///
+            /// try 안에서는 yield return을 못 쓴다. 그래서 MoveNext를 직접 부르고,
+            /// 중첩 코루틴(yield return PressAnyKey() 같은 것)은 쌓아서 같은 자리에서 굴린다 —
+            /// 유니티에 맡기면 그쪽 예외는 이 try를 그냥 지나간다.
+            /// </summary>
             private IEnumerator Start()
             {
+                var stack = new Stack<IEnumerator>();
+                stack.Push(Body());
+
+                while (stack.Count > 0)
+                {
+                    bool moved;
+                    object current = null;
+
+                    try
+                    {
+                        moved = stack.Peek().MoveNext();
+                        if (moved)
+                        {
+                            current = stack.Peek().Current;
+                        }
+                    }
+                    catch (Exception e)
+                    {
+                        Debug.LogError($"[계약연결] 검사가 예외로 멈췄다 — {stage} / " +
+                                       $"{e.GetType().Name}: {e.Message}" + Environment.NewLine + e.StackTrace);
+                        failures++;
+                        Finish();
+                        yield break;
+                    }
+
+                    if (!moved)
+                    {
+                        stack.Pop();
+                        continue;
+                    }
+
+                    if (current is IEnumerator nested)
+                    {
+                        stack.Push(nested);
+                        continue;
+                    }
+
+                    yield return current;
+                }
+
+                // 본체가 끝났는데 종료를 안 불렀으면 여기서 잡는다.
+                if (!done)
+                {
+                    Debug.LogError($"[계약연결] 본체가 끝났는데 종료를 부르지 않았다 — {stage} / 실패");
+                    failures++;
+                    Finish();
+                }
+            }
+
+            /// <summary>
+            /// 시간 안에 안 끝나면 여기서 끝낸다.
+            ///
+            /// 위의 예외 잡기는 죽은 경우를 잡고, 이쪽은 살아서 무언가를 영영 기다리는 경우를 잡는다.
+            /// 둘 다 밖에서 보면 "안 끝난다"로 같아 보이지만 원인이 다르므로 다르게 적는다.
+            /// </summary>
+            private void Update()
+            {
+                if (done)
+                {
+                    return;
+                }
+
+                elapsed += Time.unscaledDeltaTime;
+                if (elapsed < TimeoutSeconds)
+                {
+                    return;
+                }
+
+                Debug.LogError($"[계약연결] {TimeoutSeconds:F0}초 안에 끝나지 않았다 — " +
+                               $"{stage} / 판정 {verdicts}줄까지 / 실패");
+                failures++;
+                Finish();
+            }
+
+            private IEnumerator Body()
+            {
+                stage = "무대 준비 기다림";
                 float waited = 0f;
                 SeaStageLoader loader = null;
                 while (waited < 20f)
@@ -107,6 +210,7 @@ namespace ProjectCargo.Combat
                        Mathf.Approximately(startBalance, funds.startingFunds));
 
                 // ── 계약을 끝낸다 ──────────────────────────────────────────
+                stage = "정박까지 진행";
                 shortcuts.SkipToDock();
 
                 waited = 0f;
@@ -148,6 +252,7 @@ namespace ProjectCargo.Combat
                        column.Contains("이전 잔액") && column.Contains("새 잔액"));
 
                 // ── 닫는다 — 실제로 키를 눌러서 ────────────────────────────
+                stage = "결과 화면 닫기 (가상 키 입력)";
                 yield return PressAnyKey();
 
                 waited = 0f;
@@ -168,6 +273,7 @@ namespace ProjectCargo.Combat
                 //
                 // 결과를 닫으면 곧바로 다음 계약이 열리지 않는다. 항구 화면이 먼저 뜨고,
                 // 계약을 골라야 배가 움직인다 — 5-2d에서 그 사이에 화면이 들어왔다.
+                stage = "항구 화면 뜨기 기다림";
                 waited = 0f;
                 while (port != null && !port.IsShowing && waited < 5f)
                 {
@@ -183,7 +289,22 @@ namespace ProjectCargo.Combat
                        port != null && port.Offers.Count == ContractBoard.SlotCount);
 
                 // 둘째 줄을 고른다. 첫 줄이면 "그냥 맨 위가 되는 것"과 구별되지 않는다.
+                stage = "계약 고르기";
                 const int pick = 1;
+
+                // 앞이 실패하면 여기 목록이 비어 있다. 그냥 집으면 예외로 죽고, 죽으면
+                // 남은 판정이 실패로도 안 남는다 — 로그가 그냥 끊긴다.
+                // 못 간 자리를 실패로 적고 정상적으로 끝맺는다.
+                if (port == null || port.Offers.Count <= pick)
+                {
+                    Report($"고를 계약이 있다 — {(port != null ? port.Offers.Count : 0)}개 " +
+                           $"({pick}번째를 고르려 했다)", false);
+                    Debug.LogError("[계약연결] 계약을 고르지 못해 그 뒤 판정 여섯 줄에 닿지 못했다 — " +
+                                   "다음 계약·항로·항해 재개·소지금 이어짐·전진·지도 위 소지금");
+                    Finish();
+                    yield break;
+                }
+
                 Contract wanted = port.Offers[pick].Contract;
                 string wantedDestination = wanted.destination.portName;
                 string wantedCargo = wanted.cargoName;
@@ -222,6 +343,7 @@ namespace ProjectCargo.Combat
                        Mathf.Abs(funds.Balance - (startBalance + net)) < 1f);
 
                 // ── 실제로 나아가는지 ──────────────────────────────────────
+                stage = "항해 재개 확인";
                 float before = ship.TraveledDistance;
                 waited = 0f;
                 while (waited < 1.5f)
@@ -247,6 +369,7 @@ namespace ProjectCargo.Combat
             /// </summary>
             private IEnumerator CheckFundsOnMap()
             {
+                stage = "지도 위 소지금";
                 var minimap = FindFirstObjectByType<MinimapView>();
                 var session = FindFirstObjectByType<CombatSession>();
 
@@ -308,6 +431,7 @@ namespace ProjectCargo.Combat
 
             private void Report(string message, bool passed)
             {
+                verdicts++;
                 if (!passed)
                 {
                     failures++;
@@ -316,9 +440,30 @@ namespace ProjectCargo.Combat
                 Debug.Log($"[계약연결] {message} / {(passed ? "통과" : "실패")}");
             }
 
+            /// <summary>
+            /// 끝맺음. 어느 길로 왔든 여기를 지나야 한다 — 정상 종료, 예외, 시간 초과 전부.
+            ///
+            /// 두 번 불릴 수 있다. 에디터에서는 PlayCheckExit이 재생만 끄는데 그게 즉시가 아니라
+            /// 프레임 끝이라, 그 사이에 Update의 시간 초과가 또 부를 수 있다.
+            /// </summary>
             private void Finish()
             {
-                Debug.Log($"[계약연결] 끝 — 실패 {failures}건");
+                if (done)
+                {
+                    return;
+                }
+
+                done = true;
+
+                // 한 줄도 안 찍고 끝난 경로는 통과가 아니라 실패다 —
+                // 검사가 대상에 닿지 않았다는 뜻이고, 그건 아무것도 확인하지 않은 것이다.
+                if (verdicts == 0)
+                {
+                    Debug.LogError("[계약연결] 판정을 한 줄도 남기지 않았다 — 대상에 닿지 않았다 / 실패");
+                    failures++;
+                }
+
+                Debug.Log($"[계약연결] 끝 — 판정 {verdicts}줄 / 실패 {failures}건 / {elapsed:F1}초");
                 PlayCheckExit.Finish("계약연결", Flag, failures);
             }
         }
