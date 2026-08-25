@@ -21,11 +21,29 @@ namespace ProjectCargo.Combat
     ///
     /// 환경변수 VOYAGE_CHAIN_CHECK=1 일 때만 동작한다.
     /// </summary>
-    [PlayModeCheck("VOYAGE_CHAIN_CHECK")]
+    [PlayModeCheck("VOYAGE_CHAIN_CHECK", windowOnly: true)]
     public static class ContractChainCheck
     {
         /// <summary>이 검사를 켜는 환경변수 이름. 진입점이 같은 이름을 켜야 짝이 맞는다.</summary>
         public const string Flag = "VOYAGE_CHAIN_CHECK";
+
+        /// <summary>
+        /// 이 검사가 닿는 파일들. 하나라도 바뀌면 창에서 다시 돌려야 한다.
+        ///
+        /// 배치에서는 건너뛰므로, 이 목록과 도장이 "언제 재 봤는지"를 대신 답한다.
+        /// 목록이 좁으면 바뀌었는데도 도장이 멀쩡해 보이고, 넓으면 상관없는 수정마다
+        /// 창을 켜게 된다. 판정이 실제로 무는 것들만 든다 — 결과 화면을 가상 키로 닫고 항구 화면을 눌러 계약을 고른다.
+        /// </summary>
+        public static readonly string[] WatchedFiles =
+        {
+            "Assets/Scripts/Combat/ContractChainCheck.cs",
+            "Assets/Scripts/Combat/ContractResultPanel.cs",
+            "Assets/Scripts/Combat/ContractSelectPanel.cs",
+            "Assets/Scripts/Combat/ContractFlow.cs",
+            "Assets/Scripts/Combat/ContractSummary.cs",
+            "Assets/Scripts/Combat/ContractBoard.cs",
+            "Assets/Scripts/Combat/PlayerFunds.cs",
+        };
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Bootstrap()
@@ -158,6 +176,17 @@ namespace ProjectCargo.Combat
 
             private IEnumerator Body()
             {
+                // 배치에서는 가상 키가 게임 코드에 닿지 않는다. 돌리면 거짓 실패만 쌓인다 —
+                // 실제로 여기서 실패 4건이 났는데, 창에서 같은 코드가 실패 0건이었다.
+                if (Application.isBatchMode)
+                {
+                    done = true;
+                    PlayCheckExit.Skip("계약연결", Flag,
+                        "배치에서는 Input System이 재생용 이벤트를 처리하지 않는다 — " +
+                        "창 있는 에디터에서 Tools/Voyage/Run Contract Chain Check (Play)로 돌릴 것");
+                    yield break;
+                }
+
                 stage = "무대 준비 기다림";
                 float waited = 0f;
                 SeaStageLoader loader = null;
@@ -464,6 +493,12 @@ namespace ProjectCargo.Combat
                 }
 
                 Debug.Log($"[계약연결] 끝 — 판정 {verdicts}줄 / 실패 {failures}건 / {elapsed:F1}초");
+
+                // 창에서 돌았다는 것을 남긴다. 실패해도 찍는다 — 도장이 답하는 것은
+                // "괜찮았는가"가 아니라 "지금 이 내용으로 재 봤는가"이다.
+                PlayCheckStamp.Write(nameof(ContractChainCheck), WatchedFiles, verdicts, failures);
+                Debug.Log($"[계약연결] 도장을 찍었다 — {PlayCheckStamp.PathFor(nameof(ContractChainCheck))}");
+
                 PlayCheckExit.Finish("계약연결", Flag, failures);
             }
         }

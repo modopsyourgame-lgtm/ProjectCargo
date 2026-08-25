@@ -15,9 +15,19 @@ namespace ProjectCargo.Combat
         /// <summary>이 검사를 켜는 환경변수 이름. 진입점이 같은 이름을 선언해야 짝이 맞는다.</summary>
         public string Flag { get; }
 
-        public PlayModeCheckAttribute(string flag)
+        /// <summary>
+        /// 창 있는 에디터에서만 돌 수 있는가.
+        ///
+        /// 가상 키·클릭을 쓰는 검사가 그렇다. 배치에서는 Input System이 재생용 이벤트를
+        /// 처리하지 않아 입력이 게임 코드에 닿지 않는다 — 돌리면 거짓 실패만 쌓인다.
+        /// 이런 검사는 배치에서 건너뛰는 대신 도장으로 "언제 재 봤는지"를 남긴다.
+        /// </summary>
+        public bool WindowOnly { get; }
+
+        public PlayModeCheckAttribute(string flag, bool windowOnly = false)
         {
             Flag = flag;
+            WindowOnly = windowOnly;
         }
     }
 

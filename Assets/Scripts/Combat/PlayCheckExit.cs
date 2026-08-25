@@ -49,6 +49,19 @@ namespace ProjectCargo.Combat
         }
 
         /// <summary>
+        /// 여기서는 못 도는 검사를 건너뛴다.
+        ///
+        /// 거짓 실패를 남기지 않는다. 돌지도 않은 검사가 실패로 쌓이면, 진짜 실패가 그 속에
+        /// 묻혀서 아무도 안 본다. 대신 왜 건너뛰는지를 반드시 적는다 — 이유 없는 건너뜀은
+        /// 통과와 구별되지 않는다.
+        /// </summary>
+        public static void Skip(string tag, string flag, string why)
+        {
+            Debug.Log($"[{tag}] 건너뜀 — {why}");
+            Finish(tag, flag, 0);
+        }
+
+        /// <summary>
         /// 표식을 내린다. <b>둘 다</b> 내려야 한다.
         ///
         /// 진입점이 환경변수와 SessionState를 함께 켜는데 한쪽만 내리면, 메뉴로 한 번 돌린 뒤에는

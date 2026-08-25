@@ -40,7 +40,7 @@ namespace ProjectCargo.VoyageEditor
             listed.UnionWith(BalanceChecks.ListedTypes);
 
             var launched = new HashSet<string>();
-            var playChecks = new List<(Type Type, string Flag)>();
+            var playChecks = new List<(Type Type, string Flag, bool WindowOnly)>();
             var unmarked = new List<Type>();
             var tools = new List<(Type Type, string Why)>();
 
@@ -66,7 +66,7 @@ namespace ProjectCargo.VoyageEditor
                 var play = type.GetCustomAttribute<PlayModeCheckAttribute>();
                 if (play != null)
                 {
-                    playChecks.Add((type, play.Flag));
+                    playChecks.Add((type, play.Flag, play.WindowOnly));
                     continue;
                 }
 
@@ -83,8 +83,10 @@ namespace ProjectCargo.VoyageEditor
                 }
             }
 
+            int windowOnly = playChecks.FindAll(p => p.WindowOnly).Count;
             Debug.Log($"[검사명단] 목록에 든 검사 {listed.Count}개 / " +
-                      $"재생 전용 {playChecks.Count}개 / 검사 아님 표시 {tools.Count}개");
+                      $"재생 전용 {playChecks.Count}개 (배치에서 도는 것 {playChecks.Count - windowOnly}개 / " +
+                      $"창 전용 {windowOnly}개) / 검사 아님 표시 {tools.Count}개");
 
             foreach ((Type type, string why) in tools)
             {
@@ -105,11 +107,17 @@ namespace ProjectCargo.VoyageEditor
             //
             // 표시는 면제가 아니다. 재생 전용이라고 적어 두고 켜 줄 사람이 없으면 잠든 것이다.
             var asleep = new List<string>();
-            foreach ((Type type, string flag) in playChecks)
+            foreach ((Type type, string flag, bool onlyInWindow) in playChecks)
             {
                 bool hasLauncher = launched.Contains(flag);
+
+                // 창 전용은 진입점이 있어도 배치에서는 건너뛴다. 그래서 진입점만으로는
+                // "돌고 있다"가 안 된다 — 도장 상태까지 봐야 한다.
+                string stamp = onlyInWindow ? $" / {StampState(type)}" : string.Empty;
+
                 Debug.Log($"[검사명단] 재생 전용 — {type.Name} ({flag}) / " +
-                          $"진입점 {(hasLauncher ? "있음" : "없음")}");
+                          $"{(onlyInWindow ? "창 전용" : "배치 가능")} / " +
+                          $"진입점 {(hasLauncher ? "있음" : "없음")}{stamp}");
 
                 if (!hasLauncher)
                 {
@@ -135,6 +143,27 @@ namespace ProjectCargo.VoyageEditor
                    orphans.Count == 0);
 
             Debug.Log($"[검사명단] 끝 — 실패 {failures}건");
+        }
+
+        /// <summary>
+        /// 창 전용 검사의 도장 상태를 한 마디로. 판정은 PlayCheckStampCheck가 낸다 —
+        /// 여기서는 명단을 읽는 사람이 같은 자리에서 보게만 한다.
+        /// </summary>
+        private static string StampState(Type type)
+        {
+            foreach ((Type listed, string[] files) in PlayCheckStampCheck.Registry)
+            {
+                if (listed != type)
+                {
+                    continue;
+                }
+
+                return PlayCheckStamp.Matches(type.Name, files, out string detail)
+                    ? $"도장 최신 ({PlayCheckStamp.Notes(type.Name)})"
+                    : $"도장 낡음 — {detail}";
+            }
+
+            return "도장 명단에 없다";
         }
 
         /// <summary>

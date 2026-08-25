@@ -21,11 +21,27 @@ namespace ProjectCargo.Combat
     ///
     /// 환경변수 VOYAGE_STORMEDIT_CHECK=1 일 때만 동작한다.
     /// </summary>
-    [PlayModeCheck("VOYAGE_STORMEDIT_CHECK")]
+    [PlayModeCheck("VOYAGE_STORMEDIT_CHECK", windowOnly: true)]
     public static class StormRouteEditCheck
     {
         /// <summary>이 검사를 켜는 환경변수 이름. 진입점이 같은 이름을 켜야 짝이 맞는다.</summary>
         public const string Flag = "VOYAGE_STORMEDIT_CHECK";
+
+        /// <summary>
+        /// 이 검사가 닿는 파일들. 하나라도 바뀌면 창에서 다시 돌려야 한다.
+        ///
+        /// 배치에서는 건너뛰므로, 이 목록과 도장이 "언제 재 봤는지"를 대신 답한다.
+        /// 목록이 좁으면 바뀌었는데도 도장이 멀쩡해 보이고, 넓으면 상관없는 수정마다
+        /// 창을 켜게 된다. 판정이 실제로 무는 것들만 든다 — 폭풍 중 지도를 가상 클릭으로 펼치고 경유점을 찍는다.
+        /// </summary>
+        public static readonly string[] WatchedFiles =
+        {
+            "Assets/Scripts/Combat/StormRouteEditCheck.cs",
+            "Assets/Scripts/Combat/StormTrigger.cs",
+            "Assets/Scripts/MinimapView.cs",
+            "Assets/Scripts/RouteEditor.cs",
+            "Assets/Scripts/StormZone.cs",
+        };
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Bootstrap()
@@ -43,6 +59,7 @@ namespace ProjectCargo.Combat
         private class Runner : MonoBehaviour
         {
             private int failures;
+            private int verdicts;
             private Mouse mouse;
 
             private VoyageTestShortcuts shortcuts;
@@ -59,6 +76,16 @@ namespace ProjectCargo.Combat
 
             private IEnumerator Start()
             {
+                // 배치에서는 가상 클릭이 지도에 닿지 않는다. 돌리면 거짓 실패만 쌓인다 —
+                // 실제로 여기서 실패 7건이 났는데, 창에서 같은 코드가 실패 0건이었다.
+                if (Application.isBatchMode)
+                {
+                    PlayCheckExit.Skip("폭풍편집", Flag,
+                        "배치에서는 Input System이 재생용 이벤트를 처리하지 않는다 — " +
+                        "창 있는 에디터에서 Tools/Voyage/Run Storm Route Edit Check (Play)로 돌릴 것");
+                    yield break;
+                }
+
                 yield return RunAll();
             }
 
@@ -545,6 +572,7 @@ namespace ProjectCargo.Combat
 
             private void Report(string message, bool passed)
             {
+                verdicts++;
                 if (!passed)
                 {
                     failures++;
@@ -561,7 +589,18 @@ namespace ProjectCargo.Combat
 
             private void Finish()
             {
-                Debug.Log($"[폭풍편집] 끝 — 실패 {failures}건");
+                // 한 줄도 안 찍고 끝난 경로는 통과가 아니라 실패다 — 대상에 닿지 않았다는 뜻이다.
+                if (verdicts == 0)
+                {
+                    Debug.LogError("[폭풍편집] 판정을 한 줄도 남기지 않았다 — 대상에 닿지 않았다 / 실패");
+                    failures++;
+                }
+
+                Debug.Log($"[폭풍편집] 끝 — 판정 {verdicts}줄 / 실패 {failures}건");
+
+                PlayCheckStamp.Write(nameof(StormRouteEditCheck), WatchedFiles, verdicts, failures);
+                Debug.Log($"[폭풍편집] 도장을 찍었다 — {PlayCheckStamp.PathFor(nameof(StormRouteEditCheck))}");
+
                 PlayCheckExit.Finish("폭풍편집", Flag, failures);
             }
         }
