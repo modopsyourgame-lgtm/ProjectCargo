@@ -148,7 +148,7 @@ namespace ProjectCargo.Combat
                        missing.Count == 0 && added.Count == 0);
 
                 // 2. 사용자가 짚은 다섯 가지가 실제로 폭풍 중에 보이는지 이름으로 확인한다.
-                yield return CheckRequired(during.Names);
+                yield return CheckRequired(during.Names, camera);
 
                 // 3. 화면 대조 — 목록이 같아도 안개 한 장으로 덮이면 빈 네모다.
                 //    폭풍 전 대비 절반 아래로 떨어지면 뭔가가 화면을 삼킨 것이다.
@@ -163,26 +163,99 @@ namespace ProjectCargo.Combat
                 Finish();
             }
 
-            /// <summary>사용자가 폭풍 중에 보여야 한다고 짚은 것들.</summary>
-            private IEnumerator CheckRequired(List<string> names)
+            /// <summary>
+            /// 사용자가 폭풍 중에 보여야 한다고 짚은 것들이 실제로 보이는지.
+            ///
+            /// 기대 수를 상수로 적지 않는다. 전에는 항구 4곳·위험 구역 6개·폭풍 1개로 못 박혀
+            /// 있었는데, 5-3에서 항구가 5곳·위험 11개·폭풍 3개로 늘어도 판정은 계속 통과했다.
+            /// found >= 기대라서 바닥이 실제의 절반 아래로 내려가 있었던 것이다 —
+            /// 위험 구역 다섯 개가 지도에서 사라져도 이 검사는 아무 말도 안 했다.
+            ///
+            /// 상수를 새 숫자로 바꾸면 5-4에서 구역이 또 바뀔 때 같은 자리가 다시 낡는다.
+            /// 그래서 씬에서 끌어온다. 지도가 아니라 세계에서 끌어와야 한다 —
+            /// 지도에서 세면 지도를 지도와 견주는 것이라 무엇이 빠져도 늘 맞는다.
+            /// </summary>
+            private IEnumerator CheckRequired(List<string> names, Camera camera)
             {
-                var required = new (string Label, string Match, int Count)[]
-                {
-                    ("배 마커", "Ship", 1),
-                    ("항로 지나온 구간", "Route/Traveled", 1),
-                    ("항로 남은 구간", "Route/Remaining", 1),
-                    ("항구 표시 (고리·점 x2)", "Port_", 4),
-                    ("위험 구역 원판", "Danger Zone", 6),
-                    ("폭풍 구역 원판", "Storm Zone", 1),
-                };
+                var zone = FindFirstObjectByType<DangerZone>();
+                var storm = FindFirstObjectByType<StormZone>();
+                var ports = FindObjectsByType<PortMarker>(FindObjectsSortMode.None);
+                int ships = FindObjectsByType<ShipController>(FindObjectsSortMode.None).Length;
+                int routes = FindObjectsByType<VoyageRoute>(FindObjectsSortMode.None).Length;
 
-                foreach (var item in required)
+                Count("배 마커", names, "Ship", ships);
+                Count("항로 지나온 구간", names, "Route/Traveled", routes);
+                Count("항로 남은 구간", names, "Route/Remaining", routes);
+                Count("위험 구역 원판", names, "Danger Zone", zone != null ? zone.circles.Count : -1);
+                Count("폭풍 구역 원판", names, "Storm Zone", storm != null ? storm.circles.Count : -1);
+
+                // 항구는 총합이 아니라 이름으로 본다. 합만 세면 한 항구가 통째로 사라지고
+                // 다른 항구에 표시가 하나 더 붙어도 수가 맞아 통과한다.
+                //
+                // 다만 씬의 항구 전부를 요구하면 안 된다. 지도는 항로를 담게 잡혀 있어서
+                // 화각 밖 항구가 있다 — Kolkata가 그렇다. 안 그려지는 게 맞는 것을
+                // 실패로 세면 그 검사는 곧 무시당한다.
+                //
+                // 그래서 화각 안인지를 항구 위치로 따로 판정한다. Capture가 렌더러 경계로
+                // 재는 것과 다른 계산이라, 지도를 지도와 견주는 자리가 되지 않는다.
+                var unseen = new List<string>();
+                var outside = new List<string>();
+                int inView = 0;
+
+                foreach (PortMarker port in ports)
                 {
-                    int found = names.Count(n => n.IndexOf(item.Match, StringComparison.OrdinalIgnoreCase) >= 0);
-                    Report($"폭풍 중 {item.Label} — {found}개 (기대 {item.Count}개)", found >= item.Count);
+                    Vector3 viewport = camera.WorldToViewportPoint(port.transform.position);
+                    bool inside = viewport.z > 0f
+                                  && viewport.x >= 0f && viewport.x <= 1f
+                                  && viewport.y >= 0f && viewport.y <= 1f;
+
+                    bool drawn = names.Any(n =>
+                        n.IndexOf($"Port_{port.portName}", StringComparison.OrdinalIgnoreCase) >= 0);
+
+                    if (inside)
+                    {
+                        inView++;
+                        if (!drawn)
+                        {
+                            unseen.Add(port.portName);
+                        }
+                    }
+                    else
+                    {
+                        // 중심이 밖인데 고리 끝이 걸쳐 들어오는 것은 있을 수 있다.
+                        // 판정으로 삼지 않고 값만 남긴다.
+                        if (drawn)
+                        {
+                            outside.Add(port.portName);
+                        }
+                    }
                 }
 
+                Debug.Log($"[미니맵내용] 항구 — 씬 {ports.Length}곳 / 화각 안 {inView}곳 / " +
+                          $"화각 밖인데 걸친 것 {outside.Count}곳" +
+                          (outside.Count > 0 ? $" [{string.Join(", ", outside)}]" : string.Empty));
+
+                Report($"폭풍 중 화각 안 항구가 전부 보인다 — 화각 안 {inView}곳 / " +
+                       $"안 보이는 곳 {unseen.Count}개" +
+                       (unseen.Count > 0 ? $" [{string.Join(", ", unseen)}]" : string.Empty),
+                       inView > 0 && unseen.Count == 0);
+
                 yield break;
+            }
+
+            /// <summary>
+            /// 지도에 보이는 수가 씬의 수와 <b>정확히</b> 맞는지.
+            ///
+            /// 많아도 실패다. 남는 쪽은 지도가 겹쳐 그렸거나 안 치운 것이고, 그것도 알아야 한다.
+            /// 씬에서 셀 수 없으면(구성 누락) 통과가 아니라 실패다 — 못 센 것과 0은 다르다.
+            /// </summary>
+            private void Count(string label, List<string> names, string match, int expected)
+            {
+                int found = names.Count(n => n.IndexOf(match, StringComparison.OrdinalIgnoreCase) >= 0);
+
+                Report($"폭풍 중 {label} — {found}개 " +
+                       $"(씬 {(expected < 0 ? "못 셈" : expected.ToString())}개)",
+                       expected >= 0 && found == expected);
             }
 
             /// <summary>가드를 껐을 때 화면이 실제로 비는지. 원인 지목을 값으로 남긴다.</summary>
