@@ -186,61 +186,101 @@ namespace ProjectCargo.Combat
                 Count("배 마커", names, "Ship", ships);
                 Count("항로 지나온 구간", names, "Route/Traveled", routes);
                 Count("항로 남은 구간", names, "Route/Remaining", routes);
-                Count("위험 구역 원판", names, "Danger Zone", zone != null ? zone.circles.Count : -1);
-                Count("폭풍 구역 원판", names, "Storm Zone", storm != null ? storm.circles.Count : -1);
+                // 구역은 씬 전체가 아니라 화각 안에 있는 것만 요구한다.
+                // 계약마다 지도 배율이 달라지면 화각 밖 구역이 생기고, 그때 "씬 개수와 같다"는
+                // 판정은 세계가 아니라 배율을 재는 판정이 된다.
+                CountInView("위험 구역 원판", names, "Danger Zone", camera,
+                    zone != null ? zone.circles : null);
+                CountInView("폭풍 구역 원판", names, "Storm Zone", camera,
+                    storm != null ? storm.circles : null);
 
-                // 항구는 총합이 아니라 이름으로 본다. 합만 세면 한 항구가 통째로 사라지고
-                // 다른 항구에 표시가 하나 더 붙어도 수가 맞아 통과한다.
+                // 항구는 씬 전체가 아니라 **고른 계약의 두 항구**를 본다.
                 //
-                // 다만 씬의 항구 전부를 요구하면 안 된다. 지도는 항로를 담게 잡혀 있어서
-                // 화각 밖 항구가 있다 — Kolkata가 그렇다. 안 그려지는 게 맞는 것을
-                // 실패로 세면 그 검사는 곧 무시당한다.
-                //
-                // 그래서 화각 안인지를 항구 위치로 따로 판정한다. Capture가 렌더러 경계로
-                // 재는 것과 다른 계산이라, 지도를 지도와 견주는 자리가 되지 않는다.
-                var unseen = new List<string>();
-                var outside = new List<string>();
-                int inView = 0;
-
-                foreach (PortMarker port in ports)
+                // 전에는 "화각 안 항구가 전부 보이는가"였는데, 그건 지도가 무엇을 담고 있든
+                // 담고 있는 것만 확인하는 판정이다. 지도가 엉뚱한 데를 비추고 있어도 통과한다.
+                // 플레이어에게 필요한 것은 "지금 가는 계약의 출발항·도착항과 그 항로가
+                // 화면 안에 있는가" 하나다.
+                var route = FindFirstObjectByType<VoyageRoute>();
+                if (route == null || route.origin == null || route.destination == null)
                 {
-                    Vector3 viewport = camera.WorldToViewportPoint(port.transform.position);
-                    bool inside = viewport.z > 0f
-                                  && viewport.x >= 0f && viewport.x <= 1f
-                                  && viewport.y >= 0f && viewport.y <= 1f;
+                    Report("계약의 두 항구가 화각 안에 있다 — 항로를 찾지 못해 확인할 수 없다", false);
+                    yield break;
+                }
 
-                    bool drawn = names.Any(n =>
-                        n.IndexOf($"Port_{port.portName}", StringComparison.OrdinalIgnoreCase) >= 0);
+                bool originIn = InView(camera, route.origin.transform.position);
+                bool destinationIn = InView(camera, route.destination.transform.position);
 
-                    if (inside)
+                bool originDrawn = Drawn(names, route.origin.portName);
+                bool destinationDrawn = Drawn(names, route.destination.portName);
+
+                Debug.Log($"[미니맵내용] 계약 — {route.origin.portName} → {route.destination.portName} / " +
+                          $"씬 항구 {ports.Length}곳 / 지도 배율 {camera.orthographicSize:F0}");
+
+                Report($"계약의 두 항구가 화각 안에 있고 그려진다 — " +
+                       $"{route.origin.portName} 화각 {originIn}·그려짐 {originDrawn} / " +
+                       $"{route.destination.portName} 화각 {destinationIn}·그려짐 {destinationDrawn}",
+                       originIn && destinationIn && originDrawn && destinationDrawn);
+
+                // 두 끝만 보면 크게 우회한 구간이 화면 밖으로 나가도 통과한다.
+                int outsidePoints = 0;
+                IReadOnlyList<Vector3> line = route.Points;
+                foreach (Vector3 point in line)
+                {
+                    if (!InView(camera, point))
                     {
-                        inView++;
-                        if (!drawn)
-                        {
-                            unseen.Add(port.portName);
-                        }
-                    }
-                    else
-                    {
-                        // 중심이 밖인데 고리 끝이 걸쳐 들어오는 것은 있을 수 있다.
-                        // 판정으로 삼지 않고 값만 남긴다.
-                        if (drawn)
-                        {
-                            outside.Add(port.portName);
-                        }
+                        outsidePoints++;
                     }
                 }
 
-                Debug.Log($"[미니맵내용] 항구 — 씬 {ports.Length}곳 / 화각 안 {inView}곳 / " +
-                          $"화각 밖인데 걸친 것 {outside.Count}곳" +
-                          (outside.Count > 0 ? $" [{string.Join(", ", outside)}]" : string.Empty));
-
-                Report($"폭풍 중 화각 안 항구가 전부 보인다 — 화각 안 {inView}곳 / " +
-                       $"안 보이는 곳 {unseen.Count}개" +
-                       (unseen.Count > 0 ? $" [{string.Join(", ", unseen)}]" : string.Empty),
-                       inView > 0 && unseen.Count == 0);
+                Report($"항로가 통째로 화각 안에 있다 — 폴리라인 {line.Count}점 중 밖 {outsidePoints}점 " +
+                       $"(경유점 {route.waypoints.Count}개)", outsidePoints == 0);
 
                 yield break;
+            }
+
+            /// <summary>세계의 한 점이 지도 화각 안인지. 렌더러 경계로 재는 Capture와 다른 계산이다.</summary>
+            private static bool InView(Camera camera, Vector3 world)
+            {
+                Vector3 viewport = camera.WorldToViewportPoint(world);
+                return viewport.z > 0f
+                       && viewport.x >= 0f && viewport.x <= 1f
+                       && viewport.y >= 0f && viewport.y <= 1f;
+            }
+
+            private static bool Drawn(List<string> names, string portName) =>
+                names.Any(n => n.IndexOf($"Port_{portName}", StringComparison.OrdinalIgnoreCase) >= 0);
+
+            /// <summary>
+            /// 화각 안에 있는 구역이 전부 그려지는지.
+            ///
+            /// 원은 중심이 화각 밖이어도 가장자리가 걸쳐 들어올 수 있다. 그래서 "그려진 수 ==
+            /// 화각 안 수"로 못 박지 않고 "화각 안 것은 전부 그려진다"만 판정한다.
+            /// 걸쳐 들어온 것은 값으로만 남긴다 — 판정으로 삼으면 맞는 것을 틀렸다고 하게 된다.
+            /// </summary>
+            private void CountInView(
+                string label, List<string> names, string match, Camera camera,
+                List<DangerZone.Circle> circles)
+            {
+                if (circles == null)
+                {
+                    Report($"폭풍 중 {label} — 구역을 씬에서 찾지 못해 확인할 수 없다", false);
+                    return;
+                }
+
+                int inView = 0;
+                foreach (DangerZone.Circle circle in circles)
+                {
+                    if (InView(camera, circle.center))
+                    {
+                        inView++;
+                    }
+                }
+
+                int found = names.Count(n => n.IndexOf(match, StringComparison.OrdinalIgnoreCase) >= 0);
+
+                Report($"폭풍 중 {label} — 그려진 것 {found}개 / 화각 안 {inView}개 " +
+                       $"(씬 {circles.Count}개, 차이 {found - inView}개는 가장자리만 걸친 것이라 판정하지 않는다)",
+                       found >= inView);
             }
 
             /// <summary>

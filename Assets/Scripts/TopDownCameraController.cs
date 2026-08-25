@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -118,23 +119,63 @@ namespace ProjectCargo.Voyage
         }
 
         /// <summary>항로 전체가 보이도록 카메라 위치와 size를 되돌린다.</summary>
-        public void FocusRoute()
+        public void FocusRoute() => FocusRoute(grow: false);
+
+        /// <summary>
+        /// 항로가 통째로 들어오게 배율과 중심을 잡는다.
+        ///
+        /// 양 끝이 아니라 <b>폴리라인 전체</b>를 본다. 두 끝만 보면 크게 우회한 경유점이
+        /// 화면 밖으로 나가고, 그러면 지도에서 자기가 그린 길을 못 본다.
+        ///
+        /// 배율을 어디서 끌어오는가가 이 함수의 전부다. 전에는 미니맵이 1525라는 고정값을
+        /// 들고 있었는데, 그건 Singapore→Colombo 하나(가로 반경 1330 + 여백 195)에 맞춰
+        /// 못 박은 값이었다. 그래서 그 계약에서만 맞고, 짧은 계약은 쓸모없이 넓고,
+        /// Kolkata처럼 북쪽으로 먼 항구는 아예 화각 밖이었다.
+        /// 지금은 여백만 상수(focusMargin)이고 나머지는 계약이 정한다.
+        /// </summary>
+        /// <param name="grow">
+        /// 참이면 넓히기만 한다. 접힌 채로 게임이 항로를 바꾸는 경우(항로 되잡기 등)에 쓴다 —
+        /// 그때 줄이기까지 하면 미니맵이 스스로 출렁인다. 다시 접거나 새 계약이 시작되면
+        /// 거짓으로 불러 원래대로 잡는다. 그러지 않으면 한 번 넓어진 지도가 영영 넓게 남는다.
+        /// </param>
+        public void FocusRoute(bool grow)
         {
             if (route == null)
             {
                 return;
             }
 
-            Vector3 start = route.StartPoint;
-            Vector3 end = route.EndPoint;
-            Vector3 center = (start + end) * 0.5f;
+            IReadOnlyList<Vector3> points = route.Points;
+            if (points.Count == 0)
+            {
+                return;
+            }
 
-            float halfDepth = Mathf.Abs(end.z - start.z) * 0.5f;
-            float halfWidth = Mathf.Abs(end.x - start.x) * 0.5f;
+            float minX = float.MaxValue, maxX = float.MinValue;
+            float minZ = float.MaxValue, maxZ = float.MinValue;
+            foreach (Vector3 point in points)
+            {
+                minX = Mathf.Min(minX, point.x);
+                maxX = Mathf.Max(maxX, point.x);
+                minZ = Mathf.Min(minZ, point.z);
+                maxZ = Mathf.Max(maxZ, point.z);
+            }
+
+            var center = new Vector3((minX + maxX) * 0.5f, 0f, (minZ + maxZ) * 0.5f);
+
+            float halfDepth = (maxZ - minZ) * 0.5f;
+            float halfWidth = (maxX - minX) * 0.5f;
 
             // 세로는 size가 그대로, 가로는 화면 비율로 나눈 값이 필요한 size가 된다.
             float required = Mathf.Max(halfDepth, halfWidth / targetCamera.aspect) + focusMargin;
-            targetCamera.orthographicSize = Mathf.Clamp(required, minSize, maxSize);
+            float size = Mathf.Clamp(required, minSize, maxSize);
+
+            if (grow && size < targetCamera.orthographicSize)
+            {
+                size = targetCamera.orthographicSize;
+            }
+
+            targetCamera.orthographicSize = size;
 
             Vector3 position = targetCamera.transform.position;
             targetCamera.transform.position = new Vector3(center.x, position.y, center.z);

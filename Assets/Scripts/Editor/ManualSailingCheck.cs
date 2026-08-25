@@ -334,11 +334,18 @@ namespace ProjectCargo.VoyageEditor
                 return;
             }
 
+            // ① 항로 위에 있으면 마커가 없어야 한다.
+            //
+            // 항로를 먼저 되돌리고 그다음에 미니맵을 잡는다. 순서가 중요하다 —
+            // 지도 배율이 계약(항로)에서 나오므로, 항로가 바뀌면 화각도 다시 잡아야 한다.
+            // 앞선 판정이 항로 시작점을 옮겨 놓은 상태라, 먼저 잡으면 짧아진 항로에 맞춘
+            // 화각을 들고 있다가 ResetToStart로 항로가 원래 길이로 돌아오면서 배가 화각
+            // 밖에 놓인다. 재생에서는 MinimapView.LateUpdate가 이 따라잡기를 한다.
+            ship.ResetToStart();
+
             // 미니맵이 보이는 상태로 만든다. 에디터에서는 Start가 안 돌아 직접 맞춘다.
             minimap.Collapse(instant: true);
 
-            // ① 항로 위에 있으면 마커가 없어야 한다.
-            ship.ResetToStart();
             marker.Refresh();
             bool hiddenOnRoute = !marker.IsShowing;
 

@@ -24,8 +24,6 @@ namespace ProjectCargo.Voyage
         public float size = 260f;
         public float margin = 16f;
 
-        [Tooltip("미니맵일 때의 orthographic size. 항로 전체가 정사각형 안에 들어와야 한다")]
-        public float minimapOrthoSize = 1525f;
 
         /// <summary>지금 전체 화면 지도인지.</summary>
         public bool IsExpanded { get; private set; }
@@ -70,7 +68,10 @@ namespace ProjectCargo.Voyage
 
         private void LateUpdate()
         {
+            // 사각형이 먼저다. 화각 계산이 카메라 화면비를 읽으므로, 사각형이 정해지기 전에
+            // 잡으면 잘못된 비율로 셈한다.
             ApplyRect();
+            KeepRouteFramed();
             HandleClick();
         }
 
@@ -120,6 +121,51 @@ namespace ProjectCargo.Voyage
             // 미니맵에서는 조작을 막는다. 클릭은 확대에만 쓴다.
             mapController.inputEnabled = false;
         }
+
+        /// <summary>
+        /// 접힌 채로 항로가 바뀌면 따라 잡는다.
+        ///
+        /// 사람이 경유점을 끄는 동안에는 안 탄다 — 편집은 지도를 펼쳐야 되고, 펼친 동안
+        /// 카메라는 플레이어 것이다. 여기 걸리는 것은 게임이 항로를 바꾸는 경우다.
+        ///
+        /// 항구가 바뀌었으면 새 계약이므로 통째로 다시 잡는다. 같은 계약 안에서 항로만
+        /// 바뀐 것이면 넓히기만 한다 — 미니맵이 스스로 줄었다 늘었다 하면 눈이 그걸 쫓게 된다.
+        /// </summary>
+        private void KeepRouteFramed()
+        {
+            if (IsExpanded || route == null || mapController == null)
+            {
+                return;
+            }
+
+            bool sameContract = route.origin == framedOrigin && route.destination == framedDestination;
+            if (sameContract && Mathf.Approximately(route.Distance, framedDistance)
+                && route.waypoints.Count == framedWaypoints)
+            {
+                return;
+            }
+
+            mapController.FocusRoute(grow: sameContract);
+            RememberRoute();
+        }
+
+        private void RememberRoute()
+        {
+            if (route == null)
+            {
+                return;
+            }
+
+            framedOrigin = route.origin;
+            framedDestination = route.destination;
+            framedDistance = route.Distance;
+            framedWaypoints = route.waypoints.Count;
+        }
+
+        private PortMarker framedOrigin;
+        private PortMarker framedDestination;
+        private float framedDistance = -1f;
+        private int framedWaypoints = -1;
 
         private void HandleClick()
         {
@@ -193,19 +239,19 @@ namespace ProjectCargo.Voyage
             IsExpanded = false;
             viewDirector?.SetManualExpanded(false);
 
-            if (camera != null)
-            {
-                camera.orthographicSize = minimapOrthoSize;
-
-                if (route != null)
-                {
-                    Vector3 center = (route.StartPoint + route.EndPoint) * 0.5f;
-                    Vector3 position = camera.transform.position;
-                    camera.transform.position = new Vector3(center.x, position.y, center.z);
-                }
-            }
-
+            // 사각형을 **먼저** 미니맵 크기로 되돌린다. 화각 계산이 카메라 화면비를 쓰는데,
+            // 접기 전에는 그게 전체 화면 비율(예: 1.33)이라 가로가 그만큼 넉넉하다고 셈한다.
+            // 그 상태로 잡으면 정사각형(1.00)으로 줄어드는 순간 가로가 잘려 항구가 밖으로 나간다.
+            // 실제로 Singapore→Colombo에서 1525가 아니라 1193으로 잡혀 출발항이 잘렸다.
             ApplyRect();
+
+            // 접는 순간이 곧 편집이 끝나는 때다. 여기서 다시 잡으면 크게 우회했다가 경유점을
+            // 지운 뒤에도 배율이 원래대로 돌아온다 — 한 번 넓어진 채 영영 남지 않는다.
+            //
+            // 펼친 지도는 건드리지 않는다. 그쪽 카메라는 플레이어 것이다. 확대해 놓은 것을
+            // 화면이 도로 끌어당기면, 우회 구간이 화각 밖으로 나가는 것보다 나쁘다.
+            mapController.FocusRoute();
+            RememberRoute();
 
             if (!instant)
             {

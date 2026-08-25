@@ -283,7 +283,6 @@ namespace ProjectCargo.VoyageEditor
         // orthographic size도 그만큼 필요하다(세로 ±308은 여유롭게 들어간다).
         private const float MinimapSize = 260f;
         private const float MinimapMargin = 16f;
-        private const float MinimapOrthoSize = 1330f + CameraFocusMargin;   // 1525
         private const float MinimapCameraDepth = 10f;
 
         private const float CameraMinSize = 20f * VisualScale;                    // 419.17
@@ -539,7 +538,6 @@ namespace ProjectCargo.VoyageEditor
             minimap.session = combatSession;
             minimap.size = MinimapSize;
             minimap.margin = MinimapMargin;
-            minimap.minimapOrthoSize = MinimapOrthoSize;
 
             // A/D를 잡아 자동 항행과 수동 조종을 가른다. 방향 자체는 바다 무대의 조타가 들고 있다.
             SailingControl sailing = systemsObject.AddComponent<SailingControl>();
