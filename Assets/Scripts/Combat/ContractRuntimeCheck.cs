@@ -325,10 +325,22 @@ namespace ProjectCargo.Combat
                        $"{ContractLedger.FormatAmount(-ledger.RaidLoss)}",
                        panel.summary.TotalRaided > 0);
 
-                // 수리비는 깎는 쪽이 없어 0이어야 한다. 폭풍이 들어오면 여기가 움직인다.
-                Debug.Log($"[계약런타임] 수리비 — 선체 손상 {panel.summary.TotalHullDamage:F1} → " +
-                          $"{ContractLedger.FormatAmount(-ledger.Repair)} " +
-                          $"({(Mathf.Approximately(ledger.Repair, 0f) ? "손상원 없음" : "손상원이 생겼다")})");
+                // 지금 선체를 깎는 것은 폭풍뿐이다. 게임 코드에서 TakeHullDamage를 부르는 자리가
+                // StormRun 하나다 — 해적은 화물을 약탈할 뿐 배를 부수지 않는다.
+                //
+                // 기획에는 실패 시 "화물 상실 + 큰 수리비"가 있으니 언젠가 바뀔 자리다.
+                // 바뀌는 순간 여기서 걸리게 해 둔다. 조용히 바뀌면 수리비를 폭풍만으로
+                // 계산하는 RepairCostCheck의 모형이 실제보다 적게 잡게 되고, 그 위에서
+                // 잡은 균형은 전부 어긋난 값 위에 서게 된다.
+                float combatDamage = panel.summary.TotalHullDamage - panel.summary.StormHullDamage;
+                Debug.Log($"[계약런타임] 수리비 — 선체 손상 {panel.summary.TotalHullDamage:F1} " +
+                          $"(폭풍 {panel.summary.StormHullDamage:F1} / 그 밖 {combatDamage:F1}) → " +
+                          $"{ContractLedger.FormatAmount(-ledger.Repair)}");
+
+                Report($"선체를 깎는 것은 폭풍뿐이다 — 약탈 {panel.summary.TotalRaided}회를 겪고도 " +
+                       $"폭풍 밖 손상 {combatDamage:F1} " +
+                       "(전투가 선체를 깎기 시작하면 여기서 걸린다. 그때는 수리비 모형을 함께 고칠 것)",
+                       Mathf.Approximately(combatDamage, 0f));
 
                 // 색 규칙: 수입 흰색, 지출 붉은색, 순수익은 부호에 따라.
                 string labels = panel.BuildLedgerColumn(amounts: false);
