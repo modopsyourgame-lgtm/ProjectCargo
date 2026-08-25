@@ -338,12 +338,16 @@ namespace ProjectCargo.Combat
                 string wantedDestination = wanted.destination.portName;
                 string wantedCargo = wanted.cargoName;
 
-                port.Advance(port.inputDelay + 0.1f, pick, clicked: true);
-                Report($"한 번 누르면 확인을 기다린다 — 선택 {port.SelectedRow} / " +
-                       $"확인대기 {port.AwaitingConfirm}",
-                       port.SelectedRow == pick && port.AwaitingConfirm && port.Chosen == null);
+                port.Advance(port.inputDelay + 0.1f, pick, ContractSelectPanel.NoButton,
+                    true, ContractSelectPanel.Nav.None);
+                Report($"줄을 누르면 확인이 열린다 — 선택 {port.SelectedRow} / " +
+                       $"확인 {port.Confirming} / 기본 " +
+                       $"{(port.ConfirmChoice == ContractSelectPanel.ButtonNo ? "아니오" : "예")}",
+                       port.SelectedRow == pick && port.Confirming && port.Chosen == null
+                       && port.ConfirmChoice == ContractSelectPanel.ButtonNo);
 
-                port.Advance(port.inputDelay + 0.1f, pick, clicked: true);
+                port.Advance(port.inputDelay + 0.1f, ContractSelectPanel.NoRow,
+                    ContractSelectPanel.ButtonYes, true, ContractSelectPanel.Nav.None);
 
                 for (int i = 0; i < 5; i++)
                 {

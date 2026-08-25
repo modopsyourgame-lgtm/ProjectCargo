@@ -1070,6 +1070,10 @@ namespace ProjectCargo.VoyageEditor
         private const float ResultHintSize = 14f;
         private const float ResultBorder = 2f;
         private const string ResultPanelHex = "#0E2A47";
+
+        // 패널 배경의 불투명도. 두 패널이 같은 값을 쓴다는 것이 코드에서 보여야 한다 —
+        // 0.92f가 두 군데 적혀 있으면 한쪽만 고쳐져도 아무도 모른다.
+        private const float ResultPanelAlpha = 0.92f;
         private const string ResultAccentHex = "#FFA23A";
 
         // 수지 영역의 높이. 11줄에 순수익 한 줄이 1.7배라 넉넉히 잡는다.
@@ -1082,12 +1086,39 @@ namespace ProjectCargo.VoyageEditor
         //
         // 색과 테두리는 결과 패널과 같다. 같은 흐름에서 이어 뜨는 화면이라 다르게 할 이유가 없다.
         private const float SelectPanelWidth = 900f;
-        private const float SelectPanelHeight = 420f;
+        // 420이던 것을 404로 줄였다. 아래 절반이 비어 있었는데, 빈자리를 채울 것을 지어내는 대신
+        // 실제로 쓰는 만큼만 남긴다. 확인 문구와 단추가 들어갈 자리는 늘 비워 둔다 —
+        // 확인할 때만 커지면 화면이 튀고, 방금 보던 줄이 어디였는지 다시 찾아야 한다.
+        private const float SelectPanelHeight = 404f;
         private const float SelectTitleSize = 28f;
         private const float SelectDebtSize = 16f;
         private const float SelectRowSize = 18f;
         private const float SelectRowHeight = 34f;
-        private const float SelectRowsTop = 132f;
+
+        // 목록 위쪽 여백. 제목과 빚 줄 아래에서 머리글이 시작한다.
+        private const float SelectRowsTop = 102f;
+
+        // 머리글과 첫 계약 사이의 구분선. 기존 테두리색을 밝혀 쓴다 — 새 색을 만들지 않는다.
+        private const float SelectDividerTop = SelectRowsTop + SelectRowHeight + 16f;
+        private const float SelectDividerHeight = 1f;
+        private const float SelectDividerLighten = 0.35f;
+
+        // 안내/확인 문구와 예·아니오 단추.
+        private const float SelectHintTop = 318f;
+        private const float SelectButtonsTop = 350f;
+        private const float SelectButtonHeight = 28f;
+        private const float SelectButtonWidth = 96f;
+        private const float SelectButtonGap = 20f;
+        private const float SelectButtonSize = 18f;
+
+        /// <summary>
+        /// 테두리 안쪽의 높이. 패널 속 물건들은 전부 이 안에 놓인다.
+        ///
+        /// 바깥 높이로 자리를 잡으면 테두리 두께만큼 어긋난다. 글자는 위에서 붙으니 티가 안 나지만
+        /// 구분선처럼 1px짜리는 높이가 음수가 되어 아예 안 그려진다 — 실제로 그랬다.
+        /// 마우스 판정은 바깥 사각형 기준이라, 패널에 넘길 때 테두리만큼 더해 준다.
+        /// </summary>
+        private const float SelectInsideHeight = SelectPanelHeight - ResultBorder * 2f;
 
         /// <summary>열 일곱의 왼쪽 끝과 폭 (px). 표식·도착항·화물·거리·이송비·위험·폭풍.</summary>
         private static readonly (float Left, float Width, bool RightAligned)[] SelectColumns =
@@ -1404,42 +1435,19 @@ namespace ProjectCargo.VoyageEditor
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ConstantPixelSize;
             scaler.scaleFactor = 1f;
 
-            var borderObject = new GameObject("Panel", typeof(RectTransform));
-            borderObject.transform.SetParent(canvasObject.transform, false);
-
-            var borderRect = (RectTransform)borderObject.transform;
-            borderRect.anchorMin = new Vector2(0.5f, 0.5f);
-            borderRect.anchorMax = new Vector2(0.5f, 0.5f);
-            borderRect.pivot = new Vector2(0.5f, 0.5f);
-            borderRect.sizeDelta = new Vector2(SelectPanelWidth, SelectPanelHeight);
-            borderRect.anchoredPosition = Vector2.zero;
-
-            Image border = borderObject.AddComponent<Image>();
-            border.color = ParseColor(ResultAccentHex);
-            border.raycastTarget = false;
-
-            var backObject = new GameObject("Background", typeof(RectTransform));
-            backObject.transform.SetParent(borderObject.transform, false);
-
-            var backRect = (RectTransform)backObject.transform;
-            backRect.anchorMin = Vector2.zero;
-            backRect.anchorMax = Vector2.one;
-            backRect.offsetMin = new Vector2(ResultBorder, ResultBorder);
-            backRect.offsetMax = new Vector2(-ResultBorder, -ResultBorder);
-
             Color panelColor = ParseColor(ResultPanelHex);
-            panelColor.a = 0.92f;
+            panelColor.a = ResultPanelAlpha;
 
-            Image background = backObject.AddComponent<Image>();
-            background.color = panelColor;
-            background.raycastTarget = false;
+            GameObject borderObject = CreateFramedPanel(
+                canvasObject.transform, "Panel", SelectPanelWidth, SelectPanelHeight,
+                ParseColor(ResultAccentHex), panelColor, out GameObject backObject);
 
             TextMeshProUGUI title =
                 CreateUguiText(backObject.transform, "Title", SelectTitleSize, font);
             title.color = ParseColor(ResultAccentHex);
             title.alignment = TextAlignmentOptions.TopLeft;
             Stretch(title.rectTransform, ResultPanelPadding, ResultPanelPadding,
-                ResultPanelPadding, SelectPanelHeight - ResultPanelPadding - SelectTitleSize - 8f);
+                ResultPanelPadding, SelectInsideHeight - ResultPanelPadding - SelectTitleSize - 8f);
 
             TextMeshProUGUI debt =
                 CreateUguiText(backObject.transform, "Debt", SelectDebtSize, font);
@@ -1447,7 +1455,7 @@ namespace ProjectCargo.VoyageEditor
             debt.text = string.Empty;
             Stretch(debt.rectTransform, ResultPanelPadding, ResultPanelPadding,
                 ResultPanelPadding + SelectTitleSize + 12f,
-                SelectPanelHeight - ResultPanelPadding - SelectTitleSize - 12f - SelectDebtSize - 8f);
+                SelectInsideHeight - ResultPanelPadding - SelectTitleSize - 12f - SelectDebtSize - 8f);
 
             var columns = new List<TMP_Text>();
             for (int i = 0; i < SelectColumns.Length; i++)
@@ -1461,34 +1469,84 @@ namespace ProjectCargo.VoyageEditor
                     : TextAlignmentOptions.TopLeft;
                 column.text = string.Empty;
 
+                // 그려지는 줄 높이를 마우스 판정과 같은 값으로 맞춘다. 이게 어긋나 있었다 —
+                // 글꼴이 정한 줄 높이는 약 21px인데 판정은 34px로 세고 있어서,
+                // 넷째 줄을 눌러도 둘째 줄이 잡혔다. 검사는 줄 번호를 직접 넘겨 부르니
+                // 아무 말도 안 했다. 사람만 틀리는 자리였다.
+                column.lineSpacing = LineSpacingFor(font, SelectRowSize, SelectRowHeight);
+
                 float leftPad = ResultPanelPadding + left;
                 float rightPad = SelectPanelWidth - leftPad - width;
 
                 Stretch(column.rectTransform, leftPad, rightPad, SelectRowsTop,
-                    SelectPanelHeight - SelectRowsTop - SelectRowHeight * 5f);
+                    SelectInsideHeight - SelectRowsTop
+                    - SelectRowHeight * (ContractSelectPanel.HeaderLines + ContractBoard.SlotCount));
 
                 columns.Add(column);
             }
 
+            // 머리글과 첫 계약을 가른다. 전에는 머리글이 계약 줄과 똑같이 생겨서
+            // 첫 줄을 계약으로 읽고 세는 일이 생겼다. 새 색을 만들지 않고 테두리색을 밝혀 쓴다.
+            var dividerObject = new GameObject("Header Divider", typeof(RectTransform));
+            dividerObject.transform.SetParent(backObject.transform, false);
+            Stretch((RectTransform)dividerObject.transform,
+                ResultPanelPadding, ResultPanelPadding, SelectDividerTop,
+                SelectInsideHeight - SelectDividerTop - SelectDividerHeight);
+
+            Image divider = dividerObject.AddComponent<Image>();
+            divider.color = Color.Lerp(ParseColor(ResultAccentHex), Color.white, SelectDividerLighten);
+            divider.raycastTarget = false;
+
             TextMeshProUGUI hint =
                 CreateUguiText(backObject.transform, "Hint", ResultHintSize, font);
-            hint.alignment = TextAlignmentOptions.BottomLeft;
-            Stretch(hint.rectTransform, ResultPanelPadding, ResultPanelPadding,
-                SelectPanelHeight - ResultPanelPadding - ResultHintSize - 8f, ResultPanelPadding);
+            hint.alignment = TextAlignmentOptions.TopLeft;
+            Stretch(hint.rectTransform, ResultPanelPadding, ResultPanelPadding, SelectHintTop,
+                SelectInsideHeight - SelectHintTop - ResultHintSize - 8f);
+
+            // 예 / 아니오. 확인 중에만 글자가 들어가고, 자리는 늘 비워 둔다.
+            TextMeshProUGUI yes = CreateSelectButton(backObject.transform, "Yes", 0, font);
+            TextMeshProUGUI no = CreateSelectButton(backObject.transform, "No", 1, font);
 
             ContractSelectPanel panel = systemsObject.AddComponent<ContractSelectPanel>();
             panel.panelRoot = borderObject;
             panel.titleText = title;
             panel.debtText = debt;
             panel.hintText = hint;
+            panel.yesText = yes;
+            panel.noText = no;
             panel.columnTexts = columns;
             panel.board = board;
             panel.funds = funds;
-            panel.rowsTop = SelectRowsTop;
+            // 마우스 판정은 패널 바깥 사각형에서 재고, 글자는 테두리 안쪽에 놓인다.
+            // 그 두께를 더하지 않으면 판정 사각형이 그려진 줄보다 위로 밀린다.
+            panel.rowsTop = SelectRowsTop + ResultBorder;
             panel.rowHeight = SelectRowHeight;
+            panel.buttonsTop = SelectButtonsTop + ResultBorder;
+            panel.buttonHeight = SelectButtonHeight;
+            panel.buttonsLeft = ResultPanelPadding + ResultBorder;
+            panel.buttonWidth = SelectButtonWidth;
+            panel.buttonGap = SelectButtonGap;
 
             borderObject.SetActive(false);
             return panel;
+        }
+
+        /// <summary>
+        /// 확인 단추 하나. 패널이 마우스 위치를 가를 때 쓰는 수와 <b>같은 상수</b>로 놓는다 —
+        /// 그림과 사각형이 따로 놀면 눌리는 자리와 보이는 자리가 어긋난다.
+        /// </summary>
+        private static TextMeshProUGUI CreateSelectButton(
+            Transform parent, string name, int index, TMP_FontAsset font)
+        {
+            TextMeshProUGUI text = CreateUguiText(parent, name, SelectButtonSize, font);
+            text.alignment = TextAlignmentOptions.MidlineLeft;
+            text.text = string.Empty;
+
+            float left = ResultPanelPadding + (SelectButtonWidth + SelectButtonGap) * index;
+            Stretch(text.rectTransform, left, SelectPanelWidth - left - SelectButtonWidth,
+                SelectButtonsTop, SelectInsideHeight - SelectButtonsTop - SelectButtonHeight);
+
+            return text;
         }
 
         private static ContractLedger CreateContractResultPanel(
@@ -1504,36 +1562,12 @@ namespace ProjectCargo.VoyageEditor
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ConstantPixelSize;
             scaler.scaleFactor = 1f;
 
-            // 테두리를 별도 이미지로 두고 그 안에 본체를 넣는다. Image만으로는 외곽선이 안 나온다.
-            var borderObject = new GameObject("Panel", typeof(RectTransform));
-            borderObject.transform.SetParent(canvasObject.transform, false);
-
-            var borderRect = (RectTransform)borderObject.transform;
-            borderRect.anchorMin = new Vector2(0.5f, 0.5f);
-            borderRect.anchorMax = new Vector2(0.5f, 0.5f);
-            borderRect.pivot = new Vector2(0.5f, 0.5f);
-            borderRect.sizeDelta = new Vector2(ResultPanelWidth, ResultPanelHeight);
-            borderRect.anchoredPosition = Vector2.zero;
-
-            Image border = borderObject.AddComponent<Image>();
-            border.color = ParseColor(ResultAccentHex);
-            border.raycastTarget = false;
-
-            var backObject = new GameObject("Background", typeof(RectTransform));
-            backObject.transform.SetParent(borderObject.transform, false);
-
-            var backRect = (RectTransform)backObject.transform;
-            backRect.anchorMin = Vector2.zero;
-            backRect.anchorMax = Vector2.one;
-            backRect.offsetMin = new Vector2(ResultBorder, ResultBorder);
-            backRect.offsetMax = new Vector2(-ResultBorder, -ResultBorder);
-
             Color panelColor = ParseColor(ResultPanelHex);
-            panelColor.a = 0.92f;
+            panelColor.a = ResultPanelAlpha;
 
-            Image background = backObject.AddComponent<Image>();
-            background.color = panelColor;
-            background.raycastTarget = false;
+            GameObject borderObject = CreateFramedPanel(
+                canvasObject.transform, "Panel", ResultPanelWidth, ResultPanelHeight,
+                ParseColor(ResultAccentHex), panelColor, out GameObject backObject);
 
             TextMeshProUGUI title = CreateUguiText(backObject.transform, "Title", ResultTitleSize, font);
             title.color = ParseColor(ResultAccentHex);
@@ -1677,6 +1711,100 @@ namespace ProjectCargo.VoyageEditor
         private static string GetPath(Transform target)
         {
             return target.parent == null ? target.name : $"{GetPath(target.parent)}/{target.name}";
+        }
+
+        /// <summary>
+        /// 테두리를 네 조각으로 두르고 그 안에 배경을 놓는다.
+        ///
+        /// 전에는 테두리 Image가 패널 사각형을 통째로 채우고 그 위에 배경을 2px 안쪽으로 얹었다.
+        /// 그러면 배경의 투명도 8%가 바다가 아니라 <b>주황 테두리</b> 위에서 섞인다.
+        /// 렌더링이 Linear 색공간이라 그 8%가 그냥 8%가 아니다 — 주황(#FFA23A)의 빨강은
+        /// 선형에서 1.0이고, 0.08을 sRGB로 되돌리면 82가 된다.
+        ///
+        /// 그래서 #0E2A47(14,42,71)로 칠한 자리가 화면에서는 (81,63,70) 회갈색으로 그려졌다.
+        /// 코드 값이 틀린 게 아니라 뒤에 무엇이 있느냐가 틀렸던 것이고, 결과 패널도 같은
+        /// 구조라 똑같이 그랬다. sRGB로 섞였다면 (33,52,70)이라 거의 티가 안 났을 것이다.
+        ///
+        /// 네 조각으로 두르면 배경 뒤에 아무것도 없어, 적힌 대로 바다 위에서 92%로 섞인다.
+        /// </summary>
+        private static GameObject CreateFramedPanel(
+            Transform parent, string name, float width, float height,
+            Color frameColor, Color backColor, out GameObject background)
+        {
+            var root = new GameObject(name, typeof(RectTransform));
+            root.transform.SetParent(parent, false);
+
+            var rootRect = (RectTransform)root.transform;
+            rootRect.anchorMin = new Vector2(0.5f, 0.5f);
+            rootRect.anchorMax = new Vector2(0.5f, 0.5f);
+            rootRect.pivot = new Vector2(0.5f, 0.5f);
+            rootRect.sizeDelta = new Vector2(width, height);
+            rootRect.anchoredPosition = Vector2.zero;
+
+            background = new GameObject("Background", typeof(RectTransform));
+            background.transform.SetParent(root.transform, false);
+
+            var backRect = (RectTransform)background.transform;
+            backRect.anchorMin = Vector2.zero;
+            backRect.anchorMax = Vector2.one;
+            backRect.offsetMin = new Vector2(ResultBorder, ResultBorder);
+            backRect.offsetMax = new Vector2(-ResultBorder, -ResultBorder);
+
+            Image back = background.AddComponent<Image>();
+            back.color = backColor;
+            back.raycastTarget = false;
+
+            CreateFrameEdge(root.transform, "Edge Top", frameColor,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f),
+                new Vector2(0f, ResultBorder));
+            CreateFrameEdge(root.transform, "Edge Bottom", frameColor,
+                new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f),
+                new Vector2(0f, ResultBorder));
+            CreateFrameEdge(root.transform, "Edge Left", frameColor,
+                new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(0f, 0.5f),
+                new Vector2(ResultBorder, 0f));
+            CreateFrameEdge(root.transform, "Edge Right", frameColor,
+                new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(1f, 0.5f),
+                new Vector2(ResultBorder, 0f));
+
+            return root;
+        }
+
+        private static void CreateFrameEdge(
+            Transform parent, string name, Color color,
+            Vector2 anchorMin, Vector2 anchorMax, Vector2 pivot, Vector2 sizeDelta)
+        {
+            var edge = new GameObject(name, typeof(RectTransform));
+            edge.transform.SetParent(parent, false);
+
+            var rect = (RectTransform)edge.transform;
+            rect.anchorMin = anchorMin;
+            rect.anchorMax = anchorMax;
+            rect.pivot = pivot;
+            rect.sizeDelta = sizeDelta;
+            rect.anchoredPosition = Vector2.zero;
+
+            Image image = edge.AddComponent<Image>();
+            image.color = color;
+            image.raycastTarget = false;
+        }
+
+        /// <summary>
+        /// 한 줄이 정확히 rowHeight px를 차지하게 하는 TMP 줄 간격.
+        ///
+        /// TMP의 lineSpacing은 글꼴 크기에 대한 백분율로 <b>더해진다</b>. 그래서 글꼴이 정한
+        /// 줄 높이를 먼저 구하고 모자란 만큼만 더한다. 숫자를 눈으로 맞춰 넣으면 글꼴이나
+        /// 글자 크기가 바뀔 때 다시 어긋나고, 그때는 아무도 모른다.
+        /// </summary>
+        private static float LineSpacingFor(TMP_FontAsset font, float fontSize, float rowHeight)
+        {
+            if (font == null || font.faceInfo.pointSize <= 0)
+            {
+                return 0f;
+            }
+
+            float natural = font.faceInfo.lineHeight / (float)font.faceInfo.pointSize * fontSize;
+            return (rowHeight - natural) / fontSize * 100f;
         }
 
         private static Color ParseColor(string hex)
