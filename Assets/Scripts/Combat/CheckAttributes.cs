@@ -49,6 +49,29 @@ namespace ProjectCargo.Combat
     }
 
     /// <summary>
+    /// 씬 값이 코드 기본값과 <b>달라도 되는</b> 필드라는 표시.
+    ///
+    /// 유니티는 컴포넌트를 심는 순간 값을 직렬화하므로, 그 뒤 코드 기본값을 바꿔도 씬은
+    /// 안 바뀐다. 그래서 코드를 읽고 값을 안다고 믿으면 틀린다 — 실제로 조우 간격을
+    /// 코드값 890으로 읽고 계획을 세웠는데 씬은 548이었고, 그 탓에 "조우 상한은 안 물린다"는
+    /// 틀린 결론을 냈다.
+    ///
+    /// SceneDefaultsCheck가 그걸 잡는다. 다르게 두는 것이 맞는 필드는 여기 이유를 적어
+    /// 세는 데서 뺀다. <b>표시는 면제가 아니라 기록이다</b> — 왜 다른지가 안 남으면
+    /// 나중에 그게 의도인지 사고인지 구별할 수 없다.
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Field)]
+    public sealed class SceneOverridesAttribute : Attribute
+    {
+        public string Why { get; }
+
+        public SceneOverridesAttribute(string why)
+        {
+            Why = why;
+        }
+    }
+
+    /// <summary>
     /// 검사처럼 생겼지만 검사가 아니라는 표시. 재는 도구, 표를 내는 도구, 목록 자체가 여기 든다.
     ///
     /// 이유를 반드시 적게 한다. "검사가 아니다"라는 말만 남으면 나중에 그게 맞는지 되짚을 수 없고,

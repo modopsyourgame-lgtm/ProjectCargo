@@ -37,10 +37,10 @@ namespace ProjectCargo.Voyage
         public int baseEvents = 1;
 
         [Tooltip("구역 통과 거리 이만큼마다 조우가 하나 늘어난다 (km)")]
-        public float kilometresPerEvent = 890f;
+        public float kilometresPerEvent = 548f;
 
         [Tooltip("조우 횟수 상한")]
-        public int maxEvents = 4;
+        public int maxEvents = 5;
 
         /// <summary>통과 거리를 조우 수로 바꿀 때의 반올림 방식.</summary>
         public enum Rounding

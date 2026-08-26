@@ -226,7 +226,47 @@ namespace ProjectCargo.VoyageEditor
 
         private const float DangerKilometresPerEvent = 548f;
         private const int DangerBaseEvents = 1;
-        private const int DangerMaxEvents = 4;
+
+        /// <summary>
+        /// 항구 쌍 전수에서 구역 안을 가장 많이 지나는 거리 (km). Singapore–Chennai가 그 쌍이다.
+        ///
+        /// <b>이 값은 씬의 사본이다. 진실은 씬이다.</b> 여기 적힌 수를 읽고 세계를 안다고
+        /// 믿으면 안 된다 — 구역을 넓히거나 항구를 옮기면 씬 쪽이 올라가고 이 사본은 그대로다.
+        /// 방금 kilometresPerEvent에서 정확히 그 일을 겪었다(코드 890 / 씬 548).
+        ///
+        /// 그래서 손으로 맞추지 않는다. BalanceLeverSweep이 씬에서 다시 재서 이 사본과
+        /// 대조하고, 어긋나면 실패로 알린다. 사본을 두는 이유는 상한을 <b>씬을 굽기 전에</b>
+        /// 정해야 하기 때문이다 — 굽는 순간 이미 값이 정해져 있어야 한다.
+        /// </summary>
+        internal const float DangerWorstInsideKm = 1875f;
+
+        /// <summary>
+        /// 조우 상한.
+        ///
+        /// 상한이 왜 있느냐 — 한 계약에서 조우가 끝없이 늘어나면 전투만 하다 끝나고,
+        /// 정박·정산·다음 계약이라는 판의 뼈대가 무너진다. 시간 상한이지 위험 상한이 아니다.
+        ///
+        /// 그런데 상한이 <b>실제로 물리면</b> 뜻이 뒤집힌다. 그 구간부터는 구역을 더 지나도
+        /// 조우가 안 늘어 위험을 재는 자가 멈춘다 — 항구 화면의 "예상 조우"가 실제 노출을
+        /// 못 나타내고, 그 구간을 피할 이유도 사라진다.
+        /// 4였을 때 Singapore–Chennai에서 231 km가 그렇게 위험으로 안 세어지고 있었다.
+        ///
+        /// 그래서 근거 없는 상수로 두지 않는다. 씬에서 가장 많이 지나는 거리가 상한에 못 닿게
+        /// 도출한다. EventsFor가 base + floor(inside / km)를 자르므로, 안 물리려면
+        /// max > base + floor(worst / km) 여야 한다.
+        ///
+        /// 지금 값으로 1 + floor(1875 / 548) = 4 이므로 5다.
+        /// 구역을 넓혀 worst가 2192를 넘으면 6으로 올려야 하고, BalanceLeverSweep이 그때 걸린다.
+        ///
+        /// 마지막 +1이 여유 한 칸이다. 왜 하필 한 칸이냐 —
+        /// 조우 하나가 늘어나는 데 548 km가 필요하고, 지금 가장 위험한 계약과 그다음 사이의
+        /// 간격이 그보다 좁다. 여유가 0이면 "가장 위험한 계약이 곧 상한"이 되어, 구역을
+        /// 조금만 넓혀도 바로 물린다. 두 칸을 두면 상한이 시간 제동으로서의 뜻을 잃는다 —
+        /// 조우 6~7회짜리 계약이 실제로 나올 수 있게 되고, 그러면 전투만 하다 끝난다.
+        /// 한 칸은 "지금 최악에서 한 걸음 더"라는 뜻이고, 그 한 걸음이 548 km다.
+        /// </summary>
+        private static readonly int DangerMaxEvents =
+            DangerBaseEvents + Mathf.FloorToInt(DangerWorstInsideKm / DangerKilometresPerEvent) + 1;
         private const string DangerZoneHex = "#C23A3A";
         private const float DangerZoneAlpha = 0.2f;
 

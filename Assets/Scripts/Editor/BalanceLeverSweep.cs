@@ -501,6 +501,15 @@ namespace ProjectCargo.VoyageEditor
             Report($"조우 상한이 안 물린다 — 쌍 {pairs}개 중 상한에 닿는 것 {capped}개 " +
                    "(물리면 구역을 더 지나도 위험이 안 늘어 우회할 이유가 사라진다)",
                    pairs > 0 && capped == 0);
+
+            // 상한은 빌더가 든 사본(DangerWorstInsideKm)에서 도출된다. 그 사본이 씬과
+            // 어긋나면 상한이 엉뚱한 값에서 나온 것이고, 그건 kilometresPerEvent 890과
+            // 같은 자리다 — 코드를 읽고 세계를 안다고 믿게 되는 자리.
+            float copied = VoyageSceneBuilder.DangerWorstInsideKm;
+            Report($"상한을 도출한 사본이 씬과 맞는다 — 빌더 {copied:F0} km / 씬 {worstInside:F0} km " +
+                   $"({worstPair}) (사본은 씬을 굽기 전에 상한을 정하려고 두는 것이라, " +
+                   "어긋나면 상한이 엉뚱한 값에서 나온 것이다)",
+                   Mathf.Abs(copied - worstInside) < zone.kilometresPerEvent * 0.5f);
         }
 
         /// <summary>계약 하나가 겪는 조우 수의 평균. 항구 쌍 전수의 직진 기준이다.</summary>

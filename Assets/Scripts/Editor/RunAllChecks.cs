@@ -50,6 +50,7 @@ namespace ProjectCargo.VoyageEditor
             ("ContractDataCheck", ContractDataCheck.Run),
             ("ContractDrawCheck", ContractDrawCheck.Run),
             ("ContractSelectCheck", ContractSelectCheck.Run),
+            ("SceneDefaultsCheck", SceneDefaultsCheck.Run),
             ("RepairCostCheck", RepairCostCheck.Run),
             ("MapFramingCheck", MapFramingCheck.Run),
             ("UiRenderCheck", UiRenderCheck.Run),
