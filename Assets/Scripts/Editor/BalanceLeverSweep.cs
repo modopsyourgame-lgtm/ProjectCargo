@@ -1,0 +1,554 @@
+using System.Collections.Generic;
+using ProjectCargo.Combat;
+using ProjectCargo.Voyage;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+
+namespace ProjectCargo.VoyageEditor
+{
+    /// <summary>
+    /// 5-4에서 만질 지렛대를 움직여 보고 어디가 따라 움직이는지 잰다.
+    ///
+    /// 따로따로 고치면 마지막 것을 고칠 때 첫 번째가 도로 깨진다. 그래서 고치기 전에
+    /// "이걸 움직이면 저게 얼마나 가는가"를 값으로 갖고 시작한다.
+    ///
+    ///   탈출 전수 — 폭풍이 걸리는 일곱 쌍 각각에서 중도 탈출이 얼마나 드는가.
+    ///               한 쌍(Singapore–Colombo)에서 +92 km라는 것만 알고 있었는데,
+    ///               그게 그 쌍의 배치 때문인지 어디서나 그런지는 몰랐다.
+    ///               쌍마다 크게 갈리면 이건 배치 문제가 섞인 것이고, 손상 모형만
+    ///               만져서는 안 된다.
+    ///
+    ///   연료 삼값 — $3.1 / $5.5 / $8.0에서 세 칸 경계가 어디로 가는가.
+    ///               비례 추정으로 적지 않는다. 최적화가 다른 항로를 찾으면 선형이 아닐 수 있다.
+    ///
+    /// 균형을 바꾸지 않는다. 재고 되돌려 놓는다.
+    ///
+    /// ── 이 측정이 내린 결론 ──────────────────────────────────────────────
+    ///
+    /// <b>탈출은 7쌍 전부에서 이긴다.</b> 추가 거리 +33~193 km(-$102~-$597)인데 통과 비용은
+    /// -$6,024~-$12,094다. 배치에 따라 갈리지 않는다 — 최소와 최대의 차이가 160 km뿐이다.
+    ///
+    /// 왜 그렇게 싼지도 값에 있다. 탈출 항로는 곧은 선에서 202~468 km 벗어나고 경유점을
+    /// 4~5개 쓴다 — 원 가장자리를 스치는 게 아니라 원을 제대로 돌아 나간다. 그런데도 추가
+    /// 거리가 작은 이유는 폭풍이 항로에 <b>비스듬히</b> 걸려 있어서, 옆으로 크게 비켜도
+    /// 진행 방향 손실이 작기 때문이다. 원을 옮겨도 이 성질은 남는다 — 배치가 아니라 구조다.
+    ///
+    /// 폭풍 둘을 지나는 쌍에서 하나만 피하는 갈래는 <b>죽은 선택지</b>다.
+    /// 하나 더 피하는 데 +91 km(-$282)면 되는데 그게 $5,741을 아낀다.
+    ///
+    /// 그래서 표 2(계속 통과 vs 중도 탈출)의 갈림은 이번 단계에서 만들지 않는다.
+    /// <b>폭풍은 미리 피하는 것으로 확정하고, 중도 탈출은 회수 수단이 아니라 정답이다.</b>
+    /// 표 1의 갈림(실력 70%)만 지킨다.
+    ///
+    /// 탈출에 손상을 확정 부과해 눌러 만드는 길은 고르지 않았다. 즉시 탈출은 아직 맞은 적이
+    /// 없는데 손상을 매기는 셈이라 설명이 안 된다. 숫자로 누르면 표가 맞아도 규칙이 거짓말을 한다.
+    ///
+    /// ── 이 측정이 드러낸 더 큰 것 (5-4 밖) ──────────────────────────────
+    ///
+    /// 폭풍 회피가 구조적으로 -$102~-$597이면, <b>폭풍은 선택이 아니라 부주의 세금이다.</b>
+    /// 계약의 48%에 폭풍이 걸리는데 항로를 한 번 만지면 사라진다.
+    ///
+    /// 폭풍이 뜻을 가지려면 미리 다 알 수 없어야 한다 — 늦게 드러나거나, 움직이거나,
+    /// 예보가 부정확하거나. 그때 표 2의 갈림은 눌러서 만드는 게 아니라 저절로 살아난다.
+    /// 어느 쪽이 이 게임에 맞는지는 값이 아니라 기획 판단이라 별도 계획으로 받는다.
+    ///
+    /// ── 폭풍과 위험구역이 같은 뿌리다 (5-4 밖) ──────────────────────────
+    ///
+    /// 폭풍 회피도 싸고(-$102~-$597) 위험구역 회피도 싸다(-$57 / -$422). 이유가 같다 —
+    /// 원이 항로에 비스듬히 걸려 있어 옆으로 비켜도 진행 손실이 작다.
+    /// <b>지도 위에 원만 놓고 직선을 긋는 구조에서는 회피가 늘 싸다.</b>
+    ///
+    /// 그러면 근본 지렛대는 단가가 아니라 항로를 좁히는 것이다. 육지와 해협이 길을 막으면
+    /// 비켜 갈 자리가 없어지고, 그때 회피가 처음으로 값을 갖는다.
+    /// 태국만·말라카 원 주석에 적어 둔 "육지 통행 제한이 들어오면 옮길 것"과 같은 뿌리다.
+    ///
+    /// 항목으로 세운다 — <b>회피가 싼 것은 단가 문제가 아니라 지도 구조 문제다.
+    /// 육지·해협이 항로를 제약하면 폭풍 표2 갈림과 세 칸 폭이 함께 살아난다.</b>
+    /// 폭풍 예측 불가능성 항목과 이 항목 중 어느 쪽이 먼저인지는 기획 판단으로 정한다.
+    /// </summary>
+    public static class BalanceLeverSweep
+    {
+        private const string VoyageScenePath = "Assets/Scenes/Voyage.unity";
+
+        /// <summary>
+        /// 탈출로로 칠 폭풍 통과 한계 (km). 사실상 완전 탈출이다.
+        /// StormBalanceCheck가 쓰는 사다리의 가장 빡빡한 칸과 같은 값이다.
+        /// </summary>
+        private const float EscapeInsideKm = 1f;
+
+        /// <summary>
+        /// 전수를 도는 재시작 수. 일곱 쌍을 균형 검사와 같은 깊이로 돌면 45분이 넘는다.
+        /// 얕게 돌되, 가장 싼 쌍과 가장 비싼 쌍은 깊이로 한 번 더 재서 값이 안 움직이는지 본다 —
+        /// 얕은 탐색은 값을 부풀리는 쪽으로 틀리고, 이번 세션에서 그걸로 한 번 데었다.
+        /// </summary>
+        private static readonly int SweepRestarts = RouteOptimizer.BalanceRestarts / 4;
+
+        /// <summary>재 볼 연료 단가. 지금 값과 유지비 개념이 돌아오는 값 둘.</summary>
+        private static readonly float[] FuelRates = { 3.1f, 5.5f, 8.0f };
+
+        /// <summary>이보다 폭풍을 많이 지나면 원 둘을 지나는 것으로 본다 (한 원이 약 670 km).</summary>
+        private const float TwoStormKm = 1000f;
+
+        /// <summary>
+        /// 약탈 분포를 잴 판 수.
+        ///
+        /// 30판에서 1.27척이 나왔는데 그 값으로 균형을 판단했다가 표본 부족이 드러난 적이 있다.
+        /// 분포(흔들림)를 보려면 평균을 낼 때보다 더 많이 돌려야 한다.
+        /// </summary>
+        private const int RaidTrials = 120;
+
+        private static int failures;
+
+        /// <summary>FuelSweep이 잰 거리. 칸 폭 판정이 같은 실행의 값을 쓰게 한다.</summary>
+        private static float measuredContractKm;
+        private static float measuredPartialKm;
+        private static float measuredFullKm;
+
+        [MenuItem("Tools/Voyage/Run Balance Lever Sweep (느림)")]
+        public static void Run()
+        {
+            failures = 0;
+            EditorSceneManager.OpenScene(VoyageScenePath, OpenSceneMode.Single);
+
+            var route = Object.FindFirstObjectByType<VoyageRoute>();
+            var storm = Object.FindFirstObjectByType<StormZone>();
+            var zone = Object.FindFirstObjectByType<DangerZone>();
+            var trigger = Object.FindFirstObjectByType<StormTrigger>();
+            var ledger = Object.FindFirstObjectByType<ContractLedger>();
+            var registry = Object.FindFirstObjectByType<PortRegistry>();
+            var editor = Object.FindFirstObjectByType<RouteEditor>();
+
+            if (route == null || storm == null || zone == null || trigger == null
+                || ledger == null || registry == null || editor == null)
+            {
+                Debug.LogError("[지렛대] 구성 누락");
+                failures++;
+                return;
+            }
+
+            EscapeSweep(route, storm, trigger, ledger, registry, editor);
+            FuelSweep(route, zone, ledger, editor);
+
+            // 칸 폭 판정에 쓸 값을 항해 쪽 장면이 열려 있는 동안 먼저 챙긴다.
+            float partialCost = ledger.DetourCostFor(measuredPartialKm - measuredContractKm);
+            float fullCost = ledger.DetourCostFor(measuredFullKm - measuredContractKm);
+            float raidLoss = ledger.RaidLossPerEvent;
+            float events = AverageEvents(route, zone, registry);
+
+            // 세 칸 경계의 최소 폭을 정하려면 약탈이 판마다 얼마나 흔들리는지를 알아야 한다.
+            // 이 검사가 바다 무대를 열므로 항해 쪽 측정을 다 마친 뒤에 부른다.
+            float deviation = BoardingCheck.MeasureRaidSpread(RaidTrials);
+
+            CheckTierWidth(partialCost, fullCost, raidLoss, events, deviation);
+
+            Debug.Log($"[지렛대] 끝 — 실패 {failures}건");
+        }
+
+        /// <summary>폭풍이 걸리는 쌍마다 중도 탈출이 얼마나 드는지.</summary>
+        private static void EscapeSweep(
+            VoyageRoute route, StormZone storm, StormTrigger trigger,
+            ContractLedger ledger, PortRegistry registry, RouteEditor editor)
+        {
+            PortMarker savedOrigin = route.origin;
+            PortMarker savedDestination = route.destination;
+
+            var stormy = new List<(PortMarker A, PortMarker B, float StormKm)>();
+            for (int a = 0; a < registry.ports.Count; a++)
+            {
+                for (int b = a + 1; b < registry.ports.Count; b++)
+                {
+                    route.origin = registry.ports[a];
+                    route.destination = registry.ports[b];
+                    route.ClearWaypoints();
+
+                    float stormKm = storm.MeasureInside(route.Points);
+                    if (stormKm > 0f)
+                    {
+                        stormy.Add((registry.ports[a], registry.ports[b], stormKm));
+                    }
+                }
+            }
+
+            Debug.Log($"[지렛대] 탈출 전수 — 폭풍이 걸리는 쌍 {stormy.Count}개 / " +
+                      $"재시작 {SweepRestarts} (균형 {RouteOptimizer.BalanceRestarts}의 1/4)");
+
+            var rows = new List<(string Pair, float Km, float StormKm, float CrossCost,
+                                 float EscapeKm, float EscapeCost, float Gain)>();
+            int found = 0;
+
+            foreach ((PortMarker a, PortMarker b, float stormKm) in stormy)
+            {
+                route.origin = a;
+                route.destination = b;
+                route.ClearWaypoints();
+
+                float contractKm = route.ContractDistance;
+                float crossCost = stormKm * trigger.damagePerInsideKm * ledger.repairPerHullDamage;
+
+                List<Vector3> escape = RouteOptimizer.Minimise(
+                    route, () => storm.MeasureInside(route.Points), EscapeInsideKm,
+                    editor.maxWaypoints, restarts: SweepRestarts);
+
+                float escapeKm = float.PositiveInfinity;
+                float swing = 0f;
+                int marks = 0;
+                if (escape != null)
+                {
+                    route.SetWaypoints(escape);
+                    escapeKm = route.Distance;
+                    swing = MaxSwing(route);
+                    marks = escape.Count;
+                    found++;
+                }
+
+                route.ClearWaypoints();
+
+                // 항로가 어떻게 생겼는지. 폭풍 원 가장자리를 스치는 것과 크게 우회하는 것은
+                // 추가 거리가 비슷해도 뜻이 다르다 — 앞은 배치가 만든 우연이고 뒤는 선택이다.
+                Debug.Log($"[지렛대]     {a.portName}–{b.portName} 탈출 항로 — " +
+                          $"경유점 {marks}개 / 곧은 선에서 최대 {swing:F0} km 벗어남");
+
+                // 폭풍을 둘 지나는 쌍에서는 하나만 피하는 갈래가 있는지 본다.
+                // 있으면 그건 지금 균형표(계속 통과 vs 완전 탈출)에 안 잡혀 있는 셋째 갈래다.
+                if (stormKm > TwoStormKm)
+                {
+                    float half = stormKm * 0.5f;
+                    List<Vector3> partial = RouteOptimizer.Minimise(
+                        route, () => storm.MeasureInside(route.Points), half,
+                        editor.maxWaypoints, restarts: SweepRestarts);
+
+                    if (partial != null)
+                    {
+                        route.SetWaypoints(partial);
+                        float partialKm = route.Distance;
+                        float leftStorm = storm.MeasureInside(route.Points);
+                        route.ClearWaypoints();
+
+                        float partialCost = ledger.DetourCostFor(partialKm - contractKm)
+                                            + leftStorm * trigger.damagePerInsideKm
+                                              * ledger.repairPerHullDamage;
+
+                        Debug.Log($"[지렛대]     {a.portName}–{b.portName} 폭풍 하나만 피하기 — " +
+                                  $"+{partialKm - contractKm:F0} km / 남은 폭풍 {leftStorm:F0} km / " +
+                                  $"합계 {ContractLedger.FormatAmount(-partialCost)} " +
+                                  $"(전부 피하면 {ContractLedger.FormatAmount(-(escapeKm - contractKm) * ledger.fuelPerKm)}, " +
+                                  $"그냥 통과 {ContractLedger.FormatAmount(-crossCost)})");
+                    }
+                    else
+                    {
+                        route.ClearWaypoints();
+                        Debug.Log($"[지렛대]     {a.portName}–{b.portName} 폭풍 하나만 피하기 — 못 찾음");
+                    }
+                }
+
+                float extra = escapeKm - contractKm;
+                float escapeCost = float.IsInfinity(escapeKm)
+                    ? float.PositiveInfinity
+                    : ledger.DetourCostFor(extra);
+
+                rows.Add(($"{a.portName}–{b.portName}", contractKm, stormKm, crossCost,
+                          extra, escapeCost, crossCost - escapeCost));
+            }
+
+            rows.Sort((x, y) => y.Gain.CompareTo(x.Gain));
+
+            foreach ((string pair, float km, float stormKm, float crossCost,
+                      float extra, float escapeCost, float gain) in rows)
+            {
+                Debug.Log($"[지렛대]   {pair,-22} {km,6:F0} km / 폭풍 {stormKm,5:F0} km / " +
+                          $"통과 {ContractLedger.FormatAmount(-crossCost),9} / " +
+                          $"탈출 +{extra,5:F0} km {ContractLedger.FormatAmount(-escapeCost),8} / " +
+                          $"탈출이 버는 것 {ContractLedger.FormatAmount(gain),9}");
+            }
+
+            Report($"폭풍 쌍 전부에서 탈출 경로를 찾았다 — {stormy.Count}쌍 중 {found}개",
+                   stormy.Count > 0 && found == stormy.Count);
+
+            // 쌍마다 크게 갈리면 배치 문제가 섞인 것이고, 손상 모형만 만져서는 안 된다.
+            float cheapest = float.MaxValue;
+            float dearest = float.MinValue;
+            foreach ((string _, float _2, float _3, float _4, float extra, float _6, float _7) in rows)
+            {
+                cheapest = Mathf.Min(cheapest, extra);
+                dearest = Mathf.Max(dearest, extra);
+            }
+
+            Debug.Log($"[지렛대] 탈출 추가 거리 — 최소 +{cheapest:F0} km / 최대 +{dearest:F0} km / " +
+                      $"차이 {dearest - cheapest:F0} km");
+
+            // 얕은 탐색은 값을 부풀리는 쪽으로 틀린다. 양 끝만 깊이로 다시 재서
+            // 400이 1600과 같은 답을 내는지 본다 — 다르면 위 표 전체를 믿을 수 없다.
+            CheckDepth(route, storm, editor, registry, rows[0].Pair);
+            CheckDepth(route, storm, editor, registry, rows[rows.Count - 1].Pair);
+
+            int escapeWins = 0;
+            foreach ((string _, float _2, float _3, float _4, float _5, float _6, float gain) in rows)
+            {
+                if (gain > 0f)
+                {
+                    escapeWins++;
+                }
+            }
+
+            // 지금은 전부 탈출이 이긴다고 본다. 그게 표 2에 갈림이 없는 이유다.
+            // 어느 쌍에서든 통과가 이기기 시작하면 그건 배치가 갈림을 만들어 냈다는 뜻이므로
+            // 판정이 아니라 값으로 남긴다 — 여기서 실패로 세면 5-4가 끝날 때까지 계속 빨갛다.
+            Debug.Log($"[지렛대] 탈출이 이기는 쌍 — {rows.Count}쌍 중 {escapeWins}개 " +
+                      $"(전부면 표 2에 갈림이 없다는 뜻)");
+
+            route.origin = savedOrigin;
+            route.destination = savedDestination;
+            route.ClearWaypoints();
+        }
+
+        /// <summary>
+        /// 세 칸 중 가운데 칸을 플레이어가 <b>겨냥할 수 있는지</b>.
+        ///
+        /// 지금까지는 경계 값(0.046 / 0.007)만 찍고 판정을 안 했다. 그런데 값이 있다는 것과
+        /// 겨냥할 수 있다는 것은 다르다. 약탈은 정수로 나오고(0·1·2척) 판마다 흔들리는데,
+        /// 칸 폭이 그 흔들림보다 좁으면 한 판 운으로 칸이 통째로 넘어간다.
+        /// 그건 선택지가 아니라 운이다.
+        ///
+        /// 최소 폭을 감으로 잡지 않는다. 같은 실행에서 잰 약탈 흔들림을 계약당 조우 수의
+        /// 제곱근으로 나눠 "이벤트당 약탈"의 판별 가능한 폭으로 옮긴다.
+        ///
+        /// <b>지금 이 판정은 실패한다.</b> 그리고 5-4 안에서 통과시킬 방법이 없다 —
+        /// 칸 폭을 그만큼 벌리려면 우회 비용이 지금의 몇 배여야 하는데, 연료로도 배치로도
+        /// 이 규모에서는 안 나온다. 그래도 남긴다. 미루면 이 칸이 겨냥 불가능하다는 사실이
+        /// 아무 데도 안 남고, 나중에 누가 "부분 우회 칸이 있으니 선택지가 셋"이라고 믿는다.
+        /// 알고 남긴 실패와 모르는 실패는 다르고, 도장이 그 구분을 담는다.
+        /// </summary>
+        private static void CheckTierWidth(
+            float partialCost, float fullCost, float raidLoss, float events, float deviation)
+        {
+            if (raidLoss <= 0f || events <= 0f || deviation < 0f)
+            {
+                Report("칸 폭을 재지 못했다 — 약탈 손실·조우 수·흔들림 중 하나가 없다", false);
+                return;
+            }
+
+            float fullToPartial = (fullCost - partialCost) / raidLoss;
+            float partialToStraight = partialCost / raidLoss;
+            float width = fullToPartial - partialToStraight;
+
+            // 한 판의 흔들림을 계약 한 건(조우 여러 번)의 흔들림으로 옮긴다.
+            float minimum = deviation / Mathf.Sqrt(events);
+
+            Debug.Log($"[지렛대] 칸 폭 — 부분 우회 칸 {partialToStraight:F3}~{fullToPartial:F3}회 " +
+                      $"(폭 {width:F3}) / 최소 {minimum:F3}회 / " +
+                      $"약탈 흔들림 {deviation:F2}척 / 계약당 조우 {events:F1}회");
+
+            Report($"부분 우회 칸을 겨냥할 수 있다 — 폭 {width:F3}회 / 최소 {minimum:F3}회 " +
+                   $"(약탈 표준편차 {deviation:F2} / 루트 조우 {events:F1} = {minimum:F3}. " +
+                   $"이보다 좁으면 한 판 운으로 칸이 넘어간다)",
+                   width >= minimum);
+        }
+
+        /// <summary>계약 하나가 겪는 조우 수의 평균. 항구 쌍 전수의 직진 기준이다.</summary>
+        private static float AverageEvents(
+            VoyageRoute route, DangerZone zone, PortRegistry registry)
+        {
+            PortMarker savedOrigin = route.origin;
+            PortMarker savedDestination = route.destination;
+
+            float total = 0f;
+            int pairs = 0;
+
+            for (int a = 0; a < registry.ports.Count; a++)
+            {
+                for (int b = a + 1; b < registry.ports.Count; b++)
+                {
+                    route.origin = registry.ports[a];
+                    route.destination = registry.ports[b];
+                    route.ClearWaypoints();
+                    total += zone.ExpectedEvents;
+                    pairs++;
+                }
+            }
+
+            route.origin = savedOrigin;
+            route.destination = savedDestination;
+            route.ClearWaypoints();
+
+            return pairs > 0 ? total / pairs : 0f;
+        }
+
+        /// <summary>연료 단가를 바꾸면 세 칸 경계가 어디로 가는지.</summary>
+        private static void FuelSweep(
+            VoyageRoute route, DangerZone zone, ContractLedger ledger, RouteEditor editor)
+        {
+            route.ClearWaypoints();
+            float contractKm = route.ContractDistance;
+
+            float partialKm = Optimise(route, zone, editor, 2);
+            float fullKm = Optimise(route, zone, editor, 1);
+
+            measuredContractKm = contractKm;
+            measuredPartialKm = partialKm;
+            measuredFullKm = fullKm;
+
+            Debug.Log($"[지렛대] 우회 거리 — 계약 {contractKm:F0} km / " +
+                      $"부분 {partialKm:F0} km (+{partialKm - contractKm:F0}) / " +
+                      $"완전 {fullKm:F0} km (+{fullKm - contractKm:F0}) / " +
+                      $"재시작 {RouteOptimizer.BalanceRestarts}");
+
+            // 최적화는 돈을 보지 않는다 — 거리만 줄인다. 그래서 연료를 바꿔도 항로는 그대로이고
+            // 경계는 정확히 비례해서 움직인다. 그 사실 자체를 값으로 보인다.
+            float raid = ledger.RaidLossPerEvent;
+            float savedFuel = ledger.fuelPerKm;
+
+            foreach (float fuel in FuelRates)
+            {
+                ledger.fuelPerKm = fuel;
+
+                float partialCost = ledger.DetourCostFor(partialKm - contractKm);
+                float fullCost = ledger.DetourCostFor(fullKm - contractKm);
+                float fullToPartial = raid > 0f ? (fullCost - partialCost) / raid : 0f;
+                float partialToStraight = raid > 0f ? partialCost / raid : 0f;
+
+                Debug.Log($"[지렛대]   연료 ${fuel:F1}/km — " +
+                          $"부분 {ContractLedger.FormatAmount(-partialCost),8} / " +
+                          $"완전 {ContractLedger.FormatAmount(-fullCost),8} / " +
+                          $"경계 완전→부분 {fullToPartial:F3}회 · 부분→직진 {partialToStraight:F3}회 / " +
+                          $"계약 연료 {ContractLedger.FormatAmount(-contractKm * fuel)}");
+            }
+
+            // 경계가 비례하는 것만으로는 "최적화가 돈을 안 본다"의 증거가 안 된다.
+            // 항로 자체가 같아야 한다. 세 단가에서 각각 돌려 경유점을 대조한다.
+            var shapes = new List<string>();
+            foreach (float fuel in FuelRates)
+            {
+                ledger.fuelPerKm = fuel;
+
+                List<Vector3> best = RouteOptimizer.Minimise(
+                    route, () => zone.InsideDistance,
+                    (1 - zone.baseEvents + 1) * zone.kilometresPerEvent,
+                    editor.maxWaypoints, restarts: SweepRestarts);
+
+                string shape = best == null ? "못 찾음" : Describe(best);
+                shapes.Add(shape);
+                route.ClearWaypoints();
+
+                Debug.Log($"[지렛대]   연료 ${fuel:F1}/km 에서 찾은 완전 우회 — {shape}");
+            }
+
+            bool sameShape = true;
+            for (int i = 1; i < shapes.Count; i++)
+            {
+                sameShape &= shapes[i] == shapes[0];
+            }
+
+            Report($"연료를 바꿔도 최적 항로가 같다 — {FuelRates.Length}값 / " +
+                   "(최적화는 거리만 줄이고 돈을 안 본다. 항로가 갈리면 그 이해가 틀린 것이다)",
+                   sameShape && shapes[0] != "못 찾음");
+
+            ledger.fuelPerKm = savedFuel;
+            route.ClearWaypoints();
+
+            Report($"연료 {FuelRates.Length}값에서 경계를 쟀고 단가를 되돌렸다 — " +
+                   $"지금 ${ledger.fuelPerKm:F1}/km",
+                   Mathf.Approximately(ledger.fuelPerKm, savedFuel));
+        }
+
+        /// <summary>곧은 선에서 항로가 옆으로 가장 크게 벗어난 거리 (km).</summary>
+        private static float MaxSwing(VoyageRoute route)
+        {
+            Vector3 start = route.StartPoint;
+            Vector3 end = route.EndPoint;
+            Vector3 axis = (end - start).normalized;
+
+            float worst = 0f;
+            foreach (Vector3 point in route.Points)
+            {
+                Vector3 offset = point - start;
+                Vector3 along = axis * Vector3.Dot(offset, axis);
+                worst = Mathf.Max(worst, (offset - along).magnitude);
+            }
+
+            return worst;
+        }
+
+        private static string Describe(List<Vector3> waypoints)
+        {
+            var parts = new List<string>();
+            foreach (Vector3 point in waypoints)
+            {
+                parts.Add($"({point.x:F0},{point.z:F0})");
+            }
+
+            return $"경유점 {waypoints.Count}개 {string.Join(" ", parts)}";
+        }
+
+        /// <summary>한 쌍을 균형과 같은 깊이로 다시 재서 얕은 값이 부풀려졌는지 본다.</summary>
+        private static void CheckDepth(
+            VoyageRoute route, StormZone storm, RouteEditor editor,
+            PortRegistry registry, string pair)
+        {
+            string[] names = pair.Split('–');
+            if (names.Length != 2)
+            {
+                return;
+            }
+
+            PortMarker a = registry.Find(names[0]);
+            PortMarker b = registry.Find(names[1]);
+            if (a == null || b == null)
+            {
+                return;
+            }
+
+            route.origin = a;
+            route.destination = b;
+            route.ClearWaypoints();
+            float contractKm = route.ContractDistance;
+
+            List<Vector3> deep = RouteOptimizer.Minimise(
+                route, () => storm.MeasureInside(route.Points), EscapeInsideKm,
+                editor.maxWaypoints, restarts: RouteOptimizer.BalanceRestarts);
+
+            float deepKm = float.PositiveInfinity;
+            if (deep != null)
+            {
+                route.SetWaypoints(deep);
+                deepKm = route.Distance;
+            }
+
+            route.ClearWaypoints();
+
+            Debug.Log($"[지렛대] 깊이 대조 {pair} — 재시작 {RouteOptimizer.BalanceRestarts}에서 " +
+                      $"+{deepKm - contractKm:F0} km " +
+                      "(위 표는 재시작 400 값이다. 크게 다르면 표 전체를 다시 재야 한다)");
+        }
+
+        private static float Optimise(
+            VoyageRoute route, DangerZone zone, RouteEditor editor, int events)
+        {
+            float limit = (events - zone.baseEvents + 1) * zone.kilometresPerEvent;
+            List<Vector3> best = RouteOptimizer.Minimise(
+                route, () => zone.InsideDistance, limit, editor.maxWaypoints,
+                restarts: RouteOptimizer.BalanceRestarts);
+
+            if (best == null)
+            {
+                route.ClearWaypoints();
+                return float.PositiveInfinity;
+            }
+
+            route.SetWaypoints(best);
+            float distance = route.Distance;
+            route.ClearWaypoints();
+            return distance;
+        }
+
+        private static void Report(string message, bool passed)
+        {
+            if (!passed)
+            {
+                failures++;
+            }
+
+            Debug.Log($"[지렛대] {message} / {(passed ? "통과" : "실패")}");
+        }
+    }
+}

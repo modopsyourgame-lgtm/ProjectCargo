@@ -55,6 +55,7 @@ namespace ProjectCargo.VoyageEditor
             ("RouteOptimizerCheck", RouteOptimizerCheck.Run),
             ("DangerZoneBalance", DangerZoneCheck.RunBalance),
             ("StormBalanceCheck", StormBalanceCheck.Run),
+            ("BalanceLeverSweep", BalanceLeverSweep.Run),
         };
 
         /// <summary>

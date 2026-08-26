@@ -319,6 +319,103 @@ namespace ProjectCargo.VoyageEditor
             boarding.suppressPerGuard = suppress;
         }
 
+        /// <summary>
+        /// 무개입 전투를 여러 판 돌려 <b>약탈 횟수의 분포</b>를 낸다.
+        ///
+        /// 빠른 쪽은 6판만 돌아 평균만 낸다. 평균만으로는 균형 경계를 정할 수 없다 —
+        /// 세 칸 경계가 이벤트당 약탈 0.007회와 0.046회에 있는데, 그 폭(0.039)이
+        /// 판마다 흔들리는 폭보다 좁으면 플레이어는 그 칸을 겨냥할 수가 없다.
+        /// 겨냥할 수 없는 칸은 선택지가 아니라 운이다.
+        ///
+        /// 그래서 최소 칸 폭을 감으로 잡지 않고 여기서 잰 흔들림에서 역산한다.
+        /// 느린 쪽에서 부른다 — 판을 많이 돌려야 분포가 안 흔들린다.
+        /// </summary>
+        public static float MeasureRaidSpread(int trials)
+        {
+            EditorSceneManager.OpenScene(SeaSceneBuilder.ScenePath, OpenSceneMode.Single);
+
+            var helm = Object.FindFirstObjectByType<CombatShipController>();
+            var squad = Object.FindFirstObjectByType<PirateSquad>();
+            var team = Object.FindFirstObjectByType<SecurityTeam>();
+            var boarding = Object.FindFirstObjectByType<BoardingSystem>();
+            var resolution = Object.FindFirstObjectByType<CombatResolution>();
+
+            if (helm == null || squad == null || team == null
+                || boarding == null || resolution == null)
+            {
+                Debug.LogError("[약탈분포] 필요한 컴포넌트를 찾지 못했다");
+                return -1f;
+            }
+
+            var raids = new List<int>();
+            int unfinished = 0;
+
+            for (int trial = 0; trial < trials; trial++)
+            {
+                PrepareEngagement(helm, squad, team, boarding, trial);
+                resolution.ResetResolution();
+
+                float elapsed = 0f;
+                while (!resolution.IsFinished && elapsed < 400f)
+                {
+                    Step(helm, squad, team, boarding);
+                    resolution.Advance(FixedStep);
+                    elapsed += FixedStep;
+                }
+
+                if (!resolution.IsFinished)
+                {
+                    unfinished++;
+                }
+
+                raids.Add(resolution.RaidedCount);
+            }
+
+            float sum = 0f;
+            int min = int.MaxValue;
+            int max = int.MinValue;
+            var histogram = new Dictionary<int, int>();
+
+            foreach (int raided in raids)
+            {
+                sum += raided;
+                min = Mathf.Min(min, raided);
+                max = Mathf.Max(max, raided);
+                histogram.TryGetValue(raided, out int seen);
+                histogram[raided] = seen + 1;
+            }
+
+            float mean = sum / Mathf.Max(1, raids.Count);
+
+            float variance = 0f;
+            foreach (int raided in raids)
+            {
+                float d = raided - mean;
+                variance += d * d;
+            }
+
+            float deviation = Mathf.Sqrt(variance / Mathf.Max(1, raids.Count));
+
+            Debug.Log($"[약탈분포] 무개입 {raids.Count}판 — 평균 {mean:F2}척 / " +
+                      $"흔들림(표준편차) {deviation:F2} / 최소 {min} / 최대 {max} / " +
+                      $"안 끝난 판 {unfinished}");
+
+            var keys = new List<int>(histogram.Keys);
+            keys.Sort();
+            foreach (int raided in keys)
+            {
+                int count = histogram[raided];
+                Debug.Log($"[약탈분포]   {raided}척 약탈 — {count}판 ({count * 100f / raids.Count:F0}%)");
+            }
+
+            // 세 칸 경계를 겨냥할 수 있으려면 칸 폭이 이 흔들림보다 넓어야 한다.
+            // 이 값이 최소 칸 폭의 근거가 된다 — 감으로 잡은 수가 아니다.
+            Debug.Log($"[약탈분포] 최소 칸 폭의 근거 — 한 판의 흔들림 {deviation:F2}척. " +
+                      $"칸 폭이 이보다 좁으면 플레이어가 그 칸을 겨냥할 수 없다");
+
+            return deviation;
+        }
+
         /// <summary>아무 개입 없이 전투가 실제로 끝나는지, 그리고 그 결과.</summary>
         private static void CheckUnattendedEngagement(
             CombatShipController helm, PirateSquad squad, SecurityTeam team,
