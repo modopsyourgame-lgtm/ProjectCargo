@@ -129,6 +129,7 @@ namespace ProjectCargo.VoyageEditor
 
             EscapeSweep(route, storm, trigger, ledger, registry, editor);
             FuelSweep(route, zone, ledger, editor);
+            CheckWorstDeliberateRoute(route, zone, ledger, registry, editor);
 
             // 칸 폭 판정에 쓸 값을 항해 쪽 장면이 열려 있는 동안 먼저 챙긴다.
             float partialCost = ledger.DetourCostFor(measuredPartialKm - measuredContractKm);
@@ -136,8 +137,11 @@ namespace ProjectCargo.VoyageEditor
             float raidLoss = ledger.RaidLossPerEvent;
             float events = AverageEvents(route, zone, registry);
 
-            // 세 칸 경계의 최소 폭을 정하려면 약탈이 판마다 얼마나 흔들리는지를 알아야 한다.
-            // 이 검사가 바다 무대를 열므로 항해 쪽 측정을 다 마친 뒤에 부른다.
+            // 항해 쪽 씬을 쓰는 판정은 전부 여기까지다.
+            CheckEventCap(route, zone, registry);
+
+            // 이 아래로는 바다 무대가 열린다. 항해 쪽 객체는 그 순간 파괴되므로
+            // route·zone·registry를 건드리면 안 된다 — 실제로 여기서 한 번 예외로 죽었다.
             float deviation = BoardingCheck.MeasureRaidSpread(RaidTrials);
 
             CheckTierWidth(partialCost, fullCost, raidLoss, events, deviation);
@@ -343,6 +347,160 @@ namespace ProjectCargo.VoyageEditor
                    $"(약탈 표준편차 {deviation:F2} / 루트 조우 {events:F1} = {minimum:F3}. " +
                    $"이보다 좁으면 한 판 운으로 칸이 넘어간다)",
                    width >= minimum);
+        }
+
+        /// <summary>
+        /// 플레이어가 <b>의도해서 고를 수 있는 최악</b>의 항로에서도 기본 수지가 남는지.
+        ///
+        /// 전에는 운항비 검사가 "지도 안에서 만들 수 있는 가장 긴 항로"(계약의 11배)를 판정으로
+        /// 삼았다. 그건 선택이 아니라 조작 실수의 상한이다. 그리고 그 판정을 통과시키는 연료
+        /// 단가의 상한이 $3.19였기 때문에 연료가 $3.1로 정해져 있었다 —
+        /// <b>판정이 세계를 잰 게 아니라 단가가 판정을 따라간 것이다.</b>
+        ///
+        /// 의도해서 고를 수 있는 최악은 모든 구역을 피하는 완전 우회다. 항구 쌍 전수에서
+        /// 그 항로를 찾아 가장 먼 것을 기준으로 삼는다.
+        ///
+        /// 여유를 감으로 얹지 않는다. 그 최악값과 손익분기 거리 사이가 몇 배인지를 판정 줄에
+        /// 함께 적는다 — 다음에 단가를 만질 때 어디까지 갈 수 있는지가 그 배수에 있다.
+        ///
+        /// 파산이 게임 끝도 아니다. 빚 상태에서는 가까운 항구와 싼 화물만 뜨는 회복 경로가
+        /// 이미 있다. 헤매서 손해 보는 것은 회복 가능한 실수다. 그래서 이 판정이 지키는 것은
+        /// "파산 금지"가 아니라 "고를 만한 길이 계약을 삼키지 않는다"이다.
+        /// </summary>
+        private static void CheckWorstDeliberateRoute(
+            VoyageRoute route, DangerZone zone, ContractLedger ledger,
+            PortRegistry registry, RouteEditor editor)
+        {
+            PortMarker savedOrigin = route.origin;
+            PortMarker savedDestination = route.destination;
+
+            float worstRatio = 0f;
+            string worstPair = string.Empty;
+            float worstSailed = 0f;
+            float worstContract = 0f;
+            float worstBasic = 0f;
+            int measured = 0;
+
+            for (int a = 0; a < registry.ports.Count; a++)
+            {
+                for (int b = a + 1; b < registry.ports.Count; b++)
+                {
+                    route.origin = registry.ports[a];
+                    route.destination = registry.ports[b];
+                    route.ClearWaypoints();
+
+                    float contractKm = route.ContractDistance;
+                    float sailed = Optimise(route, zone, editor, 1);
+                    if (float.IsInfinity(sailed))
+                    {
+                        continue;
+                    }
+
+                    measured++;
+
+                    // 이송비와 인건비는 계약 거리가, 연료는 항행 거리가 정한다.
+                    float basic = contractKm * ledger.shippingPerKm
+                                  - sailed * ledger.fuelPerKm
+                                  - contractKm * ledger.crewPerKm;
+
+                    float ratio = contractKm > 0f ? sailed / contractKm : 0f;
+                    if (ratio > worstRatio)
+                    {
+                        worstRatio = ratio;
+                        worstPair = $"{route.origin.portName}–{route.destination.portName}";
+                        worstSailed = sailed;
+                        worstContract = contractKm;
+                        worstBasic = basic;
+                    }
+
+                    Debug.Log($"[지렛대]   완전 우회 {route.origin.portName}–{route.destination.portName} — " +
+                              $"계약 {contractKm:F0} km / 항행 {sailed:F0} km ({ratio:F2}배) / " +
+                              $"기본 수지 {ContractLedger.FormatAmount(basic)}");
+                }
+            }
+
+            route.origin = savedOrigin;
+            route.destination = savedDestination;
+            route.ClearWaypoints();
+
+            // 지금 단가에서 기본 수지가 0이 되는 항행 거리 (그 쌍의 계약 거리 기준).
+            float breakEvenKm = ledger.fuelPerKm <= 0f
+                ? 0f
+                : worstContract * (ledger.shippingPerKm - ledger.crewPerKm) / ledger.fuelPerKm;
+
+            float margin = worstSailed > 0f ? breakEvenKm / worstSailed : 0f;
+
+            Report($"의도해서 고를 수 있는 최악에서도 남는다 — {worstPair} 완전 우회 " +
+                   $"{worstSailed:F0} km (계약의 {worstRatio:F2}배) / " +
+                   $"기본 수지 {ContractLedger.FormatAmount(worstBasic)} / " +
+                   $"손익분기까지 {margin:F1}배 여유 (쌍 {measured}개를 쟀다. " +
+                   "이 검사에 맞춰 단가를 고르지 말 것 — 한때 그래서 연료가 $3.1이었다)",
+                   measured > 0 && worstBasic > 0f);
+        }
+
+        /// <summary>
+        /// 조우 상한이 물리는지.
+        ///
+        /// 상한에 눌리면 "더 위험한 길"이 더 위험하지 않게 된다 — 구역을 더 지나도 조우가
+        /// 안 늘어나므로, 그 지점부터는 위험을 재는 자가 멈춘다. 그러면 계약 화면의
+        /// "예상 조우"가 실제 위험을 못 나타내고, 우회할 이유도 사라진다.
+        ///
+        /// 지금은 안 물린다. 그래도 판정으로 둔다 — 5-4에서 구역을 넓히거나 상한을 낮추면
+        /// 조용히 물리기 시작하는데, 그때 화면은 아무 말도 안 한다.
+        /// </summary>
+        private static void CheckEventCap(
+            VoyageRoute route, DangerZone zone, PortRegistry registry)
+        {
+            PortMarker savedOrigin = route.origin;
+            PortMarker savedDestination = route.destination;
+
+            int capped = 0;
+            int pairs = 0;
+            float worstInside = 0f;
+            string worstPair = string.Empty;
+
+            // 상한에 닿으려면 구역 안을 이만큼 지나야 한다.
+            //
+            // EventsFor는 base + floor(inside / kmPerEvent)를 max로 자른다. 그러니 상한에
+            // 닿는 문턱은 (max - base) * kmPerEvent다. 여기에 +1을 곱하면 문턱이 한 칸
+            // 위로 밀려, 실제로는 물리는데 "아직 여유가 있다"고 적히게 된다 — 처음에 그랬다.
+            float insideForCap = (zone.maxEvents - zone.baseEvents) * zone.kilometresPerEvent;
+
+            for (int a = 0; a < registry.ports.Count; a++)
+            {
+                for (int b = a + 1; b < registry.ports.Count; b++)
+                {
+                    route.origin = registry.ports[a];
+                    route.destination = registry.ports[b];
+                    route.ClearWaypoints();
+
+                    pairs++;
+                    float inside = zone.InsideDistance;
+
+                    if (inside > worstInside)
+                    {
+                        worstInside = inside;
+                        worstPair = $"{route.origin.portName}–{route.destination.portName}";
+                    }
+
+                    if (zone.ExpectedEvents >= zone.maxEvents)
+                    {
+                        capped++;
+                    }
+                }
+            }
+
+            route.origin = savedOrigin;
+            route.destination = savedDestination;
+            route.ClearWaypoints();
+
+            Debug.Log($"[지렛대] 조우 상한 — {zone.maxEvents}회 / 상한에 닿으려면 구역 안 " +
+                      $"{insideForCap:F0} km / 가장 많이 지나는 쌍 {worstPair} {worstInside:F0} km " +
+                      $"({worstInside / insideForCap * 100f:F0}%)");
+
+            Report($"조우 상한이 안 물린다 — 쌍 {pairs}개 중 상한에 닿는 것 {capped}개 " +
+                   "(물리면 구역을 더 지나도 위험이 안 늘어 우회할 이유가 사라진다)",
+                   pairs > 0 && capped == 0);
         }
 
         /// <summary>계약 하나가 겪는 조우 수의 평균. 항구 쌍 전수의 직진 기준이다.</summary>
