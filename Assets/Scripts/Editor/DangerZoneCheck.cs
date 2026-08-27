@@ -21,6 +21,9 @@ namespace ProjectCargo.VoyageEditor
     {
         private const string VoyageScenePath = "Assets/Scenes/Voyage.unity";
 
+        /// <summary>씬의 육지. 최저 우회를 재는 세 자리가 같은 자를 쓰게 한다.</summary>
+        private static LandMass land;
+
         // 측정값. BoardingCheck 무개입 평균 전투당 약탈 1.2척.
         private const float NoInterventionRaids = 1.2f;
 
@@ -48,6 +51,7 @@ namespace ProjectCargo.VoyageEditor
                 return;
             }
 
+            land = SailableRoute.Require("위험구역");
             route.ClearWaypoints();
 
             CheckLayout(zone, route);
@@ -80,6 +84,7 @@ namespace ProjectCargo.VoyageEditor
                 return;
             }
 
+            land = SailableRoute.Require("위험구역");
             route.ClearWaypoints();
             CheckTiers(zone, route, ledger, editor);
             route.ClearWaypoints();
@@ -92,8 +97,17 @@ namespace ProjectCargo.VoyageEditor
         /// 5-3에서 1205.73486 → 1196.18225로 내려갔다(-9.55 km, -0.8%). 수마트라 앞바다 원이
         /// Penang을 52 km 삼키고 있어 남서로 200 km 옮기고 반경을 300으로 줄인 대가다.
         /// 항구가 위험 구역 안에 있으면 출항하자마자 습격당하는 상태라 그쪽을 택했다.
+        ///
+        /// 5-5에서 1196.18225 → 1584.48572로 올라갔다(+388 km, +32%). 「말라카 해협 북부」 하나가
+        /// 말레이 반도 내륙에서 해협 안 원 셋(r=170)으로 갈아 끼워졌기 때문이다.
+        /// 옛 자리는 항로가 실제로는 못 지나는 육지였고, 새 자리는 반드시 지나야 하는 목이다.
+        ///
+        /// <b>이 값은 이제 "직진이 겪는 위험"이 아니다.</b> 이 직선은 수마트라를 가로질러
+        /// 아무도 갈 수 없다. 갈 수 있는 최단이 겪는 위험은 1,971 km다(Tools/landprobe --tiers).
+        /// 그래도 이 앵커를 남기는 이유는 <b>순수 기하라서</b>다 — 최적화가 안 들어가므로
+        /// 한 비트만 움직여도 걸리고, 원이나 항구가 움직였는지를 가장 싸게 잡아낸다.
         /// </summary>
-        private const string AnchorInsideKm = "1196.18225";
+        private const string AnchorInsideKm = "1584.48572";
 
         /// <summary>
         /// 구역이 항구를 삼키지 않는지. 삼키면 출항하자마자 위험 구역 안이다.
@@ -474,8 +488,8 @@ namespace ProjectCargo.VoyageEditor
             {
                 float limit = (events - zone.baseEvents + 1) * zone.kilometresPerEvent;
                 List<Vector3> best = RouteOptimizer.Minimise(
-                    route, () => zone.InsideDistance, limit, editor.maxWaypoints,
-                    restarts: RouteOptimizer.BalanceRestarts);
+                    route, SailableRoute.Measure(land, () => zone.InsideDistance), limit,
+                    editor.maxWaypoints, restarts: RouteOptimizer.BalanceRestarts);
 
                 if (best == null)
                 {
@@ -598,7 +612,7 @@ namespace ProjectCargo.VoyageEditor
 
                 float limit = (target - zone.baseEvents + 1) * zone.kilometresPerEvent;
                 List<Vector3> best = RouteOptimizer.Minimise(
-                    route, () => zone.InsideDistance, limit);
+                    route, SailableRoute.Measure(land, () => zone.InsideDistance), limit);
 
                 if (best == null)
                 {
@@ -738,7 +752,8 @@ namespace ProjectCargo.VoyageEditor
             if (target < 3)
             {
                 float limit = (target - zone.baseEvents + 1) * zone.kilometresPerEvent;
-                List<Vector3> best = RouteOptimizer.Minimise(route, () => zone.InsideDistance, limit);
+                List<Vector3> best = RouteOptimizer.Minimise(
+                    route, SailableRoute.Measure(land, () => zone.InsideDistance), limit);
                 if (best == null)
                 {
                     Debug.Log($"[위험구역] 재배치 {label} — {target}회 항로를 찾지 못했다 / 실패");

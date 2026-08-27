@@ -93,6 +93,33 @@ namespace ProjectCargo.Voyage
             return mesh;
         }
 
+        /// <summary>
+        /// 볼록 폴리곤을 채운다. 꼭짓점 하나에서 부채꼴로 펼치면 끝이다 —
+        /// 볼록이라 어느 꼭짓점에서 펼쳐도 삼각형이 폴리곤 밖으로 안 나간다.
+        ///
+        /// 좌표는 로컬이 아니라 <b>지도 절대 좌표</b>를 그대로 넣는다. 육지는 원과 달리
+        /// 중심이라 할 자리가 없어서, 오브젝트를 원점에 두고 꼭짓점을 그대로 쓰는 쪽이
+        /// 씬에 적힌 값과 화면에 보이는 것을 한 자리에 둔다.
+        /// </summary>
+        public static Mesh CreateConvexPolygon(IReadOnlyList<Vector3> corners, string name)
+        {
+            var vertices = new List<Vector3>(corners.Count);
+            foreach (Vector3 corner in corners)
+            {
+                vertices.Add(new Vector3(corner.x, 0f, corner.z));
+            }
+
+            var triangles = new List<int>((corners.Count - 2) * 3);
+            for (int i = 1; i < corners.Count - 1; i++)
+            {
+                triangles.Add(0); triangles.Add(i); triangles.Add(i + 1);
+            }
+
+            var mesh = new Mesh { name = name };
+            Fill(mesh, vertices, triangles);
+            return mesh;
+        }
+
         /// <summary>선분 하나를 지정한 굵기의 사각형으로 추가한다.</summary>
         public static void AppendQuad(List<Vector3> vertices, List<int> triangles, Vector3 from, Vector3 to, float width)
         {

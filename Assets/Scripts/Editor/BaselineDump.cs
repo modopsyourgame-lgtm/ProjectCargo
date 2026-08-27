@@ -202,9 +202,11 @@ namespace ProjectCargo.VoyageEditor
             foreach ((string name, int events) in new[] { ("부분우회", 2), ("완전우회", 1) })
             {
                 float limit = (events - zone.baseEvents + 1) * zone.kilometresPerEvent;
+                // 육지를 알아야 한다. 모르면 수마트라를 뚫고 가는 항로를 "최저 비용"으로 적는다.
                 List<Vector3> best = RouteOptimizer.Minimise(
-                    route, () => zone.InsideDistance, limit, editor.maxWaypoints,
-                    restarts: RouteOptimizer.BalanceRestarts);
+                    route, SailableRoute.Measure(SailableRoute.Require("기준값"),
+                                                 () => zone.InsideDistance),
+                    limit, editor.maxWaypoints, restarts: RouteOptimizer.BalanceRestarts);
 
                 if (best == null)
                 {

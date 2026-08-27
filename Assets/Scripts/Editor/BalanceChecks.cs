@@ -36,6 +36,10 @@ namespace ProjectCargo.VoyageEditor
         ///
         /// 구역·항구·화물 배치(빌더와 씬), 단가(수지), 화물표, 계약 뽑기, 구역 계산,
         /// 그리고 재는 자 자체(RouteOptimizer)다. 자가 바뀌면 값이 바뀌므로 자도 포함한다.
+        ///
+        /// 육지도 여기 든다. 육지는 값을 바꾸는 게 아니라 갈 수 있는 곳을 바꾸는데,
+        /// 최저 우회는 갈 수 있는 곳 위에서만 뜻이 있다 — 해안을 한 자리 움직이면
+        /// 완전 우회가 통째로 다른 항로가 된다.
         /// </summary>
         private static readonly string[] BalanceCritical =
         {
@@ -47,6 +51,7 @@ namespace ProjectCargo.VoyageEditor
             "Assets/Scripts/Combat/Contract.cs",
             "Assets/Scripts/Combat/ContractBoard.cs",
             "Assets/Scripts/DangerZone.cs",
+            "Assets/Scripts/LandMass.cs",
             "Assets/Scripts/StormZone.cs",
         };
 

@@ -24,6 +24,13 @@
 *.tmp
 *.user
 *.userprefs
+
+# Tools/landprobe는 Unity가 만드는 게 아니라 손으로 둔 콘솔 프로젝트다.
+# 위 *.csproj 규칙(Unity가 생성하는 것)에 같이 쓸려 나가지 않게 되살린다.
+# gitignore는 나중 규칙이 이기므로 반드시 그 아래에 있어야 한다 — 위에 두면 안 살아난다.
+!/Tools/landprobe/*.csproj
+/Tools/landprobe/bin/
+/Tools/landprobe/obj/
 *.pidb
 *.booproj
 *.svd
@@ -47,3 +54,4 @@ sysinfo.txt
 # Android 자동 생성 StreamingAssets
 /[Aa]ssets/[Ss]treamingAssets/aa.meta
 /[Aa]ssets/[Ss]treamingAssets/aa/*
+/Tools/landprobe/map.svg

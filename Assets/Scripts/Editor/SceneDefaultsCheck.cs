@@ -40,6 +40,7 @@ namespace ProjectCargo.VoyageEditor
             typeof(ContractLedger),
             typeof(DangerZone),
             typeof(StormZone),
+            typeof(LandMass),
             typeof(StormTrigger),
             typeof(ContractBoard),
             typeof(CargoCatalog),

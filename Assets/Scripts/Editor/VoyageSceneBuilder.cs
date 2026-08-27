@@ -205,11 +205,37 @@ namespace ProjectCargo.VoyageEditor
             ("수마트라 앞바다", 605.724243f, -187.4653854f, 300f),   //  2.44°N,  97.29°E
             ("벵골만 동부", -2.19051361f, 353.611f, 325f),
             ("벵골만 서부", -137.12616f, -350.089142f, 325f),
-            // 말라카 해협 북부도 태국만과 같은 사정이다. 3.86°N 101.67°E는 말레이 반도 내륙이고,
-            // Singapore–Penang 직선이 반도를 가로지르기 때문에 원이 여기 놓인다.
-            // 이상한 것은 원이 아니라 항로다.
-            // 육지 통행 제한이 들어오면 이 원은 말라카 해협(약 3.0°N 100.6°E)으로 옮겨야 한다.
-            ("말라카 해협 북부", 1091.72f, -31.48f, 180f),   //  3.86°N, 101.67°E
+            // ── 목 (해협) ───────────────────────────────────────────────
+            //
+            // 옛 「말라카 해협 북부」(1091.72, -31.48, r=180)를 갈아 끼운 것이다. 그 자리는
+            // 3.86°N 101.67°E — 말레이 반도 **내륙**이었고, 주석에 "육지 통행 제한이 들어오면
+            // 말라카 해협으로 옮겨야 한다"고 적혀 있었다. 육지가 들어왔으므로 옮긴다.
+            //
+            // 왜 원 하나가 아니라 셋이냐 — 이건 취향이 아니라 값이다.
+            // 목이 조우 하나를 <b>물리려면</b> 해안을 바짝 붙어 지날 때의 통과 거리가
+            // kilometresPerEvent(548 km)를 넘어야 한다. 해협 폭이 140 km이므로 원 하나로는
+            // 2·sqrt(r² − 70²) > 548, 즉 r > 283이 필요하다. 그런데 해협이 140 km 폭에
+            // Singapore–Penang이 592 km밖에 안 떨어져 있어서, r≥283짜리 원은 해협 어디에 놓아도
+            // 항구를 삼킨다 (3.0°N 100.6°E r=325면 Penang이 원 안 57 km, 가장 좁은 곳 r=325면
+            // Singapore가 원 안 28 km). 항구가 구역 안에 들어가면 출항·정박이 구역 안에서
+            // 일어나고, 그건 5-3에서 한 번 고친 자리다.
+            //
+            // 한계값은 <b>합집합</b> 통과 거리에 걸린다. 그래서 작은 원 셋을 해협을 따라 늘어놓으면
+            // 하나하나는 항구를 안 삼키면서 합쳐서 548을 넘긴다.
+            //
+            // 구운 씬에서 잰 값 (Singapore–Colombo, Tools/landprobe --tiers) —
+            //   갈 수 있는 최단 2,775 km (계약 직선보다 +44) / 구역 1,971 km = 조우 4회
+            //   조우 2회로 내리는 데 +105 km (-$576)  <- 부분 우회는 여전히 싸다
+            //   조우 1회로 내리는 데 +1,392 km (-$7,659) <- 순다 해협으로 수마트라를 돈다
+            //   부분 우회 칸 폭 0.832회 (겨냥 가능 최소 0.280). 육지 없을 때는 0.072였다.
+            // 항구 여유는 원 가장자리에서 47.8 / 134.0 / 37.1 km다.
+            //
+            // 재 본 다른 후보: r=180 하나 0.228 / r=250 하나 0.254 / r=290 하나 0.853(Singapore 7 km) /
+            // 원 둘 r=200 0.825(여유 35·22 km). 셋이 폭과 여유를 함께 가진 유일한 것이었다.
+            ("말라카 해협 남", 1122.4819f, -241.76343f, 170f),   //  1.95°N, 101.95°E
+            ("말라카 해협 중", 1022.6078f, -153.44803f, 170f),   //  2.75°N, 101.05°E
+            ("말라카 해협 북", 917.18384f, -65.132645f, 170f),   //  3.55°N, 100.10°E
+
             ("스리랑카 동쪽", -931.698547f, 91.5596161f, 325f),
             ("콜롬보 앞바다", -991.3324f, 681.216f, 325f),
 
@@ -238,7 +264,16 @@ namespace ProjectCargo.VoyageEditor
         /// 대조하고, 어긋나면 실패로 알린다. 사본을 두는 이유는 상한을 <b>씬을 굽기 전에</b>
         /// 정해야 하기 때문이다 — 굽는 순간 이미 값이 정해져 있어야 한다.
         /// </summary>
-        internal const float DangerWorstInsideKm = 1875f;
+        /// <remarks>
+        /// 5-5에서 1875 → 2097. 육지가 들어오면서 두 가지가 함께 올렸다 —
+        /// 목 원 셋이 말라카 해협에 놓였고, 육지를 피하느라 항로가 길어져 구역을 더 지난다.
+        ///
+        /// <b>재는 대상도 바뀌었다.</b> 전에는 항구를 잇는 <b>직선</b>의 통과 거리였는데,
+        /// 육지가 들어온 뒤로 그 직선은 15쌍 중 4쌍에서 아무도 갈 수 없는 길이다.
+        /// 갈 수 없는 길의 위험은 상한을 정하는 근거가 못 된다.
+        /// 그래서 지금은 <b>갈 수 있는 가장 짧은 항로</b>의 통과 거리로 잰다 (Singapore–Chennai).
+        /// </remarks>
+        internal const float DangerWorstInsideKm = 2097f;
 
         /// <summary>
         /// 조우 상한.
@@ -255,8 +290,9 @@ namespace ProjectCargo.VoyageEditor
         /// 도출한다. EventsFor가 base + floor(inside / km)를 자르므로, 안 물리려면
         /// max > base + floor(worst / km) 여야 한다.
         ///
-        /// 지금 값으로 1 + floor(1875 / 548) = 4 이므로 5다.
+        /// 지금 값으로 1 + floor(2097 / 548) = 4 이므로 5다.
         /// 구역을 넓혀 worst가 2192를 넘으면 6으로 올려야 하고, BalanceLeverSweep이 그때 걸린다.
+        /// <b>여유가 95 km밖에 안 남았다</b> — 원을 조금만 넓혀도 상한이 물린다.
         ///
         /// 마지막 +1이 여유 한 칸이다. 왜 하필 한 칸이냐 —
         /// 조우 하나가 늘어나는 데 548 km가 필요하고, 지금 가장 위험한 계약과 그다음 사이의
@@ -297,6 +333,67 @@ namespace ProjectCargo.VoyageEditor
 
         private const string StormZoneHex = "#7A8FA6";
         private const float StormZoneAlpha = 0.25f;
+
+        // ── 육지 ────────────────────────────────────────────────────────
+        //
+        // 볼록 폴리곤 넷, 꼭짓점 열아홉. 좌표는 항구와 <b>같은 규칙</b>으로 실제 위경도에서 낸다 —
+        // 눈대중으로 찍으면 해협 폭도 목의 자리도 임의값이 되고, 그 위에서 잰 균형은 근거가 없다.
+        //
+        // 왜 넷인가. 볼록 하나로는 오목한 해안을 못 만들고, 억지로 하나로 묶으면 볼록 껍질이
+        // 바다를 메운다. 쪼개는 자리는 전부 값이 정했다.
+        //   말레이 반도 / 인도차이나 남부 — 하나로 묶으면 안다만해 해안이 오목해서 볼록이 깨진다.
+        //                                  껍질로 메우면 안다만해가 육지가 되고 그 앞 원들이 먹힌다.
+        //   아시아 본토 — 이건 해안선이 아니라 <b>막이</b>다. 꼭짓점에 지형이 없다.
+        //                 없이 재 봤더니 Singapore–Yangon의 "목을 피하는 길"이 태국만을 거슬러
+        //                 인도차이나 북쪽을 돌아 내려왔다(+222 km). 실제로는 육지라 못 가는 길이고,
+        //                 그 값은 배치가 아니라 지도에 뚫린 구멍이 낸 것이었다. 막고 다시 재니
+        //                 +1,897 km다. 지도를 다 그리기 전까지 이 폴리곤이 그 자리를 대신한다.
+        //
+        // 볼록의 대가는 값으로 나와 있다. 태국만이 육지가 되고, 수마트라 서해안의 오목이
+        // 바다 쪽으로 메워진다. 그래서 원 넷이 육지에 먹힌다 — 말라카 해협 46% / 수마트라 앞바다 33% /
+        // 태국만 20%, 폭풍은 수마트라 서쪽 외해 8% / 안다만해 스콜 19%. <b>원 재배치는 아직 안 했다.</b>
+        //
+        // 꼭짓점 순서는 반시계다. 시계로 감기면 안팎이 뒤집혀 바다가 전부 육지가 된다 —
+        // LandCheck가 볼록과 감김을 판정으로 확인한다.
+        private static readonly (string Name, (float X, float Z)[] Vertices)[] LandPolygons =
+        {
+            ("수마트라", new[]
+            {
+                (386.7376f, 155.65594f),        // 반다아체        5.55°N  95.32°E
+                (1156.8839f, -876.53046f),      // 벵쿨루         -3.80°N 102.26°E
+                (1560.822f, -1108.3584f),       // 람풍 (순다 해협) -5.90°N 105.90°E
+                (1066.996f, -271.5699f),        // 두마이          1.68°N 101.45°E
+                (759.60376f, -39.741943f),      // 메단 (벨라완)    3.78°N  98.68°E
+            }),
+            ("말레이 반도", new[]
+            {
+                (1316.6831f, -241.76343f),      // 조호르 (남단)    1.95°N 103.70°E
+                (1161.3229f, 227.41217f),       // 클란탄 (동해안)   6.20°N 102.30°E
+                (828.40674f, 646.91034f),       // 춘폰 (태국만 서안) 10.00°N 99.30°E
+                (767.37177f, 691.068f),         // 크라 지협 서안   10.40°N  98.75°E
+                (1094.739f, -120.32976f),       // 셀랑고르 (클랑)   3.05°N 101.70°E
+            }),
+            ("인도차이나 남부", new[]
+            {
+                (784.01776f, 668.9892f),        // 크라 북서       10.20°N  98.90°E
+                (1039.2529f, 1000.172f),        // 방콕 동         13.20°N 101.20°E
+                (739.6287f, 1474.8673f),        // 몬주 내륙       17.50°N  98.50°E
+                (628.6567f, 1331.3549f),        // 모울메인        16.20°N  97.50°E
+            }),
+            ("아시아 본토", new[]
+            {
+                (1039.2529f, 1000.172f),        // 방콕 동         13.20°N 101.20°E
+                (1793.8632f, 1000.172f),        // 베트남 남부      13.20°N 108.00°E
+                (1793.8632f, 2413.2185f),       // 중국 남부        26.00°N 108.00°E
+                (351.22656f, 2413.2185f),       // 미얀마 북부      26.00°N  95.00°E
+                (739.6287f, 1474.8673f),        // 몬주 내륙       17.50°N  98.50°E
+            }),
+        };
+
+        // 바다(#0E2A47)보다 밝고 따뜻한 쪽으로 잡되, 위에 얹히는 것들이 다 읽혀야 한다 —
+        // 붉은 구역·회청 폭풍·흰 항로·흰 항구가 전부 이 위에 온다. 불투명이라 바다를 가린다.
+        private const string LandHex = "#2C3A4A";
+        private const string LandEdgeHex = "#465A6E";
 
         // 폭풍의 길이는 항로가 구역 안을 얼마나 지나느냐로 정해진다.
         // 직진으로 지날 때(669 km)가 바다 무대 382 m에 해당한다 — 최선 조작으로 90초쯤이다.
@@ -347,6 +444,11 @@ namespace ProjectCargo.VoyageEditor
         private const float HudMargin = 16f;
 
         // ── 높이 레이어 (겹침 순서) ─────────────────────────────────────
+        // 육지는 바다(0) 바로 위, 구역들 아래다. 구역이 육지 위로 올라와야
+        // "이 원의 이만큼이 육지에 먹혔다"가 화면에서 보인다 — 값으로만 알면 안 된다.
+        private const float LandHeight = 0.005f * VisualScale;                    // 0.105
+        private const float LandEdgeHeight = 0.008f * VisualScale;                // 0.168
+        private const float LandEdgeWidth = 0.15f * VisualScale;                  // 3.14
         private const float DangerZoneHeight = 0.02f * VisualScale;               // 0.42
         private const float StormZoneHeight = 0.03f * VisualScale;                // 0.63
         private const float RouteHeight = 0.05f * VisualScale;                    // 1.05
@@ -490,6 +592,9 @@ namespace ProjectCargo.VoyageEditor
             board.funds = funds;
             board.ledger = ledger;
 
+            // 육지가 먼저다. 지날 수 없는 곳이 정해져야 그 위에 놓인 구역의 값이 뜻을 갖는다.
+            CreateLand(systemsObject, route);
+
             // 위험 구역이 조우 횟수를 정한다. 직진은 지름을 통째로 지나 3회, 완전 우회는 1회다.
             DangerZone dangerZone = CreateDangerZone(systemsObject, route);
             board.dangerZone = dangerZone;
@@ -620,6 +725,10 @@ namespace ProjectCargo.VoyageEditor
             EditorSceneManager.SaveScene(scene, ScenePath);
             RegisterInBuildSettings();
             AssetDatabase.SaveAssets();
+
+            // 씬을 저장한 다음에 내보낸다 — 스냅숏이 적는 해시가 방금 저장한 파일의 것이어야 한다.
+            // 사람이 눌러야 하는 것으로 두면 언젠가 안 누르고, 그날부터 회귀 검사가 거짓말을 한다.
+            WorldExport.ExportOpenScene();
 
             Verify(camera, route, ship, routeRenderer, font);
         }
@@ -1226,6 +1335,78 @@ namespace ProjectCargo.VoyageEditor
         ///
         /// 항로보다 낮게 깔아 둔다 — 위험 구역은 배경이고, 그 위에 그은 항로가 읽혀야 한다.
         /// </summary>
+        /// <summary>
+        /// 육지와 그 표시. 바다 바로 위에 깔아 구역·항로·항구가 전부 그 위에 오게 한다.
+        ///
+        /// 폴리곤 하나가 오브젝트 하나다. 메시는 지도 절대 좌표를 그대로 담고 오브젝트는
+        /// 원점에 둔다 — 육지는 원과 달리 "중심"이라 할 자리가 없어서, 씬에 적힌 꼭짓점과
+        /// 화면에 보이는 자리가 어긋날 여지를 아예 없애는 쪽을 골랐다.
+        /// </summary>
+        private static LandMass CreateLand(GameObject systemsObject, VoyageRoute route)
+        {
+            LandMass land = systemsObject.AddComponent<LandMass>();
+            land.route = route;
+            land.polygons.Clear();
+
+            var holder = new GameObject("Land");
+            Material fill = CreateUnlit("Land", LandHex, 1f);
+            Material edge = CreateUnlit("LandEdge", LandEdgeHex, 1f);
+
+            for (int i = 0; i < LandPolygons.Length; i++)
+            {
+                (string name, (float X, float Z)[] corners) = LandPolygons[i];
+
+                var polygon = new LandMass.Polygon { name = name };
+                foreach ((float x, float z) in corners)
+                {
+                    polygon.vertices.Add(new Vector3(x, 0f, z));
+                }
+
+                land.polygons.Add(polygon);
+
+                var piece = new GameObject($"Land {i + 1} — {name}");
+                piece.transform.SetParent(holder.transform, false);
+                piece.transform.position = new Vector3(0f, LandHeight, 0f);
+                piece.AddComponent<MeshFilter>().sharedMesh = SaveMesh(
+                    VoyageMeshFactory.CreateConvexPolygon(polygon.vertices, $"Land_{i + 1}"),
+                    $"Land_{i + 1}");
+
+                MeshRenderer renderer = piece.AddComponent<MeshRenderer>();
+                renderer.sharedMaterial = fill;
+                renderer.shadowCastingMode = ShadowCastingMode.Off;
+                renderer.receiveShadows = false;
+
+                // 해안선. 채움만 있으면 육지끼리 겹친 자리(크라 지협)가 한 덩어리로 보여
+                // 폴리곤이 몇 개인지, 어디서 이어졌는지가 화면에서 안 읽힌다.
+                var outline = new GameObject($"Land {i + 1} Edge");
+                outline.transform.SetParent(holder.transform, false);
+                outline.transform.position = new Vector3(0f, LandEdgeHeight, 0f);
+
+                var vertices = new List<Vector3>();
+                var triangles = new List<int>();
+                for (int v = 0; v < polygon.vertices.Count; v++)
+                {
+                    VoyageMeshFactory.AppendQuad(
+                        vertices, triangles,
+                        polygon.vertices[v],
+                        polygon.vertices[(v + 1) % polygon.vertices.Count],
+                        LandEdgeWidth);
+                }
+
+                var edgeMesh = new Mesh { name = $"LandEdge_{i + 1}" };
+                VoyageMeshFactory.Fill(edgeMesh, vertices, triangles);
+                outline.AddComponent<MeshFilter>().sharedMesh = SaveMesh(edgeMesh, $"LandEdge_{i + 1}");
+
+                MeshRenderer edgeRenderer = outline.AddComponent<MeshRenderer>();
+                edgeRenderer.sharedMaterial = edge;
+                edgeRenderer.shadowCastingMode = ShadowCastingMode.Off;
+                edgeRenderer.receiveShadows = false;
+            }
+
+            land.Rebuild();
+            return land;
+        }
+
         private static DangerZone CreateDangerZone(GameObject systemsObject, VoyageRoute route)
         {
             DangerZone zone = systemsObject.AddComponent<DangerZone>();

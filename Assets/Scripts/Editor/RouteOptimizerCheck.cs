@@ -33,10 +33,34 @@ namespace ProjectCargo.VoyageEditor
     /// 지금 실제 우회 비용은 그 100분의 1 수준이라 돌리면 무조건 실패하는 상태였다.
     /// 그 기준은 버리고 방법만 옮겨 왔다. 금액을 못 박는 대신 최적화와 견주므로,
     /// 균형이 바뀌어도 판정이 낡지 않는다.
+    ///
+    /// ── 알고 남긴 실패 (5-5, 육지 도입) ─────────────────────────────────
+    ///
+    /// <b>완전 우회의 수렴 판정이 실패한다.</b> 모르는 실패가 아니라 잰 실패다.
+    ///   1600회 4,167.0 km / 3200회 4,166.9 km / <b>6400회 4,029.5 km</b> (허용 29.7 km)
+    /// 부분 우회는 수렴한다 (2,878.9 / 2,878.7 / 2,878.7).
+    ///
+    /// 육지가 들어오면서 완전 우회의 지형이 바뀐 탓이다. 전에는 원 사이를 빠져나가는
+    /// 얕은 골짜기 하나였는데, 지금은 <b>순다 해협으로 수마트라를 통째로 도는</b> 길이라
+    /// 골짜기가 깊고 좁다 — 무작위 출발이 그 근처에 떨어져야 찾는다.
+    /// 씨앗을 바꿔도 1600에서는 4,165~4,167로 같은 골짜기에 머문다.
+    /// <b>씨앗 안정과 수렴은 다른 것이다</b> — 안정은 "같은 골짜기를 다시 찾았다"일 뿐이다.
+    ///
+    /// 값에 미치는 영향은 한 방향이다. 완전 우회가 실제보다 <b>비싸게</b> 잡히므로
+    /// 세 칸 폭도 부풀려진다 — 1600 기준 0.783회, 6400의 값으로 다시 세면 약 0.69회다.
+    /// 둘 다 겨냥 가능 최소(0.280)보다 훨씬 넓어 결론은 안 바뀐다.
+    ///
+    /// 그래서 BalanceRestarts를 6400으로 올리지 않았다. 올리면 이 검사 하나가
+    /// 26분에서 100분을 넘고(육지 때문에 이미 26분이다), 균형 검사 전체가 세 시간이 된다.
+    /// 값이 부풀려지는 방향이고 결론이 안 바뀌는 동안은, 비용을 아는 채로 남겨 두는 쪽이 낫다.
+    /// 결론이 경계에 가까워지면 그때는 올려야 한다.
     /// </summary>
     public static class RouteOptimizerCheck
     {
         private const string VoyageScenePath = "Assets/Scenes/Voyage.unity";
+
+        /// <summary>씬의 육지. 최저 우회를 재는 자리가 같은 자를 쓰게 한다.</summary>
+        private static LandMass land;
 
         /// <summary>수렴을 확인할 재시작 횟수. 기준값과 그 두 배·네 배.</summary>
         private static readonly int[] Steps =
@@ -98,6 +122,13 @@ namespace ProjectCargo.VoyageEditor
                 return;
             }
 
+            land = SailableRoute.Require("탐색검증");
+            if (land == null)
+            {
+                failures++;
+                return;
+            }
+
             route.ClearWaypoints();
 
             // 완전 우회(1회)와 부분 우회(2회). 균형이 이 두 값 위에 서 있다.
@@ -138,7 +169,8 @@ namespace ProjectCargo.VoyageEditor
             var best = new float[Steps.Length];
 
             List<Vector3> waypoints = RouteOptimizer.Minimise(
-                route, () => zone.InsideDistance, limit, editor.maxWaypoints,
+                route, SailableRoute.Measure(land, () => zone.InsideDistance), limit,
+                editor.maxWaypoints,
                 restarts: deepest, checkpoints: Steps, checkpointBest: best);
 
             var rungs = new Rung[Steps.Length];
@@ -274,7 +306,9 @@ namespace ProjectCargo.VoyageEditor
                     route.SetWaypoints(one);
                     samples++;
 
-                    float inside = zone.InsideDistance;
+                    // 격자도 육지를 알아야 한다. 모르면 육지를 뚫고 가는 한 점짜리 항로가
+                    // "최적화보다 짧은 길"로 잡히고, 최적화가 진 것처럼 보인다.
+                    float inside = zone.InsideDistance + land.RoutePenalty;
                     float km = route.Distance;
 
                     if (km < bestFull && inside < fullLimit - RouteOptimizer.Epsilon(fullLimit))
@@ -324,7 +358,8 @@ namespace ProjectCargo.VoyageEditor
             DangerZone zone, VoyageRoute route, RouteEditor editor, float limit, int restarts)
         {
             List<Vector3> best = RouteOptimizer.Minimise(
-                route, () => zone.InsideDistance, limit, editor.maxWaypoints, restarts: restarts);
+                route, SailableRoute.Measure(land, () => zone.InsideDistance), limit,
+                editor.maxWaypoints, restarts: restarts);
 
             if (best == null)
             {

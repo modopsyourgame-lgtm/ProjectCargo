@@ -100,6 +100,12 @@ namespace ProjectCargo.VoyageEditor
 
         private static int failures;
 
+        /// <summary>
+        /// 씬의 육지. 최저 우회를 재는 자리마다 인자로 넘기지 않고 여기 둔다 —
+        /// 재는 자리가 여섯이고, 하나만 빠뜨리면 그 자리만 육지 없는 세계를 재면서 통과한다.
+        /// </summary>
+        private static LandMass land;
+
         /// <summary>FuelSweep이 잰 거리. 칸 폭 판정이 같은 실행의 값을 쓰게 한다.</summary>
         private static float measuredContractKm;
         private static float measuredPartialKm;
@@ -123,6 +129,13 @@ namespace ProjectCargo.VoyageEditor
                 || ledger == null || registry == null || editor == null)
             {
                 Debug.LogError("[지렛대] 구성 누락");
+                failures++;
+                return;
+            }
+
+            land = SailableRoute.Require("지렛대");
+            if (land == null)
+            {
                 failures++;
                 return;
             }
@@ -191,8 +204,8 @@ namespace ProjectCargo.VoyageEditor
                 float crossCost = stormKm * trigger.damagePerInsideKm * ledger.repairPerHullDamage;
 
                 List<Vector3> escape = RouteOptimizer.Minimise(
-                    route, () => storm.MeasureInside(route.Points), EscapeInsideKm,
-                    editor.maxWaypoints, restarts: SweepRestarts);
+                    route, SailableRoute.Measure(land, () => storm.MeasureInside(route.Points)),
+                    EscapeInsideKm, editor.maxWaypoints, restarts: SweepRestarts);
 
                 float escapeKm = float.PositiveInfinity;
                 float swing = 0f;
@@ -219,8 +232,8 @@ namespace ProjectCargo.VoyageEditor
                 {
                     float half = stormKm * 0.5f;
                     List<Vector3> partial = RouteOptimizer.Minimise(
-                        route, () => storm.MeasureInside(route.Points), half,
-                        editor.maxWaypoints, restarts: SweepRestarts);
+                        route, SailableRoute.Measure(land, () => storm.MeasureInside(route.Points)),
+                        half, editor.maxWaypoints, restarts: SweepRestarts);
 
                     if (partial != null)
                     {
@@ -448,9 +461,22 @@ namespace ProjectCargo.VoyageEditor
         /// 지금은 안 물린다. 그래도 판정으로 둔다 — 5-4에서 구역을 넓히거나 상한을 낮추면
         /// 조용히 물리기 시작하는데, 그때 화면은 아무 말도 안 한다.
         /// </summary>
+        /// <remarks>
+        /// 5-5에서 재는 대상이 바뀌었다. 전에는 두 항구를 잇는 <b>직선</b>의 통과 거리를 셌는데,
+        /// 육지가 들어온 뒤로 그 직선은 15쌍 중 4쌍에서 아무도 갈 수 없는 길이다.
+        /// 갈 수 없는 길의 위험으로 상한을 정하면, 실제로 겪는 위험은 그보다 클 수 있다
+        /// (Singapore–Colombo 직선 1,584 km / 갈 수 있는 최단 1,971 km).
+        ///
+        /// 그래서 직선이 육지에 닿는 쌍만 최단 항로를 찾아 그걸 잰다. 나머지 열한 쌍은
+        /// 직선이 곧 최단이라 그대로 쓴다 — 최적화를 열다섯 번 돌리지 않는다.
+        /// </remarks>
         private static void CheckEventCap(
             VoyageRoute route, DangerZone zone, PortRegistry registry)
         {
+            int editorMaxWaypoints = Object.FindFirstObjectByType<RouteEditor>() is RouteEditor found
+                ? found.maxWaypoints
+                : 5;
+
             PortMarker savedOrigin = route.origin;
             PortMarker savedDestination = route.destination;
 
@@ -475,7 +501,20 @@ namespace ProjectCargo.VoyageEditor
                     route.ClearWaypoints();
 
                     pairs++;
-                    float inside = zone.InsideDistance;
+
+                    // 직선이 육지를 지나면 그 직선은 항로가 아니다. 갈 수 있는 최단으로 잰다.
+                    bool blocked = land.InsideDistance > 0f;
+                    float inside = blocked
+                        ? SailableRoute.ShortestInside(
+                            route, zone, land, editorMaxWaypoints, SailableRoute.ShallowRestarts)
+                        : zone.InsideDistance;
+
+                    if (blocked)
+                    {
+                        Debug.Log($"[지렛대]   {route.origin.portName}–{route.destination.portName} — " +
+                                  $"직선이 육지를 지난다. 갈 수 있는 최단으로 다시 쟀다 " +
+                                  $"(직선 {zone.InsideDistance:F0} km -> 최단 {inside:F0} km)");
+                    }
 
                     if (inside > worstInside)
                     {
@@ -483,7 +522,7 @@ namespace ProjectCargo.VoyageEditor
                         worstPair = $"{route.origin.portName}–{route.destination.portName}";
                     }
 
-                    if (zone.ExpectedEvents >= zone.maxEvents)
+                    if (zone.EventsFor(inside) >= zone.maxEvents)
                     {
                         capped++;
                     }
@@ -589,7 +628,7 @@ namespace ProjectCargo.VoyageEditor
                 ledger.fuelPerKm = fuel;
 
                 List<Vector3> best = RouteOptimizer.Minimise(
-                    route, () => zone.InsideDistance,
+                    route, SailableRoute.Measure(land, () => zone.InsideDistance),
                     (1 - zone.baseEvents + 1) * zone.kilometresPerEvent,
                     editor.maxWaypoints, restarts: SweepRestarts);
 
@@ -671,8 +710,8 @@ namespace ProjectCargo.VoyageEditor
             float contractKm = route.ContractDistance;
 
             List<Vector3> deep = RouteOptimizer.Minimise(
-                route, () => storm.MeasureInside(route.Points), EscapeInsideKm,
-                editor.maxWaypoints, restarts: RouteOptimizer.BalanceRestarts);
+                route, SailableRoute.Measure(land, () => storm.MeasureInside(route.Points)),
+                EscapeInsideKm, editor.maxWaypoints, restarts: RouteOptimizer.BalanceRestarts);
 
             float deepKm = float.PositiveInfinity;
             if (deep != null)
@@ -693,8 +732,8 @@ namespace ProjectCargo.VoyageEditor
         {
             float limit = (events - zone.baseEvents + 1) * zone.kilometresPerEvent;
             List<Vector3> best = RouteOptimizer.Minimise(
-                route, () => zone.InsideDistance, limit, editor.maxWaypoints,
-                restarts: RouteOptimizer.BalanceRestarts);
+                route, SailableRoute.Measure(land, () => zone.InsideDistance), limit,
+                editor.maxWaypoints, restarts: RouteOptimizer.BalanceRestarts);
 
             if (best == null)
             {

@@ -34,6 +34,7 @@ namespace ProjectCargo.VoyageEditor
             ("SceneReferenceCheck", SceneReferenceCheck.Run),
             ("BoardingCheck", BoardingCheck.Run),
             ("HullCheck", HullCheck.Run),
+            ("LandCheck", LandCheck.Run),
             ("DangerZoneCheck", DangerZoneCheck.Run),
             ("RouteRebaseCheck", RouteRebaseCheck.Run),
             ("UiLayoutCheck", UiLayoutCheck.Run),

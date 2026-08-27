@@ -30,10 +30,30 @@ namespace ProjectCargo.VoyageEditor
     /// 어느 싸움이 폭풍 중인지도 가정하지 않고 잰다. 항로를 균등 표본으로 훑어
     /// "위험 구역 노출 중 폭풍 구역과 겹치는 몫"을 구하고, 조우를 그 비율로 나눈다.
     /// 순서는 언제나 정확한 값이 먼저이고 균형은 그 위에서 잡는다.
+    ///
+    /// ── 알고 남긴 실패 (5-5, 육지 도입) ─────────────────────────────────
+    ///
+    /// <b>표 2(중도 탈출)를 못 잰다.</b> "진입 지점에서 빠져나갈 항로를 찾지 못했다"로 실패한다.
+    ///
+    /// 원인은 폭풍이나 탈출이 아니라 <b>진입 지점을 어디서 잡느냐</b>다.
+    /// <see cref="StormEntryPoint"/>는 두 항구를 잇는 <b>직선</b>이 폭풍에 처음 닿는 자리를 쓴다.
+    /// 육지가 들어온 뒤로 Singapore–Colombo 직선은 수마트라를 가로지르고,
+    /// 그래서 그 진입 지점 (725, -168)은 <b>수마트라 안</b>이다.
+    /// 육지 한가운데서 출발하는 항로는 당연히 없다 — 탈출 후보 0개가 나오는 이유다.
+    ///
+    /// 고칠 자리는 분명하다. 진입 지점을 직선이 아니라 <b>갈 수 있는 최단 항로</b> 위에서 잡으면 된다
+    /// (BalanceLeverSweep의 조우 상한 판정을 5-5에서 같은 이유로 그렇게 고쳤다).
+    /// 이번 커밋에 넣지 않은 것은 폭풍 쪽을 건드리지 않기로 했기 때문이지 어려워서가 아니다.
+    ///
+    /// 그때까지 이 판정은 <b>"폭풍 표 2에 갈림이 없다"가 아니라 "못 쟀다"</b>로 읽어야 한다.
+    /// 둘은 다르다. 앞은 세계에 대한 사실이고 뒤는 자에 대한 사실이다.
     /// </summary>
     public static class StormBalanceCheck
     {
         private const string VoyageScenePath = "Assets/Scenes/Voyage.unity";
+
+        /// <summary>씬의 육지. 최저 우회를 재는 자리가 같은 자를 쓰게 한다.</summary>
+        private static LandMass land;
         // 6판으로 재던 값이 30판에서 평상시 1.17 → 1.27척으로 움직였다.
         // 그 차이 하나가 실력 80% 구간의 주인을 바꿨다 — 표본이 모자라면 균형표가 한 칸씩 틀린다.
         private const int Trials = 30;
@@ -50,6 +70,7 @@ namespace ProjectCargo.VoyageEditor
             EditorSceneManager.OpenScene(VoyageScenePath, OpenSceneMode.Single);
             EditorSceneManager.OpenScene(SeaSceneBuilder.ScenePath, OpenSceneMode.Additive);
 
+            land = SailableRoute.Require("폭풍균형");
             var route = Object.FindFirstObjectByType<VoyageRoute>();
             var ledger = Object.FindFirstObjectByType<ContractLedger>();
             var zone = Object.FindFirstObjectByType<DangerZone>();
@@ -191,8 +212,8 @@ namespace ProjectCargo.VoyageEditor
 
             // ── 2. 사전 우회 — 낼 수 있는 최저 비용 ────────────────────────
             List<Vector3> avoid = RouteOptimizer.Minimise(
-                route, () => stormZone.InsideDistance, 0.5f, maxWaypoints: 5,
-                restarts: RouteOptimizer.BalanceRestarts);
+                route, SailableRoute.Measure(land, () => stormZone.InsideDistance), 0.5f,
+                maxWaypoints: 5, restarts: RouteOptimizer.BalanceRestarts);
 
             if (avoid == null)
             {
@@ -459,8 +480,8 @@ namespace ProjectCargo.VoyageEditor
             foreach (float limit in EscapeLimits)
             {
                 List<Vector3> waypoints = RouteOptimizer.Minimise(
-                    route, () => stormZone.InsideDistance, limit, maxWaypoints: 5,
-                    restarts: RouteOptimizer.BalanceRestarts);
+                    route, SailableRoute.Measure(land, () => stormZone.InsideDistance), limit,
+                    maxWaypoints: 5, restarts: RouteOptimizer.BalanceRestarts);
 
                 if (waypoints == null)
                 {

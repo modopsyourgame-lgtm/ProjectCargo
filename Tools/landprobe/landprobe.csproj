@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    항로·구역 기하를 Unity 밖에서 재는 콘솔 프로그램.
+
+    저장소의 진짜 소스를 <Compile Include>로 링크한다. 베낀 식이 아니라 게임이 쓰는 식이다 —
+    베껴 두면 저쪽을 고쳤을 때 이쪽은 옛 식으로 재면서 통과한다.
+
+    Unity 배치는 검사 하나가 1~3초여도 부팅에 40~60초가 든다. 배치를 여러 개 놓고 견주려면
+    그 값을 배치 수만큼 다시 내야 해서, 실제로는 후보를 하나밖에 못 쟀다.
+    여기서는 배치 열한 개를 6분에 전부 돈다.
+
+    화면·조작이 걸린 것은 여기서 못 본다. 이건 순수 기하 전용이다.
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>landprobe</AssemblyName>
+    <RootNamespace>LandProbeHarness</RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <NoWarn>CS0660;CS0661;CS0414;CS0649;CS0169</NoWarn>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <Repo>$(MSBuildThisFileDirectory)..\..</Repo>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 껍데기와 측정 코드 -->
+    <Compile Include="UnityShim.cs" />
+    <Compile Include="Snapshot.cs" />
+    <Compile Include="Legacy.cs" />
+    <Compile Include="Program.cs" />
+
+    <!-- 저장소의 진짜 소스. 베끼지 않는다 — 여기서 바로 컴파일한다 -->
+    <Compile Include="$(Repo)\Assets\Scripts\DangerZone.cs" Link="repo\DangerZone.cs" />
+    <Compile Include="$(Repo)\Assets\Scripts\StormZone.cs" Link="repo\StormZone.cs" />
+    <Compile Include="$(Repo)\Assets\Scripts\LandMass.cs" Link="repo\LandMass.cs" />
+    <Compile Include="$(Repo)\Assets\Scripts\VoyageRoute.cs" Link="repo\VoyageRoute.cs" />
+    <Compile Include="$(Repo)\Assets\Scripts\PortMarker.cs" Link="repo\PortMarker.cs" />
+    <Compile Include="$(Repo)\Assets\Scripts\PortRegistry.cs" Link="repo\PortRegistry.cs" />
+    <Compile Include="$(Repo)\Assets\Scripts\Editor\RouteOptimizer.cs" Link="repo\RouteOptimizer.cs" />
+  </ItemGroup>
+
+</Project>
