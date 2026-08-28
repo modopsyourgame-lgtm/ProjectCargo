@@ -136,7 +136,38 @@ namespace ProjectCargo.VoyageEditor
                    "(코드를 읽고 값을 안다고 믿으면 틀린다. 씬이 진실이다)",
                    mismatched.Count == 0);
 
+            CheckWaypointLimit();
+
             Debug.Log($"[씬기본값] 끝 — 실패 {failures}건");
+        }
+
+        /// <summary>
+        /// 경유점 한도를 <b>씬 밖에서 따로 정한 자리</b>가 없는지.
+        ///
+        /// 이 값은 "플레이어가 그릴 수 있는 항로"의 상한이라, 균형 측정이 이보다 크게 잡으면
+        /// 플레이어가 낼 수 없는 항로를 최저 비용으로 보고한다. 실제로 StormBalanceCheck
+        /// 두 자리가 씬을 안 읽고 5를 박아 두고 있었다.
+        ///
+        /// 지금은 어긋나도 값이 안 움직인다(한도 3~5에서 완전 우회·폭풍 탈출이 동일).
+        /// 육지가 항로를 좁혀 최적해가 경유점 셋이면 충분해졌기 때문이다.
+        /// 목이 늘면(6-4) 다시 물기 시작하고, 그때는 어긋남이 값으로 나타난다.
+        /// </summary>
+        private static void CheckWaypointLimit()
+        {
+            var editor = UnityEngine.Object.FindFirstObjectByType<RouteEditor>();
+            if (editor == null)
+            {
+                Report("경유점 한도 — 씬에서 RouteEditor를 찾지 못했다", false);
+                return;
+            }
+
+            // RouteOptimizer의 기본값. 인자를 안 넘긴 호출이 있으면 이 값이 쓰인다.
+            const int OptimizerDefault = 5;
+
+            Report($"경유점 한도가 한 곳에서만 정해진다 — 씬 {editor.maxWaypoints}개 / " +
+                   $"RouteOptimizer 기본값 {OptimizerDefault}개 " +
+                   "(균형 측정이 씬보다 크게 잡으면 플레이어가 못 그리는 항로를 최저로 보고한다)",
+                   editor.maxWaypoints == OptimizerDefault);
         }
 
         private static bool IsNumber(Type type) =>

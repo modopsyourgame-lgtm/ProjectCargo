@@ -91,6 +91,7 @@ namespace LandProbeHarness
                 "zerozone" => ZeroZone(),
                 "income" => Income(),
                 "weave" => Weave(),
+                "waypoints" => Waypoints(),
                 "map" => Map(),
                 _ => Unknown(mode),
             };
@@ -1143,6 +1144,42 @@ namespace LandProbeHarness
             float km = setup.Storm.InsideDistance;
             setup.Route.ClearWaypoints();
             return km;
+        }
+
+        /// <summary>
+        /// 경유점 한도가 값을 얼마나 움직이는지.
+        ///
+        /// 대부분의 균형 측정은 씬의 <c>RouteEditor.maxWaypoints</c>를 읽는데
+        /// StormBalanceCheck 두 자리만 <c>maxWaypoints: 5</c>로 박아 두고 있다.
+        /// 지금은 씬도 5라 어긋나지 않는다 — 여기서 재는 것은 <b>어긋났을 때의 크기</b>다.
+        /// </summary>
+        private static int Waypoints()
+        {
+            Console.WriteLine("== 경유점 한도가 값을 얼마나 움직이는가 ==");
+            Console.WriteLine($"   씬의 maxWaypoints = {world.MaxWaypoints}");
+            Console.WriteLine();
+
+            int saved = world.MaxWaypoints;
+            foreach (int cap in new[] { 3, 4, 5 })
+            {
+                world.MaxWaypoints = cap;
+
+                Setup f = Build("Singapore", "Colombo", useLand: true);
+                Result free = Minimise(f, () => 0f, 1f);
+
+                Setup e = Build("Singapore", "Colombo", useLand: true);
+                Result escape = Minimise(e, () => e.Storm.InsideDistance, 1f);
+
+                Setup t = Build("Singapore", "Colombo", useLand: true);
+                Result full = Minimise(t, () => t.Zone.InsideDistance, EventLimit(1));
+
+                Console.WriteLine($"   한도 {cap}개 — 갈 수 있는 최단 {free.Km,7:F0} km / " +
+                                  $"폭풍 탈출 {(escape.Found ? $"{escape.Km,7:F0}" : "  못 찾음")} km / " +
+                                  $"완전 우회 {(full.Found ? $"{full.Km,7:F0}" : "  못 찾음")} km");
+            }
+
+            world.MaxWaypoints = saved;
+            return 0;
         }
 
         /// <summary>바운딩 원 선거르기가 시간을 얼마나 줄이는지. 값이 같은지도 함께 본다.</summary>

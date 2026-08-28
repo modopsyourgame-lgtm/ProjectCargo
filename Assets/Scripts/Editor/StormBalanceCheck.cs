@@ -54,6 +54,19 @@ namespace ProjectCargo.VoyageEditor
 
         /// <summary>씬의 육지. 최저 우회를 재는 자리가 같은 자를 쓰게 한다.</summary>
         private static LandMass land;
+
+        /// <summary>
+        /// 경유점 한도. <b>씬에서 읽는다.</b>
+        ///
+        /// 예전에는 이 검사 두 자리만 5를 박아 두고 있었다. 다른 균형 측정은 전부
+        /// RouteEditor.maxWaypoints를 읽는데 여기만 달랐다 — 같은 것을 두 곳에서 정한 자리다.
+        /// 지금은 씬도 5라 어긋나지 않고, 한도 3~5에서 값이 한 자리도 안 움직여 크기도 0이다.
+        /// 그래도 지운 이유는 <b>나중에 살아나기 때문이다</b> — 6-4에서 목을 더 놓아 항로가
+        /// 좁아지면 한도가 물기 시작하고, 그때 어긋난 채면 "왜 폭풍 검사만 다른 답을 내지"로
+        /// 찾게 된다. 이 프로젝트에서 세 번 겪은 모양이다.
+        /// </summary>
+        private static int maxWaypoints = 5;
+
         // 6판으로 재던 값이 30판에서 평상시 1.17 → 1.27척으로 움직였다.
         // 그 차이 하나가 실력 80% 구간의 주인을 바꿨다 — 표본이 모자라면 균형표가 한 칸씩 틀린다.
         private const int Trials = 30;
@@ -71,6 +84,17 @@ namespace ProjectCargo.VoyageEditor
             EditorSceneManager.OpenScene(SeaSceneBuilder.ScenePath, OpenSceneMode.Additive);
 
             land = SailableRoute.Require("폭풍균형");
+
+            var routeEditor = Object.FindFirstObjectByType<RouteEditor>();
+            if (routeEditor == null)
+            {
+                Debug.Log("[폭풍균형] 경유점 한도 — 씬에서 RouteEditor를 찾지 못했다 / 실패");
+            }
+            else
+            {
+                maxWaypoints = routeEditor.maxWaypoints;
+            }
+
             var route = Object.FindFirstObjectByType<VoyageRoute>();
             var ledger = Object.FindFirstObjectByType<ContractLedger>();
             var zone = Object.FindFirstObjectByType<DangerZone>();
@@ -213,7 +237,7 @@ namespace ProjectCargo.VoyageEditor
             // ── 2. 사전 우회 — 낼 수 있는 최저 비용 ────────────────────────
             List<Vector3> avoid = RouteOptimizer.Minimise(
                 route, SailableRoute.Measure(land, () => stormZone.InsideDistance), 0.5f,
-                maxWaypoints: 5, restarts: RouteOptimizer.BalanceRestarts);
+                maxWaypoints, restarts: RouteOptimizer.BalanceRestarts);
 
             if (avoid == null)
             {
@@ -481,7 +505,7 @@ namespace ProjectCargo.VoyageEditor
             {
                 List<Vector3> waypoints = RouteOptimizer.Minimise(
                     route, SailableRoute.Measure(land, () => stormZone.InsideDistance), limit,
-                    maxWaypoints: 5, restarts: RouteOptimizer.BalanceRestarts);
+                    maxWaypoints, restarts: RouteOptimizer.BalanceRestarts);
 
                 if (waypoints == null)
                 {
