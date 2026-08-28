@@ -24,7 +24,11 @@ namespace ProjectCargo.Combat
         [Tooltip("폭풍 구역. 발동 지점이 이 안이면 해적 대신 폭풍이 된다")]
         public StormZone stormZone;
 
-        [Tooltip("위험 구역이 없을 때 쓸 항로 진행도(0~1) 기준 발동 지점")]
+        /// <summary>
+        /// 발동 지점. 0~1이지만 <b>"목적지까지 얼마나 왔나"가 아니라 "위험을 얼마나 지났나"</b>다.
+        /// 눈금의 뜻은 <see cref="EncounterMeter"/>가 정한다.
+        /// </summary>
+        [Tooltip("발동 지점 (0~1). 위험 구역이 있으면 '지나온 위험의 몫', 없으면 항로 거리 몫이다")]
         public float[] triggerProgress = { 0.25f, 0.5f, 0.75f };
 
         private bool[] fired;
@@ -35,9 +39,20 @@ namespace ProjectCargo.Combat
         /// <summary>지금까지 발동한 횟수.</summary>
         public int FiredCount { get; private set; }
 
-        /// <summary>지금 항로 기준으로 이번 계약에서 나올 총 횟수.</summary>
-        public int PlannedEvents =>
-            dangerZone != null ? dangerZone.ExpectedEvents : triggerProgress.Length;
+        /// <summary>
+        /// 이번 계약에서 나올 총 횟수.
+        ///
+        /// <b>이월한 몫을 함께 센다.</b> 항로를 다시 그리면 남은 항로만 남으므로
+        /// dangerZone.ExpectedEvents는 "여기서부터 겪을 위험"만 본다. 그것만 쓰면
+        /// 항해가 진행될수록 정원이 저절로 줄어든다 — 우회하지 않았는데도 준다.
+        /// 실제로 1 km마다 다시 그리며 가면 정원 3회가 2회로 줄어 조우 하나가 사라졌다.
+        ///
+        /// 지나온 위험도 겪은 위험이다. 그래서 이월분을 더해 계약 전체로 센다.
+        /// 출항 시점(이월 0)에는 예전과 같은 값이라 화면의 "예상 조우"는 안 바뀐다.
+        /// </summary>
+        public int PlannedEvents => dangerZone != null
+            ? dangerZone.EventsFor(retiredExposure + dangerZone.InsideDistance)
+            : triggerProgress.Length;
 
         /// <summary>
         /// 지금 항로에서 발동 지점 중 몇 개가 폭풍인지.
@@ -85,7 +100,7 @@ namespace ProjectCargo.Combat
                 fired[i] = true;
                 ConsumedCount++;
 
-                Debug.Log($"[이벤트] 발동 지점 {triggerProgress[i] * 100f:F0}%를 폭풍이 가져갔다 / " +
+                Debug.Log($"[이벤트] 발동 지점 (위험 {triggerProgress[i] * 100f:F0}%)를 폭풍이 가져갔다 / " +
                           $"남은 해적 {RemainingPirates()}회");
                 return true;
             }
@@ -135,6 +150,131 @@ namespace ProjectCargo.Combat
         }
 
         /// <summary>
+        /// 발동 눈금 (0~1). <b>조우 수를 정하는 자와 같은 자여야 한다.</b>
+        ///
+        /// 조우 <b>수</b>는 이미 구역 통과 거리를 548로 나눠 나온다(<see cref="DangerZone.EventsFor"/>).
+        /// 그런데 <b>자리</b>는 오랫동안 진행도(목적지까지의 직선 거리)에 깔려 있었다 —
+        /// 같은 것을 두 자로 잰 것이다. 직선 항로에서는 두 눈금이 거의 겹쳐 안 걸렸다.
+        ///
+        /// 육지가 들어와 항로가 크게 휘자 벌어졌다. 완전 우회(순다 해협으로 수마트라를 도는 길)에서
+        /// 배는 1,336 km 동안 목적지에서 멀어지고, 그동안 진행도가 0에 붙는다. 그래서 유일한 조우가
+        /// 위험이 실제로 있는 자리(항로의 90%)보다 <b>963 km 앞</b>에서 터졌다.
+        ///
+        /// 이제 지나온 <b>위험의 몫</b>으로 잰다. 두 자가 하나가 되어 그 어긋남이 구조적으로 사라진다.
+        /// (측정: 963 km -> 0 km. 직진·최단·부분 우회도 158·128·146 km에서 46·24·69 km로 함께 줄었다.)
+        ///
+        /// 위험에 <b>거리를 아주 조금 섞는다.</b> 그래야 눈금이 도착 전에는 절대 1에 닿지 않는다.
+        ///
+        ///     눈금 = (지나온 위험 + w x 지나온 거리) / (전체 위험 + w x 전체 거리),  w = 0.001
+        ///
+        /// 섞는 이유는 둘이고, 한 식이 둘 다 푼다.
+        ///
+        ///   <b>노출 0.</b> 구역을 하나도 안 지나는 항로에서는 분자·분모가 거리 항만 남아
+        ///   정확히 "항로 거리 몫"이 된다. 조건 분기 없이 폴백이 된다. 15쌍 전부에서 그런 항로를
+        ///   그릴 수 있고 가장 싼 곳은 +0 km / -$3이라, 이건 예외가 아니라 상시 상태다.
+        ///
+        ///   <b>항해 도중 다시 그리기.</b> 위험을 이미 다 지난 뒤 남은 구간을 피하도록 항로를
+        ///   고치면 순수 노출 눈금은 1에 붙어 버린다. 그러면 남은 조우를 놓을 자리가 없어
+        ///   <b>기저 조우가 통째로 사라진다</b> — 실제로 재배치 판정이 그걸 잡아냈다.
+        ///   거리 항이 있으면 눈금이 계속 올라가므로 도착 전까지 언제나 앞자리가 남는다.
+        ///
+        /// w가 0.001인 근거는 잰 값이다. 순수 노출 균등과 견줘 발동 자리가 완전 우회에서 2 km,
+        /// 나머지 셋에서 1 km 안쪽으로만 다르다(Tools/landprobe --reschedule).
+        /// 0.01로 올리면 완전 우회에서 16 km 밀린다 — 타이를 깨는 데 필요한 만큼만 섞는다.
+        /// </summary>
+        public float EncounterMeter(float travelled)
+        {
+            if (route == null)
+            {
+                return 0f;
+            }
+
+            if (dangerZone == null)
+            {
+                // 구역이 없으면 예전 뜻 그대로. 이 경로는 검사에서만 쓴다.
+                return ship != null ? ship.Progress : 0f;
+            }
+
+            float routeKm = route.Distance;
+            float denominator = retiredExposure + dangerZone.InsideDistance
+                                + DistanceWeight * (retiredDistance + routeKm);
+            if (denominator <= 0f)
+            {
+                return 0f;
+            }
+
+            float numerator = retiredExposure + dangerZone.MeasureInsideUpTo(route, travelled)
+                              + DistanceWeight * (retiredDistance + travelled);
+
+            return Mathf.Clamp01(numerator / denominator);
+        }
+
+        /// <summary>눈금에 섞는 거리의 무게. 타이를 깨는 데 필요한 만큼만이다.</summary>
+        private const float DistanceWeight = 0.001f;
+
+        /// <summary>
+        /// 이미 지나온 위험·거리. <b>항로를 다시 그려도 살아남는다.</b>
+        ///
+        /// 항로를 고치면 RebaseRouteToShip이 출발점을 배 자리로 옮기고 TraveledDistance를
+        /// 0으로 되돌린다. 눈금이 지나온 거리에서 나오므로, 이월이 없으면 <b>눈금도 0이 된다</b> —
+        /// 남은 임계값이 "남은 위험의 몫"으로 다시 매겨지고 배는 그 앞에 선다.
+        ///
+        /// 그러면 경유점 하나를 항로 위에 찍었다 지우는 것만으로 조우를 넘길 수 있다.
+        /// 기하가 안 바뀌니 추가 거리도 연료도 0이다. 재 봤더니 15~18번 반복하면
+        /// 정원 4회짜리 계약이 1회가 됐다(무개입 기준 +$28,800). 5-5에서 눈금을 바꾸며 생긴 구멍이다.
+        ///
+        /// <b>재설정은 항로를 바꾸는 것이지 이미 항해한 사실을 지우는 것이 아니다.</b>
+        /// 그래서 지나온 몫을 들고 간다. 기하를 안 바꾸는 재설정에서는 분자·분모에 같은 값이
+        /// 들어가고 빠져서 눈금이 <b>정확히 이어진다</b>(CheckRebaseSkip이 값으로 확인한다).
+        /// </summary>
+        private float retiredExposure;
+        private float retiredDistance;
+
+        /// <summary>재설정을 몇 번 봤는지. 알려 주지 않고 다시 그린 자리를 잡는다.</summary>
+        private int seenRebaseCount;
+
+        /// <summary>
+        /// 항로를 다시 그리기 <b>직전에</b> 부른다. 지금까지 지나온 몫을 이월한다.
+        ///
+        /// RouteEditor가 재설정 직전에 부르는 것이 정확하다. 그 자리를 놓친 호출은
+        /// <see cref="SyncRebase"/>가 RebaseCount를 보고 뒤늦게 잡는다 — 한 프레임만큼 어긋나지만
+        /// 눈금이 0으로 떨어지는 것보다는 낫다.
+        /// </summary>
+        public void RetireForRebase()
+        {
+            if (ship == null || route == null)
+            {
+                return;
+            }
+
+            retiredExposure += dangerZone != null
+                ? dangerZone.MeasureInsideUpTo(route, ship.TraveledDistance)
+                : 0f;
+            retiredDistance += ship.TraveledDistance;
+            seenRebaseCount = ship.RebaseCount + 1;
+        }
+
+        /// <summary>알려 주지 않고 다시 그린 재설정을 뒤늦게 잡는다.</summary>
+        private void SyncRebase()
+        {
+            if (ship == null)
+            {
+                return;
+            }
+
+            if (ship.RebaseCount != seenRebaseCount)
+            {
+                // 이 자리는 이월할 값을 이미 잃었다(TraveledDistance가 0으로 돌아갔다).
+                // 눈금이 뒤로 가지 않게 최소한 지금 값은 지킨다.
+                seenRebaseCount = ship.RebaseCount;
+            }
+        }
+
+        /// <summary>지금 배 위치에서의 발동 눈금.</summary>
+        public float EncounterMeter() =>
+            EncounterMeter(ship != null ? ship.TraveledDistance : 0f);
+
+        /// <summary>
         /// 다음 해적 조우가 항로상 어디인지. 아직 발동하지도 폭풍에 넘기지도 않은 첫 지점이다.
         /// </summary>
         public bool TryGetNextEncounter(out float routeDistance, out string label)
@@ -154,14 +294,14 @@ namespace ProjectCargo.Combat
                     continue;
                 }
 
-                if (!EncounterSchedule.TryFindDistanceForProgress(
-                        route, route.EndPoint, route.ContractDistance,
+                if (!EncounterSchedule.TryFindDistanceForMeter(
+                        route, EncounterMeter,
                         triggerProgress[i], ship.TraveledDistance, out routeDistance))
                 {
                     continue;
                 }
 
-                label = $"해적 조우 (진행도 {triggerProgress[i] * 100f:F0}%)";
+                label = $"해적 조우 (위험 {triggerProgress[i] * 100f:F0}% 지점)";
                 return true;
             }
 
@@ -175,6 +315,11 @@ namespace ProjectCargo.Combat
             FiredCount = 0;
             ConsumedCount = 0;
             plannedWhenLaid = -1;
+
+            // 새 계약이면 지나온 몫도 없다. 안 지우면 다음 계약의 눈금이 시작부터 올라가 있다.
+            retiredExposure = 0f;
+            retiredDistance = 0f;
+            seenRebaseCount = ship != null ? ship.RebaseCount : 0;
         }
 
         /// <summary>진행도를 확인하고 필요하면 이벤트를 발동한다. Update와 분리해 재생 없이도 돌린다.</summary>
@@ -196,9 +341,10 @@ namespace ProjectCargo.Combat
                 return;
             }
 
-            // 진행도는 배에게 묻는다. 직선 항로에서는 예전과 같은 값이고,
-            // 수동으로 항로를 잃은 뒤에도 뜻이 유지된다.
-            float progress = ship.Progress;
+            SyncRebase();
+
+            // 눈금은 "위험을 얼마나 지났나"다. 조우 수를 정하는 자와 같은 자를 쓴다.
+            float progress = EncounterMeter();
 
             if (dangerZone != null)
             {
@@ -215,7 +361,7 @@ namespace ProjectCargo.Combat
                 fired[i] = true;
 
                 FiredCount++;
-                string reason = $"해적 조우 #{FiredCount} (진행도 {triggerProgress[i] * 100f:F0}%)";
+                string reason = $"해적 조우 #{FiredCount} (위험 {triggerProgress[i] * 100f:F0}% 지점)";
 
                 // 허브가 배속을 1x로 되돌리고, 그다음 전투로 들어간다.
                 if (eventHub != null)
@@ -248,7 +394,7 @@ namespace ProjectCargo.Combat
         /// </summary>
         private void RebuildFromZone(float progress)
         {
-            int planned = dangerZone.ExpectedEvents;
+            int planned = PlannedEvents;
             if (planned == plannedWhenLaid)
             {
                 return;
@@ -298,7 +444,7 @@ namespace ProjectCargo.Combat
             if (laid.Count < remaining)
             {
                 Debug.Log($"[이벤트] 남은 조우 {remaining - laid.Count}회를 버렸다 — " +
-                          $"진행도 {progress * 100f:F1}% 앞에 놓을 자리가 없다 " +
+                          $"위험 {progress * 100f:F1}% 앞에 놓을 자리가 없다 " +
                           $"({(arrived ? "정박함" : $"남은 폭 {Mathf.Max(0f, span) * 100f:F2}%")})");
             }
 

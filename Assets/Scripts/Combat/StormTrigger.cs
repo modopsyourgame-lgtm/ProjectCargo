@@ -52,6 +52,9 @@ namespace ProjectCargo.Combat
         // 폭풍 동안 항해가 멈춰 있어 배는 여전히 구역 안이기 때문이다.
         private bool armed = true;
 
+        /// <summary>이번 계약에서 폭풍이 가져간 조우 자리 수. 정원을 넘겨 먹지 않게 센다.</summary>
+        private int consumedTriggers;
+
         /// <summary>지금 배가 폭풍 구역 안인지.</summary>
         public bool InsideZone =>
             stormZone != null && ship != null && stormZone.Contains(ship.transform.position);
@@ -65,9 +68,41 @@ namespace ProjectCargo.Combat
             armed = false;
         }
 
+        /// <summary>진입 한 번이 조우 자리를 가져가는 몫만 흉내 낸다. 검증용.</summary>
+        public void ConsumeTriggerForTest()
+        {
+            ConsumeStormBudget();
+        }
+
+        /// <summary>구역을 벗어난 것으로 표시해 다시 장전한다. 검증용.</summary>
+        public void RearmForTest()
+        {
+            armed = true;
+        }
+
+        /// <summary>
+        /// 폭풍이 조우 자리를 가져간다 — <b>계약당 폭풍 정원만큼만.</b>
+        ///
+        /// 이 트리거는 구역을 벗어나면 다시 장전되므로, 제한이 없으면 경계를 드나드는 것만으로
+        /// 조우 정원 전부를 지울 수 있다. 재 봤더니 15쌍 중 13쌍에서 이득이었고, 가장 싼 쌍
+        /// (Penang–Chennai)은 항로를 4 km 늘리고 폭풍 1 km만 스쳐 해적 하나($9,600)를 지웠다.
+        ///
+        /// 세는 쪽(PlannedStorms)은 처음부터 "지나면 1번"이었다. 먹는 쪽만 무제한이라
+        /// 두 셈이 어긋나 있었던 것이고, 이제 세는 쪽을 상한으로 쓴다.
+        /// </summary>
+        private void ConsumeStormBudget()
+        {
+            int budget = scheduler != null ? scheduler.PlannedStorms() : 0;
+            if (consumedTriggers < budget && scheduler.ConsumeOneTrigger())
+            {
+                consumedTriggers++;
+            }
+        }
+
         public void ResetTrigger()
         {
             StormCount = 0;
+            consumedTriggers = 0;
             armed = true;
         }
 
@@ -141,7 +176,16 @@ namespace ProjectCargo.Combat
                       $"손상 {insideKm * damagePerInsideKm:F1}");
 
             // 조우 정원 안에서 처리한다. 폭풍이 예정된 지점 하나를 가져간다.
-            scheduler?.ConsumeOneTrigger();
+            //
+            // <b>계약당 폭풍 정원만큼만 가져간다.</b> 예전에는 진입할 때마다 무조건 하나씩 먹었는데,
+            // 이 트리거는 구역을 벗어나면 다시 장전되므로 경계를 드나들면 몇 번이든 먹을 수 있었다.
+            // 재 봤더니 15쌍 중 13쌍에서 이득이었고, 가장 싼 쌍(Penang–Chennai)은
+            // 항로를 4 km 늘리고 폭풍 1 km만 스치면 해적 하나(무개입 $9,600)가 지워졌다 —
+            // 순 +$9,566. 조우 정원 전부를 그렇게 지울 수 있었다.
+            //
+            // 세는 쪽(PlannedStorms)은 처음부터 "지나면 1번"이었다. 먹는 쪽만 무제한이라
+            // 두 셈이 어긋나 있었던 것이다. 이제 세는 쪽을 상한으로 쓴다.
+            ConsumeStormBudget();
 
             eventHub?.RaiseEvent(reason);
             combatSession.BeginStorm(reason);

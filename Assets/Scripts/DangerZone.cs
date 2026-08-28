@@ -185,6 +185,45 @@ namespace ProjectCargo.Voyage
             return true;
         }
 
+        /// <summary>
+        /// 항로 시작부터 <paramref name="distance"/>까지의 통과 거리 (km).
+        /// 배가 <b>여기까지 오는 동안 위험을 얼마나 지났는가</b>이다.
+        ///
+        /// 프레임마다 더해 쌓지 않고 위치에서 그때그때 낸다. 쌓아 두면 배를 순간이동시키는
+        /// 배치 검사에서 값이 어긋나고, 항로를 다시 그렸을 때 지나온 몫도 다시 세어야 한다.
+        /// ShipController.Progress가 위치에서 나오는 것과 같은 성질로 맞춘 것이다.
+        /// </summary>
+        public float MeasureInsideUpTo(VoyageRoute route, float distance)
+        {
+            if (route == null || distance <= 0f)
+            {
+                return 0f;
+            }
+
+            IReadOnlyList<Vector3> points = route.Points;
+            IReadOnlyList<float> cumulative = route.CumulativeDistances;
+
+            prefix ??= new List<Vector3>();
+            prefix.Clear();
+            prefix.Add(points[0]);
+
+            for (int i = 1; i < points.Count; i++)
+            {
+                if (cumulative[i] >= distance)
+                {
+                    prefix.Add(route.PointAtDistance(distance));
+                    break;
+                }
+
+                prefix.Add(points[i]);
+            }
+
+            return MeasureInside(prefix);
+        }
+
+        // 앞부분 폴리라인을 매 프레임 새로 만들지 않도록 재사용한다.
+        private List<Vector3> prefix;
+
         /// <summary>이 구역 하나만 놓고 본 통과 거리.</summary>
         public float MeasureInside(Circle circle, IReadOnlyList<Vector3> points)
         {

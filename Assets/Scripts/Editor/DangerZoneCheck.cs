@@ -60,6 +60,9 @@ namespace ProjectCargo.VoyageEditor
             CheckCoverage(zone);
             CheckGeometry(zone, route);
             CheckSchedule(zone, route, scheduler);
+            CheckZeroExposure(zone, route, editor, scheduler);
+            CheckRepeatSkip(zone, route, scheduler);
+            CheckStormWeave(scheduler, route);
             CheckRelayout(zone, route, scheduler);
 
             route.ClearWaypoints();
@@ -584,6 +587,263 @@ namespace ProjectCargo.VoyageEditor
                                    $"완벽방어=직진 {(strongPicksStraight ? "○" : "×")}");
         }
 
+        /// <summary>
+        /// <b>항해 중 같은 조작을 반복해서 해적 조우 수를 줄일 수 있는가.</b> 15쌍 전부에서 본다.
+        ///
+        /// ── 이 자리에서 난 구멍 셋과 그 공통점 ──────────────────────────
+        ///
+        ///   눈금 리셋 — 항로를 고치면 TraveledDistance가 0으로 돌아가고, 조우 눈금이 그 거리에서
+        ///               나오므로 눈금도 0이 됐다. 경유점을 항로 위에 찍었다 지우기를 15~18번 하면
+        ///               정원 4회짜리가 1회가 됐다. (이월 retiredExposure로 막았다.)
+        ///   정원      — PlannedEvents가 <b>남은 항로</b>의 위험만 세고 있었다. 재설정하며 가면
+        ///               남은 위험이 줄어 정원이 저절로 내려갔다 — 우회하지 않았는데도.
+        ///               (이월분을 더해 계약 전체를 세게 했다.)
+        ///   폭풍      — 세는 쪽 PlannedStorms()는 "지나면 1번"인데 먹는 쪽 ConsumeOneTrigger()는
+        ///               진입할 때마다 무제한이었다. 경계를 스치는 것만으로 해적을 지울 수 있었고,
+        ///               15쌍 중 13쌍에서 이득이었다(가장 싼 쌍 +4 km / 폭풍 1 km에 순 +$9,566).
+        ///               (세는 쪽을 상한으로 쓰게 했다.)
+        ///
+        /// 셋을 "상태 리셋"으로 묶으면 틀린다. 폭풍 건에는 리셋이 없다.
+        /// <b>진짜 공통점은 "같은 것을 두 곳에서 정하고 한쪽만 고쳐져 있다"이다.</b>
+        /// 정원 건도 같은 모양이다 — 세는 쪽이 쓰는 쪽과 다른 것을 보고 있었다.
+        ///
+        /// 이 프로젝트에서 네 번째다.
+        ///   목을 이루는 원        2곳 (Census / Map — 한쪽만 고쳐 지도에 목이 넷으로 보였다)
+        ///   "직진 = 계약 직선"    4곳 (CheckEventCap만 고쳐져 이미 서로 어긋나 있다)
+        ///   육지 벌점 배수        15곳 (SailableRoute 하나로 모아 막았다)
+        ///   폭풍 정원             2곳 (세는 쪽 / 먹는 쪽 — 위)
+        ///
+        /// 그래서 이 검사는 <b>세는 쪽과 쓰는 쪽의 곱</b>을 본다. 둘 다 따로 보면 멀쩡했고,
+        /// 균형 값도 하나도 안 움직였고, 다른 검사는 전부 통과했다.
+        ///
+        /// 한 쌍만 돌고 "같은 코드 경로다"로 넘기지 않는다. 그건 논증이지 값이 아니고,
+        /// 이 프로젝트에서 안 돌린 검사가 깨져 있던 적이 여러 번이다.
+        /// </summary>
+        private static void CheckRepeatSkip(
+            DangerZone zone, VoyageRoute route, PirateEventScheduler scheduler)
+        {
+            var ship = Object.FindFirstObjectByType<ShipController>();
+            var session = Object.FindFirstObjectByType<CombatSession>();
+            var registry = Object.FindFirstObjectByType<PortRegistry>();
+            var storm = Object.FindFirstObjectByType<StormTrigger>();
+
+            if (ship == null || registry == null)
+            {
+                Debug.Log("[위험구역] 반복 조작 x 조우 — 배나 항구 목록을 찾지 못했다 / 실패");
+                return;
+            }
+
+            PortMarker savedOrigin = route.origin;
+            PortMarker savedDestination = route.destination;
+
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            int pairs = 0;
+            int mismatched = 0;
+            float worstJump = 0f;
+            string worstPair = "없음";
+            int totalRebases = 0;
+
+            for (int a = 0; a < registry.ports.Count; a++)
+            {
+                for (int b = a + 1; b < registry.ports.Count; b++)
+                {
+                    route.origin = registry.ports[a];
+                    route.destination = registry.ports[b];
+
+                    route.ClearWaypoints();
+                    route.ClearStartOverride();
+                    ship.ResetToStart();
+                    storm?.ResetTrigger();
+                    scheduler.ResetTriggers();
+                    scheduler.Evaluate();
+
+                    int planned = scheduler.PlannedEvents;
+                    float routeKm = route.Distance;
+
+                    // 300번쯤 다시 그리도록 보폭을 잡는다. 20번이면 충분하다고 했지만
+                    // 촘촘할수록 눈금이 튀는 자리를 잡을 확률이 높다.
+                    float step = Mathf.Max(1f, routeKm / 300f);
+                    int rebases = 0;
+                    int guard = 0;
+
+                    while (!ship.IsDocked && guard++ < 2000)
+                    {
+                        ship.Advance(step);
+                        session?.AbortToSailing();
+                        scheduler.Evaluate();
+
+                        if (ship.DistanceToDestination > step * 2f)
+                        {
+                            float before = scheduler.EncounterMeter();
+                            scheduler.RetireForRebase();
+                            ship.RebaseRouteToShip();
+                            scheduler.Evaluate();
+                            float after = scheduler.EncounterMeter();
+
+                            float jump = Mathf.Abs(after - before);
+                            if (jump > worstJump)
+                            {
+                                worstJump = jump;
+                                worstPair = $"{route.origin.portName}–{route.destination.portName}";
+                            }
+
+                            rebases++;
+                        }
+                    }
+
+                    int fired = scheduler.FiredCount + scheduler.ConsumedCount;
+                    pairs++;
+                    totalRebases += rebases;
+
+                    if (fired != planned)
+                    {
+                        mismatched++;
+                        Debug.Log($"[위험구역]   {route.origin.portName}–{route.destination.portName} — " +
+                                  $"정원 {planned}회인데 결판난 조우 {fired}회 " +
+                                  $"(재설정 {rebases}번) / 실패");
+                    }
+                }
+            }
+
+            clock.Stop();
+
+            route.origin = savedOrigin;
+            route.destination = savedDestination;
+            route.ClearWaypoints();
+            route.ClearStartOverride();
+            ship.ResetToStart();
+            storm?.ResetTrigger();
+            scheduler.ResetTriggers();
+
+            Debug.Log($"[위험구역] 반복 조작 x 조우 — 쌍 {pairs}개 / 재설정 합계 {totalRebases}번 / " +
+                      $"{clock.Elapsed.TotalSeconds:F1}초");
+
+            Debug.Log($"[위험구역] 재설정을 반복해도 조우 수가 정원과 같다 — " +
+                      $"어긋난 쌍 {mismatched}개 / {pairs}개 " +
+                      "(이월이 없으면 눈금이 0으로 돌아가 조우를 통째로 넘길 수 있다) / " +
+                      $"{(pairs > 0 && mismatched == 0 ? "통과" : "실패")}");
+
+            Debug.Log($"[위험구역] 기하를 안 바꾸는 재설정에서 눈금이 이어진다 — " +
+                      $"최대 {worstJump:F6} ({worstPair}) / " +
+                      $"{(worstJump < 0.01f ? "통과" : "실패")}");
+        }
+
+        /// <summary>
+        /// 폭풍 경계를 여러 번 드나들어도 해적 조우가 정원보다 줄지 않는지.
+        ///
+        /// StormTrigger는 구역을 벗어나면 다시 장전된다. 예전에는 진입할 때마다
+        /// ConsumeOneTrigger()가 해적 자리를 하나씩 먹어, 경계를 드나드는 것만으로
+        /// 조우 정원 전부를 지울 수 있었다. 세는 쪽(PlannedStorms)은 "지나면 1번"이었는데
+        /// 먹는 쪽만 무제한이라 두 셈이 어긋나 있었다.
+        ///
+        /// 여기서는 배를 옮기지 않고 트리거만 여러 번 두드린다 — 실제 항해로 경계를 드나드는
+        /// 항로를 그리는 것보다 곧고, 보려는 것은 "몇 번 먹느냐"뿐이라 답이 같다.
+        /// </summary>
+        private static void CheckStormWeave(PirateEventScheduler scheduler, VoyageRoute route)
+        {
+            var storm = Object.FindFirstObjectByType<StormTrigger>();
+            var ship = Object.FindFirstObjectByType<ShipController>();
+            if (storm == null || ship == null)
+            {
+                Debug.Log("[위험구역] 폭풍 드나들기 — 폭풍 트리거나 배를 찾지 못했다 / 실패");
+                return;
+            }
+
+            route.ClearWaypoints();
+            route.ClearStartOverride();
+            ship.ResetToStart();
+            storm.ResetTrigger();
+            scheduler.ResetTriggers();
+            scheduler.Evaluate();
+
+            int planned = scheduler.PlannedEvents;
+            int budget = scheduler.PlannedStorms();
+
+            // 진입 -> 이탈을 스무 번 흉내 낸다. 이탈은 재장전이므로 다시 진입할 수 있다.
+            const int Weaves = 20;
+            for (int i = 0; i < Weaves; i++)
+            {
+                storm.ConsumeTriggerForTest();
+                storm.RearmForTest();
+            }
+
+            int consumed = scheduler.ConsumedCount;
+
+            Debug.Log($"[위험구역] 폭풍 드나들기 — 정원 {planned}회 / 폭풍 정원 {budget}회 / " +
+                      $"{Weaves}번 드나든 뒤 폭풍이 가져간 조우 {consumed}회");
+
+            Debug.Log($"[위험구역] 폭풍 경계를 {Weaves}번 드나들어도 조우 자리를 정원만큼만 가져간다 — " +
+                      $"{consumed}회 / 상한 {budget}회 " +
+                      "(제한이 없으면 경계를 스치는 것만으로 해적을 전부 지울 수 있다) / " +
+                      $"{(consumed <= budget ? "통과" : "실패")}");
+
+            route.ClearWaypoints();
+            ship.ResetToStart();
+            storm.ResetTrigger();
+            scheduler.ResetTriggers();
+        }
+
+        /// <summary>
+        /// 구역을 하나도 안 지나는 항로에서 조우가 어디에 깔리는지.
+        ///
+        /// 발동 눈금은 "지나온 위험의 몫"이다. 노출이 0이면 몫을 낼 수 없어 임계값이 전부 0이 되고,
+        /// 그러면 <b>출항 즉시</b> 조우가 열린다. 그래서 노출이 0일 때는 항로 거리 몫으로 되돌아간다.
+        ///
+        /// 이걸 판정으로 두는 이유는 <b>드문 경우가 아니기 때문이다.</b> 15쌍 전부에서 구역을
+        /// 통째로 피하는 항로를 경유점 5개로 그릴 수 있고, 가장 싼 곳(Chennai–Colombo)은
+        /// +0 km / -$3이다. 사실상 공짜라 플레이어가 늘 그릴 수 있다.
+        /// </summary>
+        private static void CheckZeroExposure(
+            DangerZone zone, VoyageRoute route, RouteEditor editor, PirateEventScheduler scheduler)
+        {
+            route.ClearWaypoints();
+
+            List<Vector3> clear = RouteOptimizer.Minimise(
+                route, SailableRoute.Measure(land, () => zone.InsideDistance), 1f,
+                editor.maxWaypoints, restarts: SailableRoute.ShallowRestarts);
+
+            if (clear == null)
+            {
+                Debug.Log("[위험구역] 노출 0 — 구역을 통째로 피하는 항로를 못 찾아 확인하지 못했다 / 실패");
+                return;
+            }
+
+            route.SetWaypoints(clear);
+            scheduler.ResetTriggers();
+            scheduler.Evaluate();
+
+            float inside = zone.InsideDistance;
+            int planned = zone.ExpectedEvents;
+            float[] triggers = scheduler.triggerProgress;
+
+            // 출항 자리(항로 거리 0)의 눈금. 여기서 이미 임계값을 넘으면 즉시 발동이다.
+            float atStart = scheduler.EncounterMeter(0f);
+            float half = scheduler.EncounterMeter(route.Distance * 0.5f);
+
+            Debug.Log($"[위험구역] 노출 0 — 항행 {route.Distance:F0} km / 구역 {inside:F2} km / " +
+                      $"정원 {planned}회 / 지점 {triggers.Length}개 " +
+                      $"[{string.Join(", ", System.Array.ConvertAll(triggers, t => t.ToString("F3")))}] / " +
+                      $"눈금 출항 {atStart:F3} · 중간 {half:F3}");
+
+            bool countOk = inside < 1f && planned == zone.baseEvents && triggers.Length == planned;
+            Debug.Log($"[위험구역] 노출 0에서도 조우 수가 그대로다 — 정원 {planned}회 / " +
+                      $"지점 {triggers.Length}개 (기저 {zone.baseEvents}회는 구역과 무관하게 나온다) / " +
+                      $"{(countOk ? "통과" : "실패")}");
+
+            bool firesAtStart = triggers.Length > 0 && atStart >= triggers[0];
+            Debug.Log($"[위험구역] 노출 0에서 출항 즉시 발동하지 않는다 — 출항 눈금 {atStart:F3} / " +
+                      $"첫 지점 {(triggers.Length > 0 ? triggers[0].ToString("F3") : "없음")} " +
+                      "(폴백이 없으면 임계값이 0이 되어 출항과 동시에 열린다) / " +
+                      $"{(triggers.Length > 0 && !firesAtStart ? "통과" : "실패")}");
+
+            Debug.Log($"[위험구역] 노출 0에서는 눈금이 항로 거리 몫이다 — " +
+                      $"중간 지점에서 {half:F3} (기대 0.500) / " +
+                      $"{(Mathf.Abs(half - 0.5f) < 0.01f ? "통과" : "실패")}");
+
+            route.ClearWaypoints();
+            scheduler.ResetTriggers();
+        }
+
         /// <summary>발동 지점이 예전과 같은 자리에 깔리는지. 3회일 때 25/50/75%여야 한다.</summary>
         private static void CheckSchedule(
             DangerZone zone, VoyageRoute route, PirateEventScheduler scheduler)
@@ -693,51 +953,47 @@ namespace ProjectCargo.VoyageEditor
                 ship.Advance(wanted / Mathf.Max(0.01f, ship.CurrentSpeed));
             }
 
-            float at = ship.Progress;
-            string where = $"진행도 {at * 100f:F2}%";
+            // 발동 지점이 깔린 눈금과 같은 자로 읽어야 한다. ship.Progress(목적지까지의 직선)로
+            // 읽으면 두 자를 섞는 셈이라, 우회 항로에서 "남은 지점이 앞에 있다"가 거짓으로 걸린다.
+            float at = scheduler.EncounterMeter();
+            string where = $"위험 {at * 100f:F2}%";
 
             Step(zone, route, scheduler, ship, $"{where} 줄어듦", at, target: 1);
             Step(zone, route, scheduler, ship, $"{where} 늘어남", at, target: 3);
 
-            return (at, scheduler.triggerProgress);
+            // 돌려주는 눈금도 마지막 항로 기준이어야 한다. 눈금은 항로마다 분모가 다르다.
+            return (scheduler.EncounterMeter(), scheduler.triggerProgress);
         }
 
         /// <summary>
-        /// 도착 근처에서 정원이 늘 때 조우가 몰리는 것 — **의도적으로 이대로 둔 상태다.**
+        /// 도착 근처에서 정원이 늘 때 어떻게 되는지를 못 박는다.
+        ///
+        /// <b>5-5에서 동작이 바뀌었다.</b> 예전에는 남은 폭에 세 지점이 그대로 다 들어가
+        /// 도착 지점에 조우가 몰렸다(그래서 "몰림"이라는 이름이 붙었다). 지금은 <b>하나도 안 깔린다.</b>
+        ///
+        /// 눈금이 "지나온 위험의 몫"으로 바뀐 탓이다. 항구 1.4 km 앞이면 위험은 이미 다 지나갔고,
+        /// 눈금에 섞인 거리 항(w = 0.001)만 남아 눈금이 1에 아주 가깝다. 남은 폭이 1e-5 수준이라
+        /// 지점을 앞에 놓을 수 없고, 스케줄러가 "놓을 자리가 없다"고 적으며 버린다.
+        ///
+        /// 어느 쪽이 더 나은가 — 도착과 동시에 전투 셋이 열리는 것보다는 낫다. 다만 공짜는 아니다.
+        /// 이 자리에 오려면 항구 1.4 km 앞에서 항로를 다시 그려 위험 통과를 <b>늘려야</b> 하고,
+        /// 그래 놓고 조우를 덜 치르게 된다. 실수로 밟는 자리는 아니지만 이득이 되는 방향이라
+        /// 예전보다 눈여겨볼 자리다. 정원 계산과 함께 6-4에서 다시 본다.
+        ///
         /// 지금 동작을 기대값으로 못 박아, 누가 바꾸면 여기서 실패가 뜨게 한다.
-        ///
-        /// 그냥 두기로 한 이유: 이 자리는 항구 1.4 km 앞에서 항로를 다시 그려 위험 구역 통과를
-        /// **늘려야만** 나온다. 실수로 밟는 자리가 아니고, 밟아도 플레이어가 얻는 게 없다.
-        ///
-        /// 반면 최소 간격 규칙을 넣으면 진행도 0에서도 "몇 개가 들어가느냐"에 관여해
-        /// 위험 구역 정원 계산과 겹친다. 계약이 여러 개가 된 뒤 5-4에서 정원 계산과 함께 볼 일이다.
         /// </summary>
         private static void PinNearDockClustering(VoyageRoute route, float at, float[] points)
         {
             float span = 1f - at;
-            bool countOk = points.Length == 3;
 
-            // 간격 규칙이 없으므로 남은 폭이 아무리 좁아도 셋이 균등하게 다 들어간다.
-            // 규칙이 생기면 개수가 줄거나 자리가 달라져 여기서 걸린다.
-            bool spacingOk = countOk;
-            for (int i = 0; countOk && i < points.Length; i++)
-            {
-                float expected = at + span * (i + 1f) / (points.Length + 1f);
-                if (Mathf.Abs(points[i] - expected) > 1e-5f)
-                {
-                    spacingOk = false;
-                }
-            }
+            // 위험이 다 지나간 자리라 남은 눈금 폭이 사실상 0이다. 지점을 앞에 놓을 수 없어
+            // 하나도 안 깔린다. 개수 규칙이 생기거나 눈금이 바뀌면 여기서 걸린다.
+            bool countOk = points.Length == 0;
 
-            float gapKm = countOk
-                ? (points[points.Length - 1] - points[0]) / (points.Length - 1) * route.ContractDistance
-                : 0f;
-
-            Debug.Log($"[위험구역] 재배치 도착 근처 몰림 — 남은 " +
-                      $"{span * route.ContractDistance:F1} km ({span * 100f:F2}%) 에 " +
-                      $"{points.Length}회가 균등하게 들어간다 (간격 {gapKm:F1} km) / " +
-                      $"{(countOk && spacingOk ? "통과" : "실패")} " +
-                      "— 간격 규칙 없음, 5-4에서 정원 계산과 함께 재검토 (의도된 상태)");
+            Debug.Log($"[위험구역] 재배치 도착 근처 — 남은 눈금 폭 {span * 100f:F4}% 에 " +
+                      $"지점 {points.Length}개가 깔렸다 (기대 0개) / " +
+                      $"{(countOk ? "통과" : "실패")} " +
+                      "— 5-5에서 몰림이 사라졌다. 대신 다시 그리면 조우를 덜 치른다 (6-4에서 재검토)");
         }
 
         /// <summary>정원을 target으로 바꿔 다시 깔게 하고, 그 결과를 판정한다.</summary>
@@ -771,7 +1027,15 @@ namespace ProjectCargo.VoyageEditor
             scheduler.Evaluate();
             int firedNow = scheduler.FiredCount - firedBefore;
 
-            // 남은 지점(아직 발동하지 않은 것)이 전부 지금 진행도보다 앞이어야 한다.
+            // 눈금을 <b>항로를 바꾼 뒤에</b> 다시 읽는다.
+            //
+            // 눈금이 "지나온 위험의 몫"이라 분모가 항로마다 다르다 — 항로를 다시 그리면
+            // 배가 그대로 서 있어도 눈금이 달라진다. 바꾸기 전에 읽은 값으로 견주면
+            // 두 항로의 자를 섞는 셈이고, 실제로 그 상태에서 "뒤에 남은 지점 1개"가 나왔다.
+            // (ship.Progress는 항로와 무관해서 이 자리가 문제되지 않았다.)
+            at = scheduler.EncounterMeter();
+
+            // 남은 지점(아직 발동하지 않은 것)이 전부 지금 눈금보다 앞이어야 한다.
             int behind = 0;
             for (int i = 0; i < scheduler.triggerProgress.Length; i++)
             {
@@ -784,7 +1048,7 @@ namespace ProjectCargo.VoyageEditor
             Debug.Log($"[위험구역] 재배치 {label} — 정원 {zone.ExpectedEvents}회 / " +
                       $"지점 {scheduler.triggerProgress.Length}개 " +
                       $"[{string.Join(", ", System.Array.ConvertAll(scheduler.triggerProgress, t => t.ToString("F4")))}]");
-            Debug.Log($"[위험구역] 재배치 {label} — 남은 지점이 전부 진행도보다 앞이다 " +
+            Debug.Log($"[위험구역] 재배치 {label} — 남은 지점이 전부 눈금(위험 {at * 100f:F2}%)보다 앞이다 " +
                       $"(뒤/같은 자리 {behind}개) / {(behind == 0 ? "통과" : "실패")}");
             Debug.Log($"[위험구역] 재배치 {label} — 다시 깐 자리에서 조우가 열리지 않는다 " +
                       $"(발동 {firedNow}회) / {(firedNow == 0 ? "통과" : "실패")}");

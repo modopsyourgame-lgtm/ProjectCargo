@@ -65,7 +65,14 @@ namespace ProjectCargo.VoyageEditor
                       $"{(found.Count >= 2 ? "통과 (해적과 폭풍이 모두 들어 있다)" : "실패")}");
         }
 
-        /// <summary>직진: 폭풍 → 해적 → 해적 순서로 열려야 한다.</summary>
+        /// <summary>
+        /// 직진: 해적 → 폭풍 → 해적 순서로 열려야 한다.
+        ///
+        /// 5-5 전에는 폭풍 → 해적 → 해적이었다. 조우 발동 눈금이 "목적지까지 얼마나 왔나"에서
+        /// "지나온 위험의 몫"으로 바뀌면서 첫 해적이 앞으로 당겨졌기 때문이다 —
+        /// 683 km(항로의 25%)에서 <b>445 km</b>(위험의 25%)로. 폭풍 진입은 620 km라
+        /// 그 사이에 들어온다. 첫 해적이 위험이 실제로 시작되는 자리로 옮겨간 결과다.
+        /// </summary>
         private static void CheckStraight(
             ShipController ship, VoyageRoute route, PirateEventScheduler scheduler,
             StormTrigger stormTrigger, StormZone stormZone)
@@ -76,8 +83,8 @@ namespace ProjectCargo.VoyageEditor
             Debug.Log($"[건너뛰기] === 직진 (폭풍 통과 {stormZone.InsideDistance:F0} km) ===");
             var order = Walk(ship, route, scheduler, stormTrigger, 8);
 
-            bool ok = order.Count >= 3 && order[0].Contains("폭풍")
-                      && order[1].Contains("해적") && order[2].Contains("해적");
+            bool ok = order.Count >= 3 && order[0].Contains("해적")
+                      && order[1].Contains("폭풍") && order[2].Contains("해적");
             Debug.Log($"[건너뛰기] 직진 순서 — {string.Join(" → ", order)} / " +
                       $"{(ok ? "통과 (폭풍이 먼저다)" : "실패")}");
         }

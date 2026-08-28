@@ -216,6 +216,9 @@ namespace ProjectCargo.Voyage
             ShipController ship = sailing != null ? sailing.ship : null;
             if (ship != null)
             {
+                // 재설정은 지나온 거리를 0으로 되돌린다. 조우 눈금이 그 거리에서 나오므로
+                // 먼저 이월해 두지 않으면 눈금이 0으로 떨어져 조우를 통째로 넘길 수 있다.
+                scheduler?.RetireForRebase();
                 int dropped = ship.RebaseRouteToShip();
                 if (dropped > 0)
                 {
@@ -254,6 +257,7 @@ namespace ProjectCargo.Voyage
                 return;
             }
 
+            scheduler?.RetireForRebase();
             int dropped = ship.RebaseRouteToShip();
             if (dropped > 0)
             {

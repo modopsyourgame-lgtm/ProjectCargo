@@ -155,7 +155,10 @@ namespace ProjectCargo.VoyageEditor
                 if (session.Phase == VoyagePhase.Combat)
                 {
                     combatsSeen++;
-                    firedAtProgress.Add(ship.TraveledDistance / route.Distance);
+                    // 발동 지점과 <b>같은 눈금</b>으로 적어야 한다. 항로 거리 몫으로 적으면
+                    // 구역이 항로에 고르게 안 깔린 순간부터 기대값과 어긋난다 —
+                    // 5-5에서 눈금을 "지나온 위험의 몫"으로 옮겼기 때문이다.
+                    firedAtProgress.Add(scheduler.EncounterMeter());
 
                     // 전투가 열린 동안 항해가 정말 멈추는지 확인한다. 30초치를 흘려 본다.
                     float before = ship.TraveledDistance;
@@ -173,7 +176,7 @@ namespace ProjectCargo.VoyageEditor
                 guard += FixedStep;
             }
 
-            string progressText = string.Join(", ", firedAtProgress.Select(p => $"{p * 100f:F1}%"));
+            string progressText = string.Join(", ", firedAtProgress.Select(p => $"위험 {p * 100f:F1}%"));
             string driftText = string.Join(", ", pausedDistances.Select(d => $"{d:F4}"));
 
             bool countOk = combatsSeen == scheduler.triggerProgress.Length;
@@ -183,7 +186,7 @@ namespace ProjectCargo.VoyageEditor
                                                 .All(diff => diff < 0.001f);
 
             Debug.Log($"[시뮬] 전투 발동 {combatsSeen}회 (기대 {scheduler.triggerProgress.Length}회) / " +
-                      $"발동 진행도 {progressText} / {(countOk && progressOk ? "통과" : "실패")}");
+                      $"발동 자리 {progressText} / {(countOk && progressOk ? "통과" : "실패")}");
             Debug.Log($"[시뮬] 전투 중 항해 정지 — 30초 흘린 뒤 진행도 변화 {driftText} unit / " +
                       $"{(pauseOk ? "통과" : "실패")}");
             Debug.Log($"[시뮬] 전투 종료 후 상태 — Phase {session.Phase} / 시작 {session.CombatsStarted}회 / " +

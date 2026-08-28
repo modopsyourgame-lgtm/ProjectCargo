@@ -56,18 +56,21 @@ namespace ProjectCargo.Voyage
         }
 
         /// <summary>
-        /// 진행도로 정해진 지점이 항로상 어느 거리인지 찾는다.
+        /// 눈금이 목표값에 닿는 지점이 항로상 어느 거리인지 찾는다.
         ///
-        /// 진행도는 목적지까지의 직선 거리로 재고 항로는 꺾인 폴리라인이라, 둘 사이에
-        /// 닫힌 식이 없다. 우회가 심할수록 어긋나므로 항로를 따라 훑어 처음 넘어서는 곳을 잡는다.
+        /// 눈금과 항로 거리 사이에 닫힌 식이 없다 — 눈금이 무엇이든(진행도든 노출이든)
+        /// 항로 모양에 따라 달라지기 때문이다. 그래서 항로를 따라 훑어 처음 넘어서는 곳을 잡는다.
+        ///
+        /// <paramref name="meter"/>는 <b>발동 판정이 쓰는 것과 같은 눈금이어야 한다.</b>
+        /// 미리보기와 실제 발동이 다른 자를 쓰면 "다음 조우까지 N km"가 거짓말이 된다.
         /// </summary>
-        public static bool TryFindDistanceForProgress(
-            VoyageRoute route, Vector3 destination, float contractDistance,
-            float targetProgress, float fromDistance, out float routeDistance)
+        public static bool TryFindDistanceForMeter(
+            VoyageRoute route, System.Func<float, float> meter,
+            float target, float fromDistance, out float routeDistance)
         {
             routeDistance = 0f;
 
-            if (route == null || contractDistance <= 0f)
+            if (route == null || meter == null)
             {
                 return false;
             }
@@ -79,16 +82,10 @@ namespace ProjectCargo.Voyage
                 return false;
             }
 
-            Vector3 goal = new Vector3(destination.x, 0f, destination.z);
-
             for (int i = 1; i <= steps; i++)
             {
                 float distance = fromDistance + span * i / steps;
-                Vector3 point = route.PointAtDistance(distance);
-                point.y = 0f;
-
-                float progress = Mathf.Clamp01(1f - Vector3.Distance(point, goal) / contractDistance);
-                if (progress >= targetProgress)
+                if (meter(distance) >= target)
                 {
                     routeDistance = distance;
                     return true;

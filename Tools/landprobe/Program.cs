@@ -27,6 +27,19 @@ namespace LandProbeHarness
     public static class Program
     {
         /// <summary>
+        /// 목을 이루는 원들. <b>이름 앞머리로 고르지 않는다.</b>
+        ///
+        /// 옛 「말라카 해협」 원(0.83°S 100.04°E, r=325)은 해협이 아니라 수마트라 <b>서해안 앞</b>
+        /// 인도양에 있다. 이름은 육지가 들어오기 전에 붙은 것이라 자리와 안 맞는다.
+        /// StartsWith("말라카 해협")로 고르면 그 원까지 목으로 세어진다 —
+        /// 실제로 지도에서 목이 넷으로 보였고, 목을 피하는 값에도 그 원 몫이 섞였다.
+        /// </summary>
+        private static readonly string[] ChokeNames =
+        {
+            "말라카 해협 남", "말라카 해협 중", "말라카 해협 북",
+        };
+
+        /// <summary>
         /// 기본 재시작 수. 균형 검사와 <b>같은 깊이</b>로 둔다 — 앵커도 이 깊이에서 박았다.
         /// 얕게 돌리면 최저 우회가 더 비싸게 나와 앵커가 깨진다. 그건 세계가 바뀐 게 아니다.
         /// </summary>
@@ -72,6 +85,12 @@ namespace LandProbeHarness
                 "worst" => Worst(),
                 "prefilter" => Prefilter(),
                 "stability" => Stability(),
+                "survey" => Survey(),
+                "runtime" => Runtime(),
+                "reschedule" => Reschedule(),
+                "zerozone" => ZeroZone(),
+                "income" => Income(),
+                "weave" => Weave(),
                 "map" => Map(),
                 _ => Unknown(mode),
             };
@@ -471,11 +490,8 @@ namespace LandProbeHarness
         private static int Census()
         {
             Console.WriteLine("══ 목을 지나는 쌍 ══");
-            // 목은 해협 안의 원 셋이다. 옛 「말라카 해협」 원(수마트라 서해안 앞)은 이름이 비슷하지만
-            // 목이 아니라서 뺀다 — 넣으면 "목을 피하는 값"에 그 원을 피하는 값이 섞인다.
-            var chokeNames = new[] { "말라카 해협 남", "말라카 해협 중", "말라카 해협 북" };
             var choke = world.DangerCircles
-                .Where(c => chokeNames.Contains(c.Name))
+                .Where(c => ChokeNames.Contains(c.Name))
                 .ToList();
             Console.WriteLine($"  목으로 보는 원 {choke.Count}개 — " +
                               string.Join(", ", choke.Select(c => $"{c.Name} r={c.R:F0}")));
@@ -605,6 +621,530 @@ namespace LandProbeHarness
             return 0;
         }
 
+        /// <summary>
+        /// 계약 직선을 기하로 쓰는 자리가 15쌍 중 몇 쌍에서 거짓이 되는지.
+        ///
+        /// 자리마다 쓰는 쌍이 다르다 — 어떤 것은 기준 계약 한 쌍만, 어떤 것은 전수를,
+        /// 폭풍 쪽은 직선이 폭풍에 닿는 쌍만 본다. 그래서 "4/15"를 한 번 재서 돌려 쓰면 안 된다.
+        /// </summary>
+        private static int Survey()
+        {
+            Console.WriteLine("══ 계약 직선이 거짓이 되는 쌍 ══");
+            var pairs = AllPairs();
+            var rows = new ConcurrentDictionary<int, (bool Land, bool Storm, int StraightEv, int SailEv, float LandKm)>();
+
+            Parallel.For(0, pairs.Count, i =>
+            {
+                Setup s = Build(pairs[i].A, pairs[i].B, useLand: true);
+                s.Route.ClearWaypoints();
+                float landKm = s.Land.InsideDistance;
+                bool storm = s.Storm.InsideDistance > 0f;
+                int straightEv = EventsFor(s.Zone.InsideDistance);
+                int sailEv = landKm > 0f
+                    ? EventsFor(Minimise(s, () => 0f, 1f).ZoneKm)
+                    : straightEv;
+                rows[i] = (landKm > 0f, storm, straightEv, sailEv, landKm);
+            });
+
+            int land = 0, stormy = 0, stormyAndLand = 0, evChanged = 0;
+            Console.WriteLine("  쌍                     직선이 육지를   직선에 폭풍   조우(직선 -> 최단)");
+            for (int i = 0; i < pairs.Count; i++)
+            {
+                var r = rows[i];
+                if (r.Land) { land++; }
+                if (r.Storm) { stormy++; }
+                if (r.Storm && r.Land) { stormyAndLand++; }
+                if (r.StraightEv != r.SailEv) { evChanged++; }
+
+                Console.WriteLine($"  {pairs[i].A}–{pairs[i].B,-22} " +
+                                  (r.Land ? $"{r.LandKm,6:F0} km" : "     없음") +
+                                  (r.Storm ? "        걸림" : "        없음") +
+                                  $"        {r.StraightEv} -> {r.SailEv}" +
+                                  (r.StraightEv != r.SailEv ? "   <- 위험을 낮춰 잡는다" : string.Empty));
+            }
+
+            Console.WriteLine();
+            Console.WriteLine($"  직선이 육지를 지나는 쌍            {land}/15");
+            Console.WriteLine($"  직선에 폭풍이 걸리는 쌍            {stormy}/15");
+            Console.WriteLine($"  그 둘이 겹치는 쌍 (폭풍 기하가 거짓) {stormyAndLand}/15");
+            Console.WriteLine($"  직선이 조우 수를 낮춰 잡는 쌍       {evChanged}/15");
+            return 0;
+        }
+
+        /// <summary>
+        /// 균형 검사가 <b>기하로 예측한</b> 조우와, 런타임이 <b>실제로 내는</b> 조우를 나란히 잰다.
+        ///
+        /// 둘은 다른 자를 쓴다.
+        ///   기하   — DangerZone.EventsFor(구역 통과 거리). 항로를 따라 잰다.
+        ///   런타임 — ShipController.Progress = 1 - (목적지까지 <b>직선</b> 거리 / 계약 거리).
+        ///            PirateEventScheduler가 그 진행도 위에 발동 지점을 고르게 깐다.
+        ///
+        /// 직선 항로에서는 둘이 같다. 크게 우회하면 갈라진다 — 배가 목적지에서 멀어지는 구간에서는
+        /// 진행도가 0에 붙고, 그동안 발동 지점을 하나도 안 지나기 때문이다.
+        /// <b>아무도 이 둘을 나란히 재 본 적이 없다.</b>
+        /// </summary>
+        private static int Runtime()
+        {
+            Console.WriteLine("══ 기하 예측 vs 런타임 실제 — Singapore–Colombo ══");
+            Setup baseSetup = Build("Singapore", "Colombo", useLand: true);
+            baseSetup.Route.ClearWaypoints();
+            float contractKm = baseSetup.Route.ContractDistance;
+            Vector3 goal = baseSetup.Route.EndPoint;
+
+            var routes = new List<(string Name, List<Vector3> Points)>();
+
+            // 직진 = 계약 직선. 육지를 가로지르지만 균형 검사가 사다리 바닥으로 쓰는 항로다.
+            routes.Add(("직진 (계약 직선)", new List<Vector3>(baseSetup.Route.Points)));
+
+            foreach ((string name, int events) in
+                     new[] { ("갈 수 있는 최단", 0), ("부분 우회", 2), ("완전 우회", 1) })
+            {
+                Setup t = Build("Singapore", "Colombo", useLand: true);
+                Result r = events == 0
+                    ? Minimise(t, () => 0f, 1f)
+                    : Minimise(t, () => t.Zone.InsideDistance, EventLimit(events));
+                if (r.Found) { routes.Add((name, r.Points)); }
+            }
+
+            foreach ((string name, List<Vector3> points) in routes)
+            {
+                Setup t = Build("Singapore", "Colombo", useLand: true);
+                t.Route.SetWaypoints(points.GetRange(1, points.Count - 2));
+
+                float routeKm = t.Route.Distance;
+                int planned = EventsFor(t.Zone.InsideDistance);
+
+                // PirateEventScheduler.RebuildFromZone — 진행도 0에서 (i+1)/(N+1)에 고르게 깐다.
+                var triggers = new float[planned];
+                for (int i = 0; i < planned; i++)
+                {
+                    triggers[i] = (i + 1f) / (planned + 1f);
+                }
+
+                // 항로를 1 km씩 걸으며 진행도를 따라간다.
+                var firedAt = new float[planned];
+                for (int i = 0; i < planned; i++) { firedAt[i] = float.NaN; }
+
+                float stuckKm = 0f, prev = 0f, maxDrop = 0f;
+                bool monotone = true;
+                int next = 0;
+
+                for (float d = 0f; d <= routeKm; d += 1f)
+                {
+                    Vector3 at = t.Route.PointAtDistance(d);
+                    float progress = Mathf.Clamp01(
+                        1f - Vector3.Distance(new Vector3(at.x, 0f, at.z),
+                                              new Vector3(goal.x, 0f, goal.z)) / contractKm);
+
+                    if (d > 0f && progress < prev - 1e-6f)
+                    {
+                        monotone = false;
+                        maxDrop = Mathf.Max(maxDrop, prev - progress);
+                    }
+
+                    if (progress <= 1e-6f) { stuckKm += 1f; }
+
+                    while (next < planned && progress >= triggers[next])
+                    {
+                        firedAt[next] = d;
+                        next++;
+                    }
+
+                    prev = progress;
+                }
+
+                Console.WriteLine();
+                Console.WriteLine($"── {name} — 항행 {routeKm:F0} km / 구역 {t.Zone.InsideDistance:F0} km");
+                Console.WriteLine($"   기하 예측 조우 {planned}회 / 런타임 발동 {next}회" +
+                                  (next == planned ? "  (같다)" : "  <- 갈라진다"));
+                Console.WriteLine($"   진행도 — {(monotone ? "단조로 오른다" : $"거꾸로 가는 구간이 있다 (최대 -{maxDrop:F3})")}" +
+                                  $" / 0에 붙어 있는 구간 {stuckKm:F0} km ({stuckKm / routeKm * 100f:F0}%)");
+
+                // 위험이 실제로 어디 있는지. 조우는 구역 노출을 대신하는 것이므로,
+                // 노출이 있는 자리와 조우가 터지는 자리가 어긋나면 조우가 위험을 안 나타낸다.
+                float exposed = 0f, weighted = 0f;
+                for (float d = 0f; d <= routeKm; d += 1f)
+                {
+                    Vector3 at = t.Route.PointAtDistance(d);
+                    bool inside = false;
+                    foreach (DangerZone.Circle c in t.Zone.circles)
+                    {
+                        float dx = at.x - c.center.x, dz = at.z - c.center.z;
+                        if (dx * dx + dz * dz <= c.radius * c.radius) { inside = true; break; }
+                    }
+
+                    if (inside) { exposed += 1f; weighted += d; }
+                }
+
+                float dangerMid = exposed > 0f ? weighted / exposed : 0f;
+
+                for (int i = 0; i < planned; i++)
+                {
+                    string where = float.IsNaN(firedAt[i])
+                        ? "발동 안 함"
+                        : $"{firedAt[i],6:F0} km ({firedAt[i] / routeKm * 100f,3:F0}%)";
+                    float even = routeKm * (i + 1f) / (planned + 1f);
+                    Console.WriteLine($"     발동 {i + 1} (진행도 {triggers[i]:F2}) — {where}" +
+                                      $"   항로 거리로 고르게 깔았다면 {even:F0} km " +
+                                      $"(차이 {firedAt[i] - even:+0;-0} km)");
+                }
+
+                Console.WriteLine($"   위험이 실제로 있는 자리 — 구역 안 {exposed:F0} km / " +
+                                  $"노출의 무게중심 {dangerMid:F0} km ({dangerMid / routeKm * 100f:F0}%)");
+
+                t.Route.ClearWaypoints();
+            }
+
+            return 0;
+        }
+
+        /// <summary>
+        /// 조우 배치를 진행도에서 떼어내 <b>누적 구역 통과 거리</b>로 깔면 어떻게 되는지.
+        ///
+        /// ExpectedEvents는 이미 구역 통과 거리를 548로 나눠 <b>수</b>를 정한다. 그런데 <b>자리</b>는
+        /// 진행도(목적지까지의 직선 거리)에 고르게 깔고 있다 — 같은 것을 두 자로 재는 셈이다.
+        /// 직선 항로에서는 두 자의 눈금이 거의 같아 지금까지 안 걸렸다.
+        ///
+        /// 눈금 후보 둘을 잰다. 기저 조우 하나(구역을 안 지나도 나오는 것)를 어디에 두느냐가 갈린다.
+        ///   노출 균등 — i번째를 누적 노출의 i/(N+1) 지점에. 지금 규칙을 노출 공간으로 옮긴 것.
+        ///   548 눈금 — 추가분 k를 누적 노출 548*k 지점에. 기저 하나는 노출 중앙에.
+        /// </summary>
+        private static int Reschedule()
+        {
+            Console.WriteLine("== 조우를 누적 구역 통과 거리로 깔면 ==");
+            Setup baseSetup = Build("Singapore", "Colombo", useLand: true);
+            baseSetup.Route.ClearWaypoints();
+            float contractKm = baseSetup.Route.ContractDistance;
+            Vector3 goal = baseSetup.Route.EndPoint;
+
+            var routes = new List<(string Name, List<Vector3> Points)>
+            {
+                ("직진 (계약 직선)", new List<Vector3>(baseSetup.Route.Points)),
+            };
+
+            foreach ((string name, int events) in
+                     new[] { ("갈 수 있는 최단", 0), ("부분 우회", 2), ("완전 우회", 1) })
+            {
+                Setup t = Build("Singapore", "Colombo", useLand: true);
+                Result r = events == 0
+                    ? Minimise(t, () => 0f, 1f)
+                    : Minimise(t, () => t.Zone.InsideDistance, EventLimit(events));
+                if (r.Found) { routes.Add((name, r.Points)); }
+            }
+
+            foreach ((string name, List<Vector3> points) in routes)
+            {
+                Setup t = Build("Singapore", "Colombo", useLand: true);
+                t.Route.SetWaypoints(points.GetRange(1, points.Count - 2));
+                float routeKm = t.Route.Distance;
+                float exactInside = t.Zone.InsideDistance;
+                int planned = EventsFor(exactInside);
+
+                var km = new List<float>();
+                var cumInside = new List<float>();
+                var progress = new List<float>();
+                float running = 0f;
+                float weighted = 0f;
+
+                for (float d = 0f; d <= routeKm; d += 1f)
+                {
+                    Vector3 at = t.Route.PointAtDistance(d);
+                    bool inside = false;
+                    foreach (DangerZone.Circle c in t.Zone.circles)
+                    {
+                        float dx = at.x - c.center.x, dz = at.z - c.center.z;
+                        if (dx * dx + dz * dz <= c.radius * c.radius) { inside = true; break; }
+                    }
+
+                    if (inside) { running += 1f; weighted += d; }
+
+                    km.Add(d);
+                    cumInside.Add(running);
+                    progress.Add(Mathf.Clamp01(
+                        1f - Vector3.Distance(new Vector3(at.x, 0f, at.z),
+                                              new Vector3(goal.x, 0f, goal.z)) / contractKm));
+                }
+
+                float totalInside = running;
+                float dangerMid = totalInside > 0f ? weighted / totalInside : routeKm * 0.5f;
+
+                Console.WriteLine();
+                Console.WriteLine($"-- {name} : 항행 {routeKm:F0} km / 구역 {exactInside:F0} km " +
+                                  $"(1 km 표본 {totalInside:F0}) / 조우 {planned}회 / " +
+                                  $"노출 무게중심 {dangerMid:F0} km ({dangerMid / routeKm * 100f:F0}%)");
+
+                Lay("지금 (진행도 균등)", planned, km, progress, 1f, dangerMid, routeKm, 0);
+                Lay("노출 균등", planned, km, cumInside, totalInside, dangerMid, routeKm, 1);
+
+                // 노출에 거리를 아주 조금 섞는다. 노출이 0이거나 이미 다 지나갔을 때도
+                // 눈금이 계속 올라 도착 전에는 절대 1에 닿지 않게 하려는 것이다.
+                foreach (float w in new[] { 0.001f, 0.01f })
+                {
+                    var mixed = new List<float>(km.Count);
+                    float den = totalInside + w * routeKm;
+                    for (int i = 0; i < km.Count; i++)
+                    {
+                        mixed.Add(den > 0f ? (cumInside[i] + w * km[i]) / den : 0f);
+                    }
+
+                    Lay($"노출+거리 w={w}", planned, km, mixed, 1f, dangerMid, routeKm, 0);
+                }
+
+                t.Route.ClearWaypoints();
+            }
+
+            return 0;
+        }
+
+        /// <summary>눈금 하나로 깔아 보고 어디서 터지는지 낸다. mode 0=진행도 1=노출균등 2=548눈금.</summary>
+        private static void Lay(
+            string label, int planned, List<float> km, List<float> track,
+            float span, float dangerMid, float routeKm, int mode)
+        {
+            var thresholds = new float[planned];
+            for (int i = 0; i < planned; i++)
+            {
+                if (mode == 0) { thresholds[i] = (i + 1f) / (planned + 1f); }
+                else if (mode == 1) { thresholds[i] = span * (i + 1f) / (planned + 1f); }
+                else { thresholds[i] = i == 0 ? span * 0.5f : world.KilometresPerEvent * i; }
+            }
+
+            var fired = new float[planned];
+            for (int i = 0; i < planned; i++) { fired[i] = float.NaN; }
+
+            int next = 0;
+            for (int i = 0; i < km.Count && next < planned; i++)
+            {
+                while (next < planned && track[i] >= thresholds[next])
+                {
+                    fired[next] = km[i];
+                    next++;
+                }
+            }
+
+            var parts = new List<string>();
+            float centre = 0f;
+            int counted = 0;
+            foreach (float f in fired)
+            {
+                if (float.IsNaN(f)) { parts.Add("안터짐"); }
+                else { parts.Add($"{f:F0}"); centre += f; counted++; }
+            }
+
+            centre = counted > 0 ? centre / counted : 0f;
+            string gap = counted == planned ? $"{centre - dangerMid:+0;-0} km" : "잴 수 없음";
+
+            Console.WriteLine($"     {label,-18} {string.Join(" / ", parts),-26} km " +
+                              $": 발동 중심 {centre,6:F0} / 노출 중심과 {gap}");
+        }
+
+        /// <summary>
+        /// 구역을 <b>하나도</b> 안 지나는 항로를 그릴 수 있는가.
+        ///
+        /// 노출 균등은 i번째 조우를 누적 노출의 i/(N+1) 지점에 깐다. 누적 노출이 0이면
+        /// 임계값도 0이라 <b>출항 즉시</b> 터진다 — 기저 조우 하나는 구역과 무관하게 나오는데,
+        /// 노출 공간에는 그걸 놓을 자리가 없기 때문이다.
+        ///
+        /// 그래서 그런 항로가 실제로 그려지는지부터 값으로 본다. 안 그려지면 대비만,
+        /// 그려지면 대비가 곧 규칙이다.
+        /// </summary>
+        private static int ZeroZone()
+        {
+            Console.WriteLine("== 구역을 하나도 안 지나는 항로를 그릴 수 있는가 ==");
+            var pairs = AllPairs();
+            var rows = new ConcurrentDictionary<int, string>();
+            var found = new ConcurrentDictionary<int, bool>();
+
+            Parallel.For(0, pairs.Count, i =>
+            {
+                Setup s = Build(pairs[i].A, pairs[i].B, useLand: true);
+                s.Route.ClearWaypoints();
+                float contractKm = s.Route.ContractDistance;
+
+                Setup f = Build(pairs[i].A, pairs[i].B, useLand: true);
+                Result free = Minimise(f, () => 0f, 1f);
+
+                Setup z = Build(pairs[i].A, pairs[i].B, useLand: true);
+                Result zero = Minimise(z, () => z.Zone.InsideDistance, 1f);
+
+                found[i] = zero.Found;
+                rows[i] = zero.Found
+                    ? $"  {pairs[i].A}-{pairs[i].B,-22} 그릴 수 있다 : 항행 {zero.Km,6:F0} km " +
+                      $"(최단보다 +{zero.Km - free.Km,6:F0} km, " +
+                      $"{Snapshot.Money(-world.DetourCost(zero.Km - free.Km)),10}) " +
+                      $"/ 구역 {zero.ZoneKm:F2} km"
+                    : $"  {pairs[i].A}-{pairs[i].B,-22} 경유점 {world.MaxWaypoints}개로는 못 그린다";
+            });
+
+            int can = 0;
+            for (int i = 0; i < pairs.Count; i++)
+            {
+                Console.WriteLine(rows[i]);
+                if (found[i]) { can++; }
+            }
+
+            Console.WriteLine();
+            Console.WriteLine($"  구역을 통째로 피할 수 있는 쌍 {can}/15");
+            Console.WriteLine("  (그릴 수 있으면 누적 노출 0이 실제로 생긴다 -> 대비가 규칙이어야 한다)");
+            return 0;
+        }
+
+        /// <summary>
+        /// 시간당 순수익. <b>"위험 없는 계약만 반복하는 것"이 최적해가 되는가.</b>
+        ///
+        /// 쌍마다 두 항로를 잰다 — 갈 수 있는 최단(위험 감수)과 구역을 통째로 피하는 항로.
+        /// 회피해도 조우가 0이 되지는 않는다. baseEvents가 1이라 <b>어디로 가든 한 번은 만난다</b>.
+        /// 그래서 회피는 N회를 1회로 줄이는 것이지 없애는 것이 아니다.
+        ///
+        /// 시간은 항해 시간만 센다(1x에서 1 km = 1초). <b>전투 시간은 안 센다</b> —
+        /// 넣으면 조우가 많은 쪽이 더 불리해지므로, 여기 값은 위험 감수 쪽에 유리한 쪽으로 치우쳐 있다.
+        /// 그런데도 회피가 이기면 그건 확실한 결론이다.
+        /// </summary>
+        private static int Income()
+        {
+            Console.WriteLine("== 시간당 순수익 : 위험 감수(최단) vs 구역 회피 ==");
+            Console.WriteLine("   이송비 44/km x 1.0(곡물) / 인건 8.8/km(계약거리) / 연료 5.5/km(항행거리)");
+            Console.WriteLine("   약탈 8,000/척 / 폭풍 수리 0.015 x 600 per km");
+            Console.WriteLine("   시간 = 항행 km (1x에서 1 km = 1초). 전투 시간은 빼고 잰다.");
+
+            var pairs = AllPairs();
+            var rows = new ConcurrentDictionary<int, string[]>();
+            float[] skills = { 1.2f, 0.5f, 0.0f };
+
+            Parallel.For(0, pairs.Count, i =>
+            {
+                Setup a = Build(pairs[i].A, pairs[i].B, useLand: true);
+                a.Route.ClearWaypoints();
+                float contractKm = a.Route.ContractDistance;
+                float shipping = contractKm * world.ShippingPerKm;
+                float crew = contractKm * world.CrewPerKm;
+
+                Result shortest = Minimise(a, () => 0f, 1f);
+                Setup b = Build(pairs[i].A, pairs[i].B, useLand: true);
+                Result avoid = Minimise(b, () => b.Zone.InsideDistance, 1f);
+
+                float StormKm(List<Vector3> pts, Setup setup)
+                {
+                    if (pts == null || pts.Count < 2) { return 0f; }
+                    setup.Route.SetWaypoints(pts.GetRange(1, pts.Count - 2));
+                    float km = setup.Storm.InsideDistance;
+                    setup.Route.ClearWaypoints();
+                    return km;
+                }
+
+                float stormA = StormKm(shortest.Points, a);
+                float stormB = StormKm(avoid.Points, b);
+                int evA = EventsFor(shortest.ZoneKm);
+                int evB = EventsFor(avoid.Found ? avoid.ZoneKm : shortest.ZoneKm);
+
+                float NetPerHour(float sailed, int events, float stormKm, float raidsPerEvent)
+                {
+                    float net = shipping - crew - sailed * world.FuelPerKm
+                                - events * raidsPerEvent * world.RaidLossPerEvent
+                                - stormKm * world.StormDamagePerInsideKm * world.RepairPerHullDamage;
+                    return sailed > 0f ? net / sailed * 3600f : 0f;
+                }
+
+                var cells = new List<string> { $"{pairs[i].A}-{pairs[i].B}" };
+                foreach (float r in skills)
+                {
+                    float ha = NetPerHour(shortest.Km, evA, stormA, r);
+                    float hb = avoid.Found ? NetPerHour(avoid.Km, evB, stormB, r) : float.NaN;
+                    string mark = !float.IsNaN(hb) && hb > ha ? "*" : " ";
+                    cells.Add($"{ha / 1000f,7:F1} {(float.IsNaN(hb) ? "    -  " : $"{hb / 1000f,7:F1}")}{mark}");
+                }
+
+                cells.Add($"{evA}->{evB}");
+                rows[i] = cells.ToArray();
+            });
+
+            Console.WriteLine();
+            Console.WriteLine($"   {"쌍",-24}{"무개입 1.2척",-18}{"중간 0.5척",-18}{"완벽 0.0척",-18}조우");
+            Console.WriteLine($"   {"",-24}{"감수    회피",-18}{"감수    회피",-18}{"감수    회피",-18}");
+            for (int i = 0; i < pairs.Count; i++)
+            {
+                string[] c = rows[i];
+                Console.WriteLine($"   {c[0],-24}{c[1],-18}{c[2],-18}{c[3],-18}{c[4]}");
+            }
+
+            Console.WriteLine();
+            Console.WriteLine("   단위 천$/시간. * = 회피가 감수보다 높다.");
+            return 0;
+        }
+
+        /// <summary>
+        /// 폭풍 경계를 드나들어 해적 조우를 없애는 것이 이득인지.
+        ///
+        /// StormTrigger는 구역을 벗어나면 다시 장전된다. 다시 들어가면 또 발동하고,
+        /// 발동할 때마다 <c>scheduler.ConsumeOneTrigger()</c>가 <b>해적 자리를 하나 먹는다.</b>
+        /// 그래서 경계를 k번 드나들면 해적 조우 k회가 폭풍 k회로 바뀐다.
+        ///
+        /// 폭풍 손상은 <b>진입 시점에 남은 항로가 구역 안을 지나는 거리</b>로 정해진다.
+        /// 경계를 얕게 스치면 그 값이 작다 — 먹는 것은 그대로인데 치르는 것만 작아진다.
+        ///
+        /// 여기서는 <b>첫 진입 하나</b>의 값을 잰다. 그것만으로 갈린다 —
+        /// 진입 하나가 해적 하나(무개입 1.2척 = $9,600)보다 싸면 반복할 이유가 생기고,
+        /// 이미 경계에 서 있으므로 두 번째부터는 더 싸다.
+        /// </summary>
+        private static int Weave()
+        {
+            Console.WriteLine("== 폭풍 경계를 드나들어 해적을 없애기 ==");
+            Console.WriteLine("   진입 하나가 해적 하나를 먹는다. 무개입 1.2척 기준 해적 하나 = $9,600.");
+            Console.WriteLine();
+
+            var pairs = AllPairs();
+            var rows = new ConcurrentDictionary<int, string>();
+            const float Raids = 1.2f;
+
+            Parallel.For(0, pairs.Count, i =>
+            {
+                Setup b = Build(pairs[i].A, pairs[i].B, useLand: true);
+                Result baseline = Minimise(b, () => 0f, 1f);
+                if (!baseline.Found) { rows[i] = $"  {pairs[i].A}-{pairs[i].B}: 항로 없음"; return; }
+
+                float baseStorm = StormOf(b, baseline);
+                int events = EventsFor(baseline.ZoneKm);
+
+                // 폭풍에 닿는 가장 짧은 항로. 측정값을 음수로 뒤집어 "1 km 넘게 닿아라"로 건다.
+                Setup w = Build(pairs[i].A, pairs[i].B, useLand: true);
+                Result weave = Minimise(w, () => -w.Storm.InsideDistance, -1f);
+
+                if (!weave.Found)
+                {
+                    rows[i] = $"  {pairs[i].A}-{pairs[i].B,-22} 폭풍에 닿는 항로를 못 그린다";
+                    return;
+                }
+
+                float weaveStorm = StormOf(w, weave);
+                float extraKm = weave.Km - baseline.Km;
+                float fuel = world.DetourCost(extraKm);
+                float damage = weaveStorm * world.StormDamagePerInsideKm * world.RepairPerHullDamage;
+                float gain = Raids * world.RaidLossPerEvent;
+                float net = gain - fuel - damage;
+
+                rows[i] = $"  {pairs[i].A}-{pairs[i].B,-22} 조우 {events}회 / " +
+                          $"폭풍까지 +{extraKm,6:F0} km {Snapshot.Money(-fuel),9} / " +
+                          $"폭풍 {weaveStorm,5:F0} km 손상 {Snapshot.Money(-damage),9} / " +
+                          $"해적 하나 {Snapshot.Money(gain)} => 순 {Snapshot.Money(net),10}" +
+                          (net > 0f ? "  <- 이득" : string.Empty);
+            });
+
+            for (int i = 0; i < pairs.Count; i++) { Console.WriteLine(rows[i]); }
+            Console.WriteLine();
+            Console.WriteLine("   폭풍 손상은 '남은 항로가 구역 안을 지나는 거리' 전부를 문 상한값이다.");
+            Console.WriteLine("   얕게 스치면 그보다 훨씬 작아지므로, 위 순이득은 <b>하한</b>이다.");
+            return 0;
+        }
+
+        private static float StormOf(Setup setup, Result r)
+        {
+            if (r.Points == null || r.Points.Count < 2) { return 0f; }
+            setup.Route.SetWaypoints(r.Points.GetRange(1, r.Points.Count - 2));
+            float km = setup.Storm.InsideDistance;
+            setup.Route.ClearWaypoints();
+            return km;
+        }
+
         /// <summary>바운딩 원 선거르기가 시간을 얼마나 줄이는지. 값이 같은지도 함께 본다.</summary>
         private static int Prefilter()
         {
@@ -628,6 +1168,21 @@ namespace LandProbeHarness
             return failures;
         }
 
+        // ── 이 그림의 색은 씬의 색이 아니다 ────────────────────────────
+        //
+        // 씬은 바다 #0E2A47 위에 육지 #2C3A4A다. 그 둘의 명도 대비가 1.26:1이라
+        // 화면에서 육지가 안 보이고, 축소하면 해안선 #465A6E까지 사라진다.
+        //
+        // 여기서는 <b>읽으라고</b> 그리는 그림이라 대비를 키운다 — 육지를 밝은 모래색으로
+        // 올려 3.41:1, 해안선은 육지 대비 2.58:1이다. 선도 6에서 10으로 굵혔다.
+        // 바다는 안 건드린다. 씬과 한 색이라도 같아야 어느 쪽이 바뀐 건지 알 수 있다.
+        //
+        // <b>그래서 이 그림으로 씬의 색을 판단하면 안 된다.</b> 배치를 읽는 데만 쓴다.
+        // 씬 색은 VoyageSceneBuilder의 LandHex / LandEdgeHex / SeaHex에 있다.
+        private const string SeaHex = "#0E2A47";      // 씬과 같다
+        private const string LandHex = "#857963";     // 씬은 #2C3A4A
+        private const string LandEdgeHex = "#D6C9A8"; // 씬은 #465A6E
+
         private static int Map()
         {
             const float MinX = -1550f, MaxX = 1950f, MinZ = -1300f, MaxZ = 2450f;
@@ -635,14 +1190,14 @@ namespace LandProbeHarness
             svg.AppendLine($"<svg xmlns='http://www.w3.org/2000/svg' viewBox='{MinX} {-MaxZ} " +
                            $"{MaxX - MinX} {MaxZ - MinZ}' width='900'>");
             svg.AppendLine($"<rect x='{MinX}' y='{-MaxZ}' width='{MaxX - MinX}' " +
-                           $"height='{MaxZ - MinZ}' fill='#0E2A47'/>");
+                           $"height='{MaxZ - MinZ}' fill='{SeaHex}'/>");
 
             Setup s = Build("Singapore", "Colombo", useLand: true);
             foreach (LandMass.Polygon polygon in s.Land.polygons)
             {
                 string points = string.Join(" ", polygon.vertices.Select(v => $"{v.x},{-v.z}"));
-                svg.AppendLine($"<polygon points='{points}' fill='#2C3A4A' " +
-                               "stroke='#465A6E' stroke-width='6'/>");
+                svg.AppendLine($"<polygon points='{points}' fill='{LandHex}' " +
+                               $"stroke='{LandEdgeHex}' stroke-width='10'/>");
             }
 
             foreach (DangerZone.Circle c in s.Storm.circles)
@@ -653,7 +1208,7 @@ namespace LandProbeHarness
 
             foreach (DangerZone.Circle c in s.Zone.circles)
             {
-                bool isChoke = c.name.StartsWith("말라카 해협");
+                bool isChoke = ChokeNames.Contains(c.name);
                 svg.AppendLine($"<circle cx='{c.center.x}' cy='{-c.center.z}' r='{c.radius}' " +
                                $"fill='#C23A3A' fill-opacity='0.20'" +
                                (isChoke ? " stroke='#ff7b7b' stroke-width='8'" : string.Empty) + "/>");
