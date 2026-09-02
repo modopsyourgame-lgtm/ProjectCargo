@@ -66,6 +66,48 @@ namespace ProjectCargo.Voyage
         /// <summary>수동 조종 중인지. 항로를 따르지 않고 뱃머리 방향으로 나아간다.</summary>
         public bool IsManual { get; private set; }
 
+        [Tooltip("육지. 배가 못 들어가게 막는다 — 없으면 관통한다")]
+        public LandMass land;
+
+        [Tooltip("지도 경계를 읽을 곳. 경유점 편집과 같은 값을 써야 한다")]
+        public TopDownCameraController mapController;
+
+        /// <summary>
+        /// 지도 반경 (km). <b>씬에서 읽는다.</b>
+        ///
+        /// 처음에는 여기 2096을 박아 뒀다. RouteEditor는 같은 값을 mapController에서 읽는데
+        /// 이쪽만 사본을 든 것이다 — 이 덩어리에서 <b>여섯 번째</b>로 같은 모양이었고,
+        /// LandCheck가 "배와 경유점이 같은 자를 쓴다"에서 어긋난 자리 2개로 잡아냈다.
+        ///
+        /// 어긋나면 무슨 일이 생기나 — 배는 못 가는데 경유점은 찍히면 그리지 못하는 항로를
+        /// 배가 따라가게 되고, 반대면 갈 수 있는 자리에 점을 못 찍는다.
+        /// </summary>
+        public float MapHalfSize =>
+            mapController != null ? mapController.mapHalfSize : float.PositiveInfinity;
+
+        /// <summary>
+        /// 한 걸음 뒤의 자리를 <b>바다 안으로</b> 되민다. 육지든 지도 밖이든 같은 자리에서 막는다.
+        ///
+        /// 막는 방식은 <b>미끄러짐</b>이다 — 벽에 코를 박고 멈추는 대신 해안을 따라 스친다.
+        /// 되미는 방향이 그 변의 법선이라 움직임의 법선 성분만 지워지고 접선 성분은 남는다.
+        /// 걸음이 작으면 그게 정확히 벽을 따라 미끄러지는 것이다.
+        ///
+        /// 왜 이제 와서 막는가 — 5-5 전에는 런타임 코드 어디에도 육지를 보는 자리가 없었다.
+        /// 배는 반도를 그냥 지났고, 균형은 전부 "육지를 못 지난다"를 깔고 잰 값이었다.
+        /// 검사가 재는 세계와 플레이어가 사는 세계가 달랐다.
+        ///
+        /// 지도 경계를 같이 두는 이유 — 둘 다 "갈 수 없는 곳"이고 막는 방식이 같다.
+        /// 따로 두면 한쪽만 고쳐지는 자리가 하나 더 생긴다.
+        /// </summary>
+        public Vector3 KeepAtSea(Vector3 position)
+        {
+            float x = Mathf.Clamp(position.x, -MapHalfSize, MapHalfSize);
+            float z = Mathf.Clamp(position.z, -MapHalfSize, MapHalfSize);
+            var clamped = new Vector3(x, position.y, z);
+
+            return land != null ? land.PushToSea(clamped) : clamped;
+        }
+
         /// <summary>출발 후 실제로 지나온 거리(unit). 되돌아간 만큼도 더해진다 — 연료는 그렇게 든다.</summary>
         public float TotalSailedDistance { get; private set; }
 
@@ -189,16 +231,33 @@ namespace ProjectCargo.Voyage
             float step = baseSpeed * Multiplier * deltaTime;
             ElapsedVoyageTime += deltaTime;
 
+            // ── 두 거리를 가른다 ────────────────────────────────────────
+            //
+            // <b>TraveledDistance</b>는 <b>항로 위 진행</b>이다. 남은 거리·조우 눈금·폭풍·
+            // 전투 복귀·항로 그리기가 전부 이걸 본다. 항로를 기준으로 세는 값이라
+            // 배가 옆으로 밀려도 늘면 안 된다.
+            //
+            // <b>TotalSailedDistance</b>는 <b>실제로 지나간 거리</b>다. 연료와 운항비가 이걸 본다.
+            //
+            // 예전에는 뒤엣것을 <b>걸음 크기</b>로 셌다. 그런데 배가 육지에 되밀리면 실제 이동이
+            // 한 걸음보다 <b>커진다</b> — PushToSea가 배를 밖으로 밀어내기 때문이다.
+            // 그래서 연료를 실제보다 <b>덜</b> 물렸다: 해안을 긁으며 가면 최대 13.6%,
+            // 계약 하나에 $2,597까지 덜 냈다. 이제 실제 변위로 센다.
+            //
+            // 육지에 안 닿는 항로에서는 되밀림이 없어 두 셈이 같다(측정 +0.00%).
+            // 그래서 균형값은 안 움직인다 — SceneDefaultsCheck가 그걸 판정으로 잡는다.
+            Vector3 before = transform.position;
+
             if (IsManual)
             {
-                TotalSailedDistance += step;
                 AdvanceManual(step);
             }
             else
             {
-                // 마지막 한 걸음은 잘릴 수 있다. 실제로 지나간 만큼만 연료로 센다.
-                TotalSailedDistance += AdvanceAuto(step, deltaTime * Multiplier);
+                AdvanceAuto(step, deltaTime * Multiplier);
             }
+
+            TotalSailedDistance += Vector3.Distance(before, transform.position);
 
             if (IsDocked)
             {
@@ -224,7 +283,10 @@ namespace ProjectCargo.Voyage
         ///
         /// 직선 항로에서는 오차가 0이라 타가 중앙에 머물고 진척도 step 그대로다. 기존과 같은 값이 나온다.
         /// </summary>
-        /// <returns>실제로 나아간 거리. 마지막 한 걸음에서는 잘릴 수 있다.</returns>
+        /// <returns>
+        /// 항로 위로 나아간 거리. <b>연료는 이 값으로 안 센다</b> —
+        /// 연료는 Advance가 실제 변위로 따로 센다. 되밀림이 여기 안 잡히기 때문이다.
+        /// </returns>
         private float AdvanceAuto(float step, float gameSeconds)
         {
             SteerTowardsRoute(gameSeconds);
@@ -244,7 +306,10 @@ namespace ProjectCargo.Voyage
                 step = remainingRoute / projection;
             }
 
-            Vector3 position = transform.position + forward * step;
+            // 자동도 육지와 지도 밖에서 막는다. <b>수동만 막으면 구멍이 남는다</b> —
+            // 처음에 AdvanceManual에만 넣었더니 자동 항행이 그대로 관통했고,
+            // 표류 측정에서 "배 자취가 지나는 육지 81.8 km"로 드러났다.
+            Vector3 position = KeepAtSea(transform.position + forward * step);
             transform.position = new Vector3(position.x, shipHeight, position.z);
             TraveledDistance = Mathf.Min(route.Distance, TraveledDistance + projection * step);
 
@@ -331,7 +396,10 @@ namespace ProjectCargo.Voyage
             }
 
             heading.Normalize();
-            Vector3 position = transform.position + heading * step;
+
+            // 육지와 지도 밖으로는 못 간다. 되밀리면 해안을 따라 미끄러진다.
+            Vector3 position = KeepAtSea(transform.position + heading * step);
+
             transform.SetPositionAndRotation(
                 new Vector3(position.x, shipHeight, position.z),
                 Quaternion.LookRotation(heading, Vector3.up));
@@ -433,7 +501,15 @@ namespace ProjectCargo.Voyage
 
         private void ApplyPosition()
         {
-            Vector3 point = route.PointAtDistance(TraveledDistance);
+            // 여기도 막는다. 이 자리는 배를 <b>항로 위에 직접</b> 놓으므로,
+            // 항로가 육지를 가로지르면 배가 육지 한가운데로 순간이동한다 —
+            // 걸음이 아니라 배치라서 미끄러짐이 안 걸린다.
+            //
+            // 세 자리가 전부 KeepAtSea를 지나야 한다는 것을 이번에 두 번 놓쳤다:
+            // 처음에 AdvanceManual만 막았고(자동이 뚫렸다), 그다음 AdvanceAuto를 막았는데
+            // 여기가 남아 있었다. 판정 이름이 "수동으로 육지에 처박아도"였던 탓에
+            // 자동도 배치도 아무도 안 봤다.
+            Vector3 point = KeepAtSea(route.PointAtDistance(TraveledDistance));
             transform.position = new Vector3(point.x, shipHeight, point.z);
 
             // 경유점에서 항로가 꺾이므로 방향도 매번 다시 잡는다.

@@ -20,6 +20,12 @@ namespace ProjectCargo.Voyage
         public MeshFilter traveledFilter;
         public MeshFilter remainingFilter;
 
+        [Tooltip("육지를 지나는 구간만 따로 그리는 곳. 없어도 동작한다")]
+        public MeshFilter blockedFilter;
+
+        [Tooltip("육지. 어느 구간이 걸리는지 여기서 본다")]
+        public LandMass land;
+
         [Header("선 모양 (unit)")]
         public float lineWidth = 0.3f;
         public float dashLength = 2f;
@@ -27,6 +33,10 @@ namespace ProjectCargo.Voyage
 
         private Mesh traveledMesh;
         private Mesh remainingMesh;
+        private Mesh blockedMesh;
+
+        private readonly List<Vector3> blockedPoints = new List<Vector3>();
+        private readonly List<float> blockedCumulative = new List<float>();
 
         private readonly List<Vector3> vertices = new List<Vector3>();
         private readonly List<int> triangles = new List<int>();
@@ -37,12 +47,18 @@ namespace ProjectCargo.Voyage
             // 재생 중에는 이 컴포넌트가 소유한 별도 메시로 갈아끼운다.
             traveledMesh = CreateRuntimeMesh("Route_Traveled", traveledFilter);
             remainingMesh = CreateRuntimeMesh("Route_Remaining", remainingFilter);
+
+            if (blockedFilter != null)
+            {
+                blockedMesh = CreateRuntimeMesh("Route_Blocked", blockedFilter);
+            }
         }
 
         private void OnDestroy()
         {
             if (traveledMesh != null) { Destroy(traveledMesh); }
             if (remainingMesh != null) { Destroy(remainingMesh); }
+            if (blockedMesh != null) { Destroy(blockedMesh); }
         }
 
         // 배가 움직인 뒤의 좌표를 써야 선이 한 프레임 늦게 따라오지 않는다.
@@ -70,6 +86,49 @@ namespace ProjectCargo.Voyage
                 vertices, triangles, points, cumulative, traveled, total,
                 dashLength, gapLength, lineWidth);
             VoyageMeshFactory.Fill(remainingMesh, vertices, triangles);
+
+            DrawBlocked(points);
+        }
+
+        /// <summary>
+        /// 육지를 지나는 구간만 따로 그린다. <b>거부만 하면 어디가 걸리는지 모른다.</b>
+        ///
+        /// 새 화면을 짓지 않는다 — 이미 그리는 항로선에 구간 하나를 더 그릴 뿐이다.
+        /// 끌고 있는 동안만 보인다. 놓으면 편집이 거부되어 항로가 되돌아가므로 곧 사라진다.
+        /// </summary>
+        private void DrawBlocked(IReadOnlyList<Vector3> points)
+        {
+            if (blockedMesh == null)
+            {
+                return;
+            }
+
+            vertices.Clear();
+            triangles.Clear();
+
+            if (land != null)
+            {
+                for (int i = 0; i < points.Count - 1; i++)
+                {
+                    if (land.UnionInside(points[i], points[i + 1]) <= 0.001f)
+                    {
+                        continue;
+                    }
+
+                    blockedPoints.Clear();
+                    blockedCumulative.Clear();
+                    blockedPoints.Add(points[i]);
+                    blockedPoints.Add(points[i + 1]);
+                    blockedCumulative.Add(0f);
+                    blockedCumulative.Add(Vector3.Distance(points[i], points[i + 1]));
+
+                    VoyageMeshFactory.AppendPolylineQuads(
+                        vertices, triangles, blockedPoints, blockedCumulative,
+                        0f, blockedCumulative[1], lineWidth * 1.6f);
+                }
+            }
+
+            VoyageMeshFactory.Fill(blockedMesh, vertices, triangles);
         }
 
         private Mesh CreateRuntimeMesh(string meshName, MeshFilter filter)

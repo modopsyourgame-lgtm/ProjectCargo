@@ -228,6 +228,8 @@ namespace ProjectCargo.VoyageEditor
             //   조우 2회로 내리는 데 +105 km (-$576)  <- 부분 우회는 여전히 싸다
             //   조우 1회로 내리는 데 +1,392 km (-$7,659) <- 순다 해협으로 수마트라를 돈다
             //   부분 우회 칸 폭 0.832회 (겨냥 가능 최소 0.280). 육지 없을 때는 0.072였다.
+            //   0.280은 직선으로 센 계약당 조우 평균에서 나온 값이다 — 바닥을 갈 수 있는
+            //   최단으로 바꾸면 평균이 올라 최소가 조금 내려간다. 값은 지렛대 검사가 낸다.
             // 항구 여유는 원 가장자리에서 47.8 / 134.0 / 37.1 km다.
             //
             // 재 본 다른 후보: r=180 하나 0.228 / r=250 하나 0.254 / r=290 하나 0.853(Singapore 7 km) /
@@ -593,7 +595,7 @@ namespace ProjectCargo.VoyageEditor
             board.ledger = ledger;
 
             // 육지가 먼저다. 지날 수 없는 곳이 정해져야 그 위에 놓인 구역의 값이 뜻을 갖는다.
-            CreateLand(systemsObject, route);
+            LandMass land = CreateLand(systemsObject, route);
 
             // 위험 구역이 조우 횟수를 정한다. 직진은 지름을 통째로 지나 3회, 완전 우회는 1회다.
             DangerZone dangerZone = CreateDangerZone(systemsObject, route);
@@ -602,6 +604,10 @@ namespace ProjectCargo.VoyageEditor
             // 폭풍 구역은 횟수가 아니라 성격을 바꾼다. 안에서 터지는 조우가 해적 대신 폭풍이 된다.
             StormZone stormZone = CreateStormZone(systemsObject, route);
             board.stormZone = stormZone;
+
+            // 계약마다 갈 수 있는 가장 짧은 항로를 구해 담는다. 육지·구역·폭풍이 다 선 뒤여야 한다.
+            board.baseline = BakeContractBaseline(
+                systemsObject, route, registry, dangerZone, stormZone);
 
             PirateEventScheduler scheduler = systemsObject.AddComponent<PirateEventScheduler>();
             scheduler.ship = ship;
@@ -635,6 +641,10 @@ namespace ProjectCargo.VoyageEditor
             flow.ship = ship;
             flow.route = route;
             flow.scheduler = scheduler;
+
+            // 계약이 시작될 때 항로가 바닥 항로에서 서게 한다. 이 참조가 없으면
+            // 직선으로 되돌아가고, 그 직선은 네 쌍에서 육지를 가로지른다.
+            flow.baseline = board.baseline;
             flow.stormTrigger = stormTrigger;
             flow.timeAccelerator = accelerator;
             flow.session = combatSession;
@@ -686,9 +696,18 @@ namespace ProjectCargo.VoyageEditor
 
             // A/D를 잡아 자동 항행과 수동 조종을 가른다. 방향 자체는 바다 무대의 조타가 들고 있다.
             SailingControl sailing = systemsObject.AddComponent<SailingControl>();
+            // 배가 육지·지도 밖으로 못 나가게 한다. 없으면 관통한다.
+            // 지도 경계는 경유점 편집과 <b>같은 곳</b>에서 읽는다 — 사본을 만들면 어긋난다.
+            ship.land = land;
+            ship.mapController = cameraController;
+
             sailing.ship = ship;
             sailing.route = route;
             sailing.timeAccelerator = accelerator;
+
+            // 자동으로 돌아올 때 이월을 시켜야 한다. 없으면 수동을 껐다 켜는 것만으로
+            // 조우 눈금이 0으로 떨어져 정원이 새어 나간다.
+            sailing.scheduler = scheduler;
             sailing.session = combatSession;
             sailing.stateText = sailingStateText;
             sailing.noticeText = CreateCenterText(font, "Route Notice Canvas", "Notice",
@@ -836,6 +855,7 @@ namespace ProjectCargo.VoyageEditor
             public Material Port;
             public Material Ship;
             public Material RouteRemaining;
+            public Material RouteBlocked;
             public Material RouteTraveled;
         }
 
@@ -847,6 +867,9 @@ namespace ProjectCargo.VoyageEditor
                 Port = CreateUnlit("Port", PortHex, 1f),
                 Ship = CreateUnlit("Ship", ShipHex, 1f),
                 RouteRemaining = CreateUnlit("RouteRemaining", RemainingHex, 1f),
+
+                // 육지를 지나는 구간. 거부 알림과 같은 붉은색이라 "이래서 안 된다"가 이어진다.
+                RouteBlocked = CreateUnlit("RouteBlocked", ManualNoticeHex, 1f),
                 RouteTraveled = CreateUnlit("RouteTraveled", TraveledHex, TraveledAlpha),
             };
         }
@@ -1108,6 +1131,14 @@ namespace ProjectCargo.VoyageEditor
                 routeObject.transform, "Remaining", BakePreviewMesh(route, renderer, false),
                 materials.RouteRemaining, 0f).GetComponent<MeshFilter>();
 
+            // 육지를 지나는 구간만 붉게. 새 화면이 아니라 항로선에 구간 하나를 더 그리는 것이다.
+            // 항로선보다 살짝 위에 둔다 — 같은 높이면 어느 쪽이 보일지 정해지지 않는다.
+            renderer.blockedFilter = CreateMeshChild(
+                routeObject.transform, "Blocked", null,
+                materials.RouteBlocked, 0.02f).GetComponent<MeshFilter>();
+
+            renderer.land = UnityEngine.Object.FindFirstObjectByType<LandMass>();
+
             return renderer;
         }
 
@@ -1336,6 +1367,190 @@ namespace ProjectCargo.VoyageEditor
         /// 항로보다 낮게 깔아 둔다 — 위험 구역은 배경이고, 그 위에 그은 항로가 읽혀야 한다.
         /// </summary>
         /// <summary>
+        /// 계약마다 <b>갈 수 있는 가장 짧은 항로</b>를 구해 씬에 담는다.
+        ///
+        /// 탐색은 비싸서 런타임에 못 돌린다. 계약 화면이 목록을 그릴 때마다 15쌍을 다시 풀 수는 없다.
+        /// 그래서 굽는 자리에서 한 번 구해 담고, 읽는 쪽 다섯은 읽기만 한다.
+        ///
+        /// 대부분은 탐색이 필요 없다 — 직선이 육지에 안 닿으면 그 직선이 곧 바닥이다.
+        /// 15쌍 중 11쌍이 그렇다. 나머지 넷만 실제로 푼다.
+        ///
+        /// 재시작을 얕게 도는 근거가 있다. 그 넷은 전부 "곶 하나를 돌아 나가는" 단순한 항로라
+        /// 재시작 100·200·400·1600이 <b>한 자리도 다르지 않았다</b>(2026-08-27 전수 측정).
+        /// 굽는 시간에 최적화 열다섯 번을 얹을 이유가 없다.
+        /// </summary>
+        private static ContractBaseline BakeContractBaseline(
+            GameObject systemsObject, VoyageRoute route, PortRegistry registry,
+            DangerZone zone, StormZone storm)
+        {
+            LandMass land = UnityEngine.Object.FindFirstObjectByType<LandMass>();
+            ContractBaseline baseline = systemsObject.AddComponent<ContractBaseline>();
+            baseline.entries.Clear();
+
+            PortMarker savedOrigin = route.origin;
+            PortMarker savedDestination = route.destination;
+
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            int searched = 0;
+
+            // 씨앗 길이는 담지 않는다. 굽는 로그에만 쓰려고 여기서만 들고 있는다.
+            var seedKilometres = new Dictionary<ContractBaseline.Entry, float>();
+
+            for (int a = 0; a < registry.ports.Count; a++)
+            {
+                for (int b = a + 1; b < registry.ports.Count; b++)
+                {
+                    route.origin = registry.ports[a];
+                    route.destination = registry.ports[b];
+                    route.ClearWaypoints();
+
+                    var entry = new ContractBaseline.Entry
+                    {
+                        origin = registry.ports[a].portName,
+                        destination = registry.ports[b].portName,
+                    };
+
+                    // 직선이 육지에 안 닿으면 그 직선이 곧 바닥이다.
+                    if (land != null && land.MeasureInside(route.Points) > 0f)
+                    {
+                        System.Func<float> passable =
+                            () => land.MeasureInside(route.Points) * LandMass.ImpassablePenalty;
+
+                        List<Vector3> best = RouteOptimizer.Minimise(
+                            route, passable, 1f, MaxWaypoints, restarts: BaselineRestarts);
+
+                        if (best == null)
+                        {
+                            Debug.LogError($"[바닥항로] {entry.origin}–{entry.destination} — " +
+                                           "갈 수 있는 항로를 못 찾았다");
+                        }
+                        else
+                        {
+                            entry.waypoints.AddRange(best);
+                            route.SetWaypoints(best);
+                            float shallow = route.Distance;
+                            searched++;
+
+                            // 지문은 "지도가 바뀌었다"만 잡는다. "탐색이 부족해졌다"는 못 잡는다.
+                            // 6-4에서 목이 늘어 바닥 항로도 깊은 골짜기가 되면, 캐시가 조용히
+                            // 부풀려진 값을 담고 그 위에서 균형이 잡힌다. 그래서 굽는 자리에서 대조한다.
+                            List<Vector3> deeper = RouteOptimizer.Minimise(
+                                route, passable, 1f, MaxWaypoints, restarts: BaselineRestarts * 4);
+
+                            route.ClearWaypoints();
+                            if (deeper != null)
+                            {
+                                route.SetWaypoints(deeper);
+                                float deep = route.Distance;
+                                if (shallow - deep > BaselineTolerance)
+                                {
+                                    Debug.LogError(
+                                        $"[바닥항로] {entry.origin}–{entry.destination} — " +
+                                        $"재시작 {BaselineRestarts}에서 수렴하지 않는다: " +
+                                        $"{shallow:F1} km / {BaselineRestarts * 4}회에서 {deep:F1} km " +
+                                        $"({shallow - deep:F1} km 더 내려감, 허용 {BaselineTolerance:F1}) / 실패");
+                                }
+                            }
+
+                            route.ClearWaypoints();
+                            route.SetWaypoints(best);
+                        }
+                    }
+
+                    entry.routeKm = route.Distance;
+                    entry.insideKm = zone.InsideDistance;
+                    entry.stormKm = storm.MeasureInside(route.Points);
+                    entry.events = zone.EventsFor(entry.insideKm);
+
+                    // 완전 우회도 담는다. 이건 값을 쓰려는 게 아니라 <b>씨앗</b>으로 쓰려는 것이다 —
+                    // 순다 해협을 도는 깊고 좁은 골짜기라 매번 다시 찾느라 균형 검사가 80분을 쓴다.
+                    route.ClearWaypoints();
+                    float fullLimit = (1 - zone.baseEvents + 1) * zone.kilometresPerEvent;
+
+                    // 알려진 최선을 씨앗으로 넣는다. 굽기는 재시작 400이라 깊은 골짜기를
+                    // 스스로 못 찾는다 — 실제로 Singapore–Colombo에서 400이 낸 4,167이
+                    // 12800의 3,653.7보다 513 km 비쌌다. 아는 것을 안 쓸 이유가 없다.
+                    KnownRoutes.Entry knownFull =
+                        KnownRoutes.Find(entry.origin, entry.destination, 1);
+
+                    var fullSeeds = new List<List<Vector3>>();
+                    if (knownFull != null && knownFull.Waypoints.Count > 0)
+                    {
+                        fullSeeds.Add(knownFull.Waypoints);
+                    }
+
+                    List<Vector3> full = RouteOptimizer.Minimise(
+                        route,
+                        () => zone.InsideDistance
+                              + (land != null ? land.MeasureInside(route.Points) : 0f)
+                                * LandMass.ImpassablePenalty,
+                        fullLimit, MaxWaypoints, restarts: FullDetourRestarts,
+                        seeds: fullSeeds.Count > 0 ? fullSeeds : null);
+
+                    Debug.Log($"[바닥항로]   {entry.origin}–{entry.destination} 완전 우회 씨앗 — " +
+                              $"{RouteOptimizer.LastSeeds}" +
+                              (knownFull != null
+                                  ? $" / 알려진 최선 {knownFull.RouteKm:F1} km ({knownFull.Source})"
+                                  : " / 알려진 최선 없음"));
+
+                    float seedKm = 0f;
+                    if (full != null)
+                    {
+                        entry.fullDetourSeed.AddRange(full);
+                        route.SetWaypoints(full);
+
+                        // 로그에만 쓴다. 담지 않는 이유는 ContractBaseline 주석에 있다.
+                        seedKm = route.Distance;
+                    }
+
+                    seedKilometres[entry] = seedKm;
+
+                    baseline.entries.Add(entry);
+                    route.ClearWaypoints();
+                }
+            }
+
+            clock.Stop();
+
+            route.origin = savedOrigin;
+            route.destination = savedDestination;
+            route.ClearWaypoints();
+
+            baseline.fingerprint = ContractBaseline.Fingerprint(registry, land, zone, storm);
+
+            Debug.Log($"[바닥항로] {baseline.entries.Count}쌍 — 탐색이 필요한 쌍 {searched}개 / " +
+                      $"{clock.Elapsed.TotalSeconds:F1}초 / 지문 {baseline.fingerprint}");
+
+            foreach (ContractBaseline.Entry entry in baseline.entries)
+            {
+                Debug.Log($"[바닥항로]   {entry.origin}–{entry.destination} — " +
+                          $"{entry.routeKm:F0} km {(entry.IsStraight ? "(직선)" : $"(경유점 {entry.waypoints.Count}개)")} / " +
+                          $"구역 {entry.insideKm:F0} km = 조우 {entry.events}회 / 폭풍 {entry.stormKm:F0} km / " +
+                          $"완전 우회 씨앗 {(seedKilometres[entry] > 0f ? $"{seedKilometres[entry]:F0} km" : "못 찾음")}");
+            }
+
+            return baseline;
+        }
+
+        /// <summary>
+        /// 바닥 항로를 구할 때 쓸 재시작 수. 얕게 도는 근거는 위 주석에 있다.
+        /// 굽는 자리에서 네 배로 다시 돌려 대조하므로, 모자라지면 실패로 알린다.
+        /// </summary>
+        private const int BaselineRestarts = 100;
+
+        /// <summary>바닥 항로 수렴 판정의 허용 오차 (km).</summary>
+        private const float BaselineTolerance = 1f;
+
+        /// <summary>
+        /// 완전 우회를 구할 때 쓸 재시작 수.
+        ///
+        /// 담는 목적이 <b>값이 아니라 씨앗</b>이라 최저일 필요가 없다 — 올바른 골짜기 안에만
+        /// 들어가면 된다. 재시작 400이면 Singapore–Colombo에서 순다 해협 골짜기를 찾는다
+        /// (4,167 km. 6400에서야 4,029.5로 더 내려가지만 같은 골짜기다).
+        /// </summary>
+        private const int FullDetourRestarts = 400;
+
+        /// <summary>
         /// 육지와 그 표시. 바다 바로 위에 깔아 구역·항로·항구가 전부 그 위에 오게 한다.
         ///
         /// 폴리곤 하나가 오브젝트 하나다. 메시는 지도 절대 좌표를 그대로 담고 오브젝트는
@@ -1508,6 +1723,11 @@ namespace ProjectCargo.VoyageEditor
             editor.markerMinPixels = WaypointMinPixels;
             editor.markerMeshDiameter = WaypointDiameter;
             editor.route = route;
+
+            // 경유점을 육지 위에 못 찍게 한다. 배와 같은 자를 써야 그리지 못하는 항로를
+            // 배가 따라가거나, 갈 수 있는 자리에 점을 못 찍는 일이 안 생긴다.
+            editor.land = UnityEngine.Object.FindFirstObjectByType<LandMass>();
+
             editor.mapController = mapController;
             editor.minimap = minimap;
             editor.ledger = ledger;

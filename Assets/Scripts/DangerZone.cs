@@ -283,38 +283,6 @@ namespace ProjectCargo.Voyage
             return exit <= enter ? 0f : (exit - enter) * length;
         }
 
-        /// <summary>
-        /// 항로를 기준으로 구역을 배치한다. 빌더와 검증이 같은 자리를 쓰게 한다.
-        ///
-        /// fraction은 항로 위 위치(0~1), offset은 항로에서 수직으로 어긋난 거리(km)다.
-        /// 셋이 일직선에 놓이면 하나의 긴 띠와 다를 게 없어 부분 우회가 생기지 않는다.
-        /// </summary>
-        public void PlaceOnRoute(float[] fractions, float[] offsets, float[] radii, string[] names)
-        {
-            if (route == null)
-            {
-                return;
-            }
-
-            Vector3 start = route.StartPoint;
-            Vector3 end = route.EndPoint;
-            Vector3 axis = (end - start).normalized;
-            Vector3 side = new Vector3(-axis.z, 0f, axis.x);
-            float length = Vector3.Distance(start, end);
-
-            circles.Clear();
-            for (int i = 0; i < fractions.Length; i++)
-            {
-                Vector3 point = start + axis * (length * fractions[i]) + side * offsets[i];
-                circles.Add(new Circle
-                {
-                    name = names != null && i < names.Length ? names[i] : $"구역 {i + 1}",
-                    center = new Vector3(point.x, 0f, point.z),
-                    radius = radii[i],
-                });
-            }
-        }
-
         /// <summary>두 구역이 겹치는지. 겹치면 통과 거리가 두 번 세어진다.</summary>
         public float OverlapGap(int a, int b)
         {

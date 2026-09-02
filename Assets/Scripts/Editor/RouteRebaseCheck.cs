@@ -157,7 +157,12 @@ namespace ProjectCargo.VoyageEditor
             // 30% 지점 옆에 하나 찍고, 그 점을 지나칠 때까지 계속 항해한다.
             // SailTo는 경유점을 지우고 출발점으로 되돌리므로 여기서 다시 부르면 안 된다.
             SailTo(ship, route, 0.20f, manual: false);
-            editor.AddWaypoint(SidePoint(route, 0.30f, 300f));
+
+            // <b>합법인 자리</b>에 찍는다. 고정 좌표(축에서 300 옆)는 5-5에서 육지가 되어
+            // 편집이 거부됐고, 그러면 지울 경유점이 없어 "정리 알림"이 안 뜬다 —
+            // 이 판정이 재려는 것은 알림이지 육지가 아니다.
+            var landForFixture = Object.FindFirstObjectByType<LandMass>();
+            editor.AddWaypoint(SeaFixture.SidePoint(route, landForFixture, 0.30f, 300f));
 
             int guard = 0;
             while (ship.Progress < 0.60f && !ship.IsDocked && guard++ < 100000)
@@ -178,7 +183,7 @@ namespace ProjectCargo.VoyageEditor
             }
 
             Vector3 before = shipPosition;
-            editor.AddWaypoint(SidePoint(route, 0.80f, 300f));
+            editor.AddWaypoint(SeaFixture.SidePoint(route, landForFixture, 0.80f, 300f));
             float moved = Vector3.Distance(before, ship.transform.position);
 
             // 첫 구간이 목적지에서 멀어지는 방향이면 배가 뒤로 갔다 온다는 뜻이다.

@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Text;
 using UnityEditor;
 using UnityEngine;
 using ProjectCargo.Combat;
@@ -52,6 +54,7 @@ namespace ProjectCargo.VoyageEditor
             ("ContractDrawCheck", ContractDrawCheck.Run),
             ("ContractSelectCheck", ContractSelectCheck.Run),
             ("SceneDefaultsCheck", SceneDefaultsCheck.Run),
+            ("SeaCoastlineCheck", SeaCoastlineCheck.Run),
             ("RepairCostCheck", RepairCostCheck.Run),
             ("MapFramingCheck", MapFramingCheck.Run),
             ("UiRenderCheck", UiRenderCheck.Run),
@@ -81,7 +84,7 @@ namespace ProjectCargo.VoyageEditor
         private static int failureLines;
 
         /// <summary>
-        /// 판정 줄 수. "통과" 또는 "실패"가 적힌 줄을 센다.
+        /// 판정 줄 수. <b>낱말이 아니라 자리로 센다</b> — <see cref="VerdictMark"/>를 보라.
         ///
         /// 검사가 몇 개를 봤는지가 여기 남는다. 0이면 검사가 대상에 닿지 않은 것이다 —
         /// 실제로 인자가 안 넘어가 Unity가 아무것도 안 하고 종료 0을 낸 적이 있고,
@@ -89,6 +92,35 @@ namespace ProjectCargo.VoyageEditor
         /// 그 주장이 대상에 닿았다는 증거가 함께 있어야 한다.
         /// </summary>
         private static int verdictLines;
+
+        /// <summary>
+        /// 판정을 가르는 자리. <b>낱말이 어디에 있느냐로 센다.</b>
+        ///
+        /// ── 왜 "통과가 들어 있으면"이 아닌가 ────────────────────────
+        ///
+        /// 2026-09-02에 같은 뿌리에서 두 가지가 한꺼번에 드러났다.
+        ///
+        ///   ContractCheck — "목표 대조 — 총 10분 안팎 <b>통과</b> / 전투 4~5분 벗어남"이
+        ///        판정 한 줄로 세어지고 있었다. 판정이 아니라 측정 문구인데, 셋 중 하나가
+        ///        목표에 들면 "통과"라는 낱말이 우연히 들어갔다. 셋 다 벗어나자 그 낱말이
+        ///        사라져 <b>판정 0개</b>가 됐다 — 검사는 그대로 돌고 있었는데도.
+        ///
+        ///   SceneReferenceCheck — 빈 참조 2건을 <b>제대로 찾고도</b> "확인 필요"라고 적어
+        ///        판정으로 안 세어졌다. 잡은 것이 안 잡은 것처럼 보였다.
+        ///
+        /// 그리고 이 저장소에서 <b>통과는 도메인 낱말이기도 하다</b> —
+        /// "구역 통과 1,971 km"의 통과는 판정이 아니라 지나간 거리다.
+        /// 실제로 DangerZoneCheck의 58줄 중 13줄이 그런 줄이었다.
+        ///
+        /// 그래서 낱말이 <b>" / " 뒤에</b> 올 때만 판정으로 센다. 그 자리는 우연히 채워지지 않는다.
+        /// 검사가 판정을 낼 때는 줄 끝을 <c>" / 통과"</c> 또는 <c>" / 실패"</c>로 맺는다
+        /// (뒤에 괄호로 이유를 붙이는 것은 괜찮다).
+        ///
+        /// <b>이건 아직 절반이다.</b> 자리를 정해 두었을 뿐 강제하지는 못한다 —
+        /// 33개 검사가 전부 Debug.Log로 직접 찍는다. 전용 호출로 옮기는 일이 남아 있고,
+        /// 순서와 비용은 5-8 항목에 적었다.
+        /// </summary>
+        private const string VerdictMark = " / ";
 
         [MenuItem("Tools/Voyage/Run All Checks")]
         public static void Run()
@@ -285,7 +317,7 @@ namespace ProjectCargo.VoyageEditor
                 return;
             }
 
-            if (condition.Contains("통과") || condition.Contains("실패"))
+            if (condition.Contains(VerdictMark + "통과") || condition.Contains(VerdictMark + "실패"))
             {
                 verdictLines++;
             }
@@ -294,6 +326,142 @@ namespace ProjectCargo.VoyageEditor
             {
                 failureLines++;
             }
+        }
+
+        /// <summary>판정 수 기준선을 적어 두는 곳. 줄어들면 무언가 끊긴 것이다.</summary>
+        private const string VerdictBaselinePath = "Logs/verdict-counts.txt";
+
+        /// <summary>
+        /// 이만큼 아래로 떨어지면 실패. 기준선의 몫이다.
+        ///
+        /// <b>왜 절반인가 — 값으로 정했다.</b> 12번 실행의 검사별 판정 수를 나란히 놓아 보니
+        /// 33개 중 <b>27개가 폭 0</b>이었다. 안 흔들린다. 흔들린 여섯 중 넷은 내가 판정을
+        /// 더한 것이고(8→18, 6→12, 14→19, 58→60), <b>줄어든 것은 둘뿐이며 둘 다 1→0</b>이었다
+        /// (ContractCheck·SceneReferenceCheck — 둘 다 실제로 끊긴 자리다).
+        ///
+        /// 다만 실패 줄도 판정으로 세므로, 실패를 고치면 수가 <b>줄어든다.</b>
+        /// 실제로 DangerZoneCheck가 58 → 60 → 58로 움직였는데 그건 실패 두 줄이 생겼다 사라진 것이다.
+        /// 그런 정상적인 감소(−3%)는 안 잡고, 끊김(−100%)은 잡는 자리가 절반이다.
+        /// </summary>
+        private const float VerdictFloorFraction = 0.5f;
+
+        /// <summary>
+        /// 지금 판정을 세는 규칙의 이름. 기준선 파일에 함께 적는다.
+        ///
+        /// 규칙이 바뀌면 옛 기준선은 <b>다른 자로 잰 수</b>라 견줄 수 없다.
+        /// 그대로 두면 전부 "줄어들었다"로 잡혀 진짜 끊김이 그 안에 묻힌다.
+        /// </summary>
+        private const string VerdictRuleTag = "규칙: \" / 통과\" 또는 \" / 실패\"로 맺는 줄만 센다 (v2)";
+
+        /// <summary>
+        /// <b>판정 수가 줄어든 검사가 있는가.</b>
+        ///
+        /// 판정 0개는 이미 "대상에 닿지 않았다"로 잡힌다. 그런데 <b>줄어드는 것</b>은 안 잡혔다.
+        /// 12개 돌던 검사가 2개만 돌아도 "통과"로 보인다 — 열 자리가 조용히 안 재지고 있어도.
+        ///
+        /// 이걸 세우는 이유가 값에 있다. 바다 씬을 다시 구우면서 SceneReferenceCheck가
+        /// 1 → 0으로 떨어졌는데, <b>이번 작업 전에는 12번 내리 1이었다.</b>
+        /// 판정 0개짜리가 하나 늘었다는 것은 이 상태가 실제로 회귀를 숨긴다는 증거다.
+        /// 장치 없이 그 둘만 고치면 다음에 또 생기고 그때도 아무도 모른다.
+        ///
+        /// 기준선은 <b>한 방향으로만</b> 자란다 — KnownRoutes와 같은 모양이다.
+        /// 늘어난 것은 조용히 담고(판정을 더하는 것은 정상이다), 줄어든 것만 실패로 낸다.
+        /// </summary>
+        private static void CheckVerdictCounts(
+            List<(string Name, int Failures, int Verdicts, double Seconds, string Error)> results)
+        {
+            var baseline = new Dictionary<string, int>();
+            bool sameRule = false;
+
+            if (File.Exists(VerdictBaselinePath))
+            {
+                // <b>세는 규칙이 바뀌면 기준선을 버린다.</b> 옛 규칙으로 센 수를 새 규칙과
+                // 견주면 전부 "줄어들었다"로 잡힌다 — 실제로 낱말 세기에서 자리 세기로 바꾸며
+                // 424 → 385로 떨어졌고, 그건 끊긴 게 아니라 안 세어야 할 줄을 뺀 것이다.
+                foreach (string raw in File.ReadAllLines(VerdictBaselinePath))
+                {
+                    if (raw.Contains(VerdictRuleTag))
+                    {
+                        sameRule = true;
+                        break;
+                    }
+                }
+
+                if (!sameRule)
+                {
+                    Debug.Log($"[전체검증] 판정 세는 규칙이 바뀌었다 — 기준선을 새로 잡는다 " +
+                              $"({VerdictRuleTag}). 옛 수와 견주면 전부 줄어든 것으로 잡힌다");
+                }
+            }
+
+            if (sameRule)
+            {
+                foreach (string raw in File.ReadAllLines(VerdictBaselinePath))
+                {
+                    string line = raw.Trim();
+                    if (line.Length == 0 || line[0] == '#')
+                    {
+                        continue;
+                    }
+
+                    string[] parts = line.Split('|');
+                    if (parts.Length >= 2
+                        && int.TryParse(parts[1].Trim(), out int recorded))
+                    {
+                        baseline[parts[0].Trim()] = recorded;
+                    }
+                }
+            }
+
+            int shrank = 0;
+            int grew = 0;
+            var complaints = new List<string>();
+
+            foreach ((string name, int failures, int verdicts, double seconds, string error) in results)
+            {
+                baseline.TryGetValue(name, out int best);
+
+                if (verdicts > best)
+                {
+                    baseline[name] = verdicts;
+                    grew++;
+                    continue;
+                }
+
+                int floor = Mathf.Max(1, Mathf.CeilToInt(best * VerdictFloorFraction));
+                if (best > 0 && verdicts < floor)
+                {
+                    shrank++;
+                    complaints.Add($"{name} {best}→{verdicts}");
+                }
+            }
+
+            var text = new StringBuilder();
+            text.Append("# 검사별 판정 수 기준선. RunAllChecks가 만든다.\n");
+            text.Append($"# {VerdictRuleTag}\n");
+            text.Append("# 지금까지 본 <b>가장 많은</b> 수를 담는다 — 한 방향으로만 자란다.\n");
+            text.Append("# 이 수가 절반 아래로 떨어지면 실패다. 판정이 0개인 것은 따로 잡힌다.\n");
+            text.Append("# 왜 필요한가: 12개 돌던 검사가 2개만 돌아도 \"통과\"로 보인다.\n");
+            text.Append("#\n");
+            text.Append("# 형식: 검사 이름 | 지금까지 본 최대 판정 수\n");
+            text.Append("\n");
+
+            var names = new List<string>(baseline.Keys);
+            names.Sort(System.StringComparer.Ordinal);
+            foreach (string name in names)
+            {
+                text.Append(name).Append(" | ").Append(baseline[name]).Append('\n');
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(VerdictBaselinePath));
+            File.WriteAllText(VerdictBaselinePath, text.ToString(), new UTF8Encoding(false));
+
+            string verdict = shrank == 0 ? "통과" : "실패";
+            Debug.Log($"[전체검증] 판정 수가 줄어든 검사 — {shrank}개" +
+                      (shrank > 0 ? $" ({string.Join(" / ", complaints)})" : string.Empty) +
+                      $" / 기준선을 올린 검사 {grew}개 / 문턱 {VerdictFloorFraction:P0} / {verdict} " +
+                      "(줄어들면 그 검사가 대상에 덜 닿고 있는 것이다. " +
+                      $"기준선은 {VerdictBaselinePath})");
         }
 
         private static void Summarise(
@@ -331,6 +499,13 @@ namespace ProjectCargo.VoyageEditor
 
                 Debug.Log($"[전체검증]   {name,-24} {verdict,-32} " +
                           $"판정 {verdicts,3}줄 / {seconds,6:F1}초");
+            }
+
+            // 판정 수가 <b>줄어든</b> 검사를 잡는다. 0개는 위에서 이미 잡히지만,
+            // 12개 돌던 것이 2개가 되는 것은 아무 데도 안 걸린다.
+            if (!partial_run)
+            {
+                CheckVerdictCounts(results);
             }
 
             // "전부 통과"라는 말 옆에 균형을 안 봤다는 사실을 붙여 둔다.

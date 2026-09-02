@@ -94,6 +94,22 @@ namespace ProjectCargo.Voyage
                 voyageShip.helm = stage.helm;
             }
 
+            // 해안선에 지도 쪽을 꽂는다. <b>값이 아니라 참조를 준다</b> —
+            // 무대가 좌표를 받아 들면 그 순간 두 벌이 되고, 배가 움직여도 안 따라온다.
+            // 규칙은 MapToStage 주석에 있다.
+            var coastline = FindFirstObjectByType<SeaCoastline>(FindObjectsInactive.Include);
+            if (coastline != null)
+            {
+                coastline.land = FindFirstObjectByType<LandMass>();
+                coastline.voyageShip = voyageShip;
+
+                if (coastline.land == null)
+                {
+                    Debug.LogError("[바다] 해안선 — 지도에 LandMass가 없다. " +
+                                   "3인칭에서 육지가 안 보이고, 배는 미끄러지는데 이유가 화면에 없다");
+                }
+            }
+
             viewDirector?.ApplyImmediate();
             IsReady = true;
 

@@ -52,6 +52,12 @@ namespace ProjectCargo.VoyageEditor
             CheckCameraControl();
             CheckEventHook(accelerator);
             CheckCombatFlow(ship, accelerator, route);
+            // <b>바닥 항로에서 잰다.</b> 이 판정은 "배속대로 정확히 도착하는가"를 재는데,
+            // 기준 쌍의 직선은 수마트라를 관통한다. 5-5에서 배가 육지에 되밀리게 되자
+            // 항로를 벗어나 미끄러져 도착 좌표가 254 unit 어긋났다 — 그건 배속 문제가 아니라
+            // 갈 수 없는 항로 위에서 잰 것이었다. 계약이 시작될 때 서는 항로에서 잰다.
+            Object.FindFirstObjectByType<ContractFlow>()?.ApplyFloorRoute();
+
             CheckArrival(ship, accelerator, route, 0, 1f);
             CheckArrival(ship, accelerator, route, 3, 8f);
             CheckHudText(ship, accelerator, hud, route);

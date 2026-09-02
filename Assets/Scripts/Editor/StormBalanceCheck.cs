@@ -33,6 +33,10 @@ namespace ProjectCargo.VoyageEditor
     ///
     /// ── 알고 남긴 실패 (5-5, 육지 도입) ─────────────────────────────────
     ///
+    /// <b>[5-5에서 닫혔다]</b> 아래는 그 전의 기록이다. 진입 지점을 바닥 항로 위에서 잡게 고쳤고,
+    /// 진입 지점이 바다인지 보는 판정을 앞에 세웠다 — 자가 고장 나면 그 사실이 결과와
+    /// 구별되게 먼저 말한다.
+    ///
     /// <b>표 2(중도 탈출)를 못 잰다.</b> "진입 지점에서 빠져나갈 항로를 찾지 못했다"로 실패한다.
     ///
     /// 원인은 폭풍이나 탈출이 아니라 <b>진입 지점을 어디서 잡느냐</b>다.
@@ -55,6 +59,9 @@ namespace ProjectCargo.VoyageEditor
         /// <summary>씬의 육지. 최저 우회를 재는 자리가 같은 자를 쓰게 한다.</summary>
         private static LandMass land;
 
+        /// <summary>씬에 구워 둔 바닥 항로. "직진"이 놓일 자리다.</summary>
+        private static ContractBaseline baseline;
+
         /// <summary>
         /// 경유점 한도. <b>씬에서 읽는다.</b>
         ///
@@ -71,6 +78,24 @@ namespace ProjectCargo.VoyageEditor
         // 그 차이 하나가 실력 80% 구간의 주인을 바꿨다 — 표본이 모자라면 균형표가 한 칸씩 틀린다.
         private const int Trials = 30;
 
+        /// <summary>
+        /// 폭풍 표를 재는 쌍. <b>계약 기준 쌍(Singapore–Colombo)과 일부러 다르다.</b>
+        ///
+        /// 왜 다른가 — 계약 기준 쌍의 바닥 항로가 폭풍을 <b>0 km</b> 지나기 때문이다.
+        /// 육지가 들어오기 전에는 그 축의 직선이 폭풍을 가로질렀는데, 지금 갈 수 있는 최단은
+        /// 말라카 목을 지나면서 폭풍 원을 통째로 비켜 간다. 폭풍을 안 만나는 항로로
+        /// "폭풍에 들어간 뒤의 선택"을 잴 수는 없다 — 그건 균형이 아니라 빈 표다.
+        ///
+        /// 그렇다고 계약 기준 쌍을 바꾸지는 않는다. 그 쌍은 기준값 파일 36항목이 전부 딛고 선
+        /// 자리라, 바꾸면 이력이 통째로 끊긴다. 여기서만 다른 쌍을 쓰고, 그 사실을 적어 둔다.
+        ///
+        /// 왜 Singapore–Kolkata인가 — 바닥 항로의 폭풍 통과가 1,342 km로 가장 두꺼운 축에 들고
+        /// (Penang–Kolkata 1,344 km와 사실상 같다), <b>Singapore 출발이라 목이 걸린다.</b>
+        /// 표 2가 그동안 안 풀린 원인이 "탈출이 너무 싸다"였으니, 탈출이 비싼 쌍에서 재야
+        /// 갈림이 보인다. 목을 지나야 하는 쌍은 우회로 빠져나가는 값이 비싸다.
+        /// </summary>
+        private static readonly string[] StormPair = { "Singapore", "Kolkata" };
+
         /// <summary>탈출 경로를 찾을 때 걸어 볼 "폭풍 구역 통과 거리" 한계값 (km).</summary>
         private static readonly float[] EscapeLimits = { 1f, 5f, 20f, 50f, 100f, 200f };
 
@@ -84,6 +109,7 @@ namespace ProjectCargo.VoyageEditor
             EditorSceneManager.OpenScene(SeaSceneBuilder.ScenePath, OpenSceneMode.Additive);
 
             land = SailableRoute.Require("폭풍균형");
+            baseline = SailableRoute.Baseline("폭풍균형");
 
             var routeEditor = Object.FindFirstObjectByType<RouteEditor>();
             if (routeEditor == null)
@@ -116,7 +142,34 @@ namespace ProjectCargo.VoyageEditor
             Debug.Log($"[폭풍균형] 전투 약탈 — 평상시 {calmRaids:F2}척 / " +
                       $"폭풍 중 {stormRaids:F2}척 / 차이 {stormRaids - calmRaids:+0.00;-0.00}");
 
+            // 폭풍 표만 다른 쌍으로 잰다. 이유는 StormPair 주석에 있다.
+            var registry = Object.FindFirstObjectByType<PortRegistry>();
+            PortMarker savedOrigin = route.origin;
+            PortMarker savedDestination = route.destination;
+
+            if (registry != null)
+            {
+                PortMarker from = registry.Find(StormPair[0]);
+                PortMarker to = registry.Find(StormPair[1]);
+
+                if (from == null || to == null)
+                {
+                    Debug.Log($"[폭풍균형] 기준 쌍 — {StormPair[0]}–{StormPair[1]} 를 씬에서 " +
+                              "찾지 못했다 / 실패");
+                }
+                else
+                {
+                    route.origin = from;
+                    route.destination = to;
+                    Debug.Log($"[폭풍균형] 기준 쌍 — {from.portName}–{to.portName} " +
+                              "(계약 기준 쌍과 다르다. 계약 쪽 바닥 항로는 폭풍을 0 km 지난다)");
+                }
+            }
+
             Compare(route, ledger, zone, stormZone, trigger, ship, calmRaids, stormRaids);
+
+            route.origin = savedOrigin;
+            route.destination = savedDestination;
             route.ClearWaypoints();
             route.ClearStartOverride();
         }
@@ -204,9 +257,12 @@ namespace ProjectCargo.VoyageEditor
             float raidLoss = ledger.RaidLossPerEvent;
             float repair = ledger.repairPerHullDamage;
 
-            // ── 1. 폭풍 통과 — 직진 ────────────────────────────────────────
-            route.ClearWaypoints();
-            route.ClearStartOverride();
+            // ── 1. 폭풍 통과 — 바닥 항로 ───────────────────────────────────
+            //
+            // 예전에는 두 항구를 잇는 직선이었다. 육지가 들어온 뒤로 이 축의 직선은
+            // 수마트라를 가로질러 아무도 못 간다 — 갈 수 없는 길의 폭풍 통과 거리를
+            // "통과 갈래의 값"으로 쓰고 있었다.
+            SailableRoute.ApplyFloor(route, baseline, "폭풍균형");
 
             int throughEvents = zone.ExpectedEvents;
             int throughPirates = throughEvents - 1;
@@ -230,14 +286,22 @@ namespace ProjectCargo.VoyageEditor
             Debug.Log($"[폭풍균형] 통과 쪽 해적 {throughPirates}판 — " +
                       $"폭풍 중 {throughStormy:0.00} · 평상시 {throughCalm:0.00} (실측 몫 {throughShare * 100f:F0}%)");
 
-            float throughSailed = MeasureSailed(route, ship, null);
-            Debug.Log($"[폭풍균형] 폭풍 통과 거리 — 계획 {contractKm:F0} km / " +
-                      $"실제 항해 {throughSailed:F0} km (+{throughSailed - contractKm:F0})");
+            // 실제로 항해해 보는 것도 바닥 항로로 한다. null을 넘기면 직선으로 되돌아가는데,
+            // 그 직선은 이 축에서 수마트라를 관통한다.
+            var floorWaypoints = new List<Vector3>(route.waypoints);
+            float floorPlanned = route.Distance;
+            float throughSailed = MeasureSailed(
+                route, ship, floorWaypoints.Count > 0 ? floorWaypoints : null);
+
+            Debug.Log($"[폭풍균형] 폭풍 통과 거리 — 계약 직선 {contractKm:F0} km / " +
+                      $"바닥 계획 {floorPlanned:F0} km / " +
+                      $"실제 항해 {throughSailed:F0} km (+{throughSailed - floorPlanned:F0})");
 
             // ── 2. 사전 우회 — 낼 수 있는 최저 비용 ────────────────────────
             List<Vector3> avoid = RouteOptimizer.Minimise(
                 route, SailableRoute.Measure(land, () => stormZone.InsideDistance), 0.5f,
-                maxWaypoints, restarts: RouteOptimizer.BalanceRestarts);
+                maxWaypoints, restarts: RouteOptimizer.BalanceRestarts,
+                seeds: SailableRoute.Seeds(baseline, route));
 
             if (avoid == null)
             {
@@ -492,20 +556,51 @@ namespace ProjectCargo.VoyageEditor
         {
             var result = new List<Escape>();
 
-            route.ClearWaypoints();
-            route.ClearStartOverride();
+            // 진입 지점은 <b>바닥 항로</b> 위에서 잡는다. 직선 위에서 잡으면 육지 안이 나온다.
+            SailableRoute.ApplyFloor(route, baseline, "폭풍균형");
 
             Vector3 origin = route.StartPoint;
-            Vector3 entry = StormEntryPoint(route, stormZone);
-            float prefixKm = Vector3.Distance(origin, entry);
+            bool entered = StormEntryPoint(route, stormZone, out Vector3 entry, out float prefixKm);
 
+            if (!entered)
+            {
+                Debug.Log("[폭풍균형] 폭풍 진입 지점 — 바닥 항로가 폭풍에 닿지 않는다 " +
+                          "(중도 탈출이라는 상황 자체가 없다) / 실패");
+                route.ClearWaypoints();
+                route.ClearStartOverride();
+                return result;
+            }
+
+            // 진입 지점이 바다인지 본다.
+            //
+            // 이 판정이 없던 동안 표 2는 "탈출 후보 0개"로 실패했고, 그 실패가
+            // <b>탈출이 쓸모없다는 뜻으로 읽혔다.</b> 실제로는 진입 지점이 수마트라 안이라
+            // 어떤 항로도 못 나가는 것이었다 — 세계에 대한 사실이 아니라 자에 대한 사실이다.
+            // 자가 고장 났을 때 그 사실이 결과와 구별되게 여기서 먼저 말한다.
+            float depth = land != null ? land.DepthAt(entry) : -1f;
+            if (depth >= 0f)
+            {
+                Debug.Log($"[폭풍균형] 폭풍 진입 지점이 바다다 — ({entry.x:F0}, {entry.z:F0})가 " +
+                          $"육지 안 {depth:F0} km 지점이다 / 실패 " +
+                          "(육지 한복판에서 출발하는 탈출 항로는 없다. " +
+                          "여기서 나오는 '탈출 후보 0개'는 탈출이 쓸모없다는 뜻이 아니다)");
+                route.ClearWaypoints();
+                route.ClearStartOverride();
+                return result;
+            }
+
+            Debug.Log($"[폭풍균형] 폭풍 진입 지점이 바다다 — ({entry.x:F0}, {entry.z:F0}) / " +
+                      $"가장 가까운 해안까지 {-depth:F0} km / 통과");
+
+            route.ClearWaypoints();
             route.SetStartOverride(entry);
 
             foreach (float limit in EscapeLimits)
             {
                 List<Vector3> waypoints = RouteOptimizer.Minimise(
                     route, SailableRoute.Measure(land, () => stormZone.InsideDistance), limit,
-                    maxWaypoints, restarts: RouteOptimizer.BalanceRestarts);
+                    maxWaypoints, restarts: RouteOptimizer.BalanceRestarts,
+                    seeds: SailableRoute.Seeds(baseline, route));
 
                 if (waypoints == null)
                 {
@@ -543,27 +638,45 @@ namespace ProjectCargo.VoyageEditor
             route.ClearStartOverride();
 
             Debug.Log($"[폭풍균형] 폭풍 진입 지점 — ({entry.x:F0}, {entry.z:F0}) / " +
-                      $"출발에서 {prefixKm:F0} km / 탈출 후보 {result.Count}개");
+                      $"출발에서 항로 따라 {prefixKm:F0} km / 탈출 후보 {result.Count}개");
 
             return result;
         }
 
         /// <summary>직진 항로가 처음으로 폭풍 구역에 드는 지점.</summary>
-        private static Vector3 StormEntryPoint(VoyageRoute route, StormZone stormZone)
+        /// <summary>
+        /// 폭풍에 처음 닿는 자리와, 출발에서 거기까지 <b>항로를 따라</b> 잰 거리.
+        ///
+        /// route에 무엇이 세워져 있느냐가 답을 정한다. 두 항구를 잇는 직선을 세워 두면
+        /// 이 축의 진입 지점은 (725, -168) — <b>수마트라 한가운데</b>다. 육지 한복판에서
+        /// 출발하는 항로는 없으니 탈출 후보가 0개로 나왔고, 그건 "탈출이 쓸모없다"가 아니라
+        /// "못 쟀다"였다. 그래서 부르는 쪽이 바닥 항로를 세워 두고 부른다.
+        ///
+        /// 거리도 직선이 아니라 항로를 따라 잰다. 경유점이 있으면 두 값이 다르고,
+        /// 앞부분 거리는 탈출 항로의 총 항행 거리에 그대로 더해지는 값이다.
+        /// </summary>
+        /// <returns>폭풍에 닿는 자리가 있으면 true.</returns>
+        private static bool StormEntryPoint(
+            VoyageRoute route, StormZone stormZone, out Vector3 entry, out float alongKm)
         {
             const int steps = 2000;
             float total = route.Distance;
 
             for (int i = 0; i <= steps; i++)
             {
-                Vector3 point = route.PointAtDistance(total * i / steps);
+                float along = total * i / steps;
+                Vector3 point = route.PointAtDistance(along);
                 if (stormZone.Contains(point))
                 {
-                    return point;
+                    entry = point;
+                    alongKm = along;
+                    return true;
                 }
             }
 
-            return route.StartPoint;
+            entry = route.StartPoint;
+            alongKm = 0f;
+            return false;
         }
 
         /// <summary>

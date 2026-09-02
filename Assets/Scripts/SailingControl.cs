@@ -19,6 +19,9 @@ namespace ProjectCargo.Voyage
         public ShipController ship;
         public VoyageRoute route;
         public TimeAccelerator timeAccelerator;
+
+        [Tooltip("조우 눈금. 자동으로 돌아올 때 이월을 시켜야 정원이 안 새어 나간다")]
+        public PirateEventScheduler scheduler;
         public CombatSession session;
 
         [Tooltip("자동/수동 상태를 적을 곳. 좌상단 HUD 안에 둔다")]
@@ -164,7 +167,18 @@ namespace ProjectCargo.Voyage
             return keyboard != null && (keyboard.aKey.isPressed || keyboard.dKey.isPressed);
         }
 
-        /// <summary>수동으로 넘어간다. 항로를 지우고 배속을 실시간으로 되돌린다.</summary>
+        /// <summary>
+        /// 수동으로 넘어간다. 배속을 실시간으로 되돌린다.
+        ///
+        /// <b>항로는 지우지 않는다.</b> 예전에는 여기서 <c>route.ClearWaypoints()</c>를 불렀다.
+        /// 수동 조타는 항로를 무시하고 배를 모는 것이지 항로를 <b>지우는</b> 것이 아니다.
+        ///
+        /// 지우면 무슨 일이 생기는가 — 계약이 시작될 때 세운 바닥 항로가 사라진다.
+        /// 그 바닥 항로는 육지를 피해 말라카 해협을 지나는 항로인데, 지워지면 남는 것은
+        /// 두 항구를 잇는 직선이고 그 직선은 수마트라를 관통한다.
+        /// <b>수동을 잠깐 켰다 끄기만 해도 관통 항로로 돌아갔다.</b>
+        /// 5-5에서 계약 시작 항로를 바닥으로 고쳐 놓고 이 구멍을 열어 두면 아무 소용이 없다.
+        /// </summary>
         public void GoManual()
         {
             if (ship.IsManual)
@@ -173,28 +187,37 @@ namespace ProjectCargo.Voyage
             }
 
             ManualCount++;
-            int dropped = route.waypoints.Count;
+            int kept = route.waypoints.Count;
 
-            route.ClearWaypoints();
-            route.ClearStartOverride();
             ship.SetManual(true);
             timeAccelerator?.SelectStep(0);
 
-            ShowNotice("수동 조종 — 항로 취소됨", noticeColor, warning: true);
+            ShowNotice("수동 조종 — 항로는 그대로", noticeColor, warning: true);
 
             // 수동으로 들어선 자리가 이탈 판정의 기준점이다.
             BestDistance = ship.DistanceToDestination;
             DriftSeconds = 0f;
             IsDrifting = false;
 
-            Debug.Log($"[항해] 수동 조종 — 항로 취소 (경유점 {dropped}개 버림) / " +
+            Debug.Log($"[항해] 수동 조종 — 항로 유지 (경유점 {kept}개 그대로) / " +
                       $"배속 {(timeAccelerator != null ? timeAccelerator.Multiplier : 1f):0.#}x / " +
                       $"누적 {ManualCount}회");
         }
 
         /// <summary>
         /// 자동 항행으로 돌아간다. 배가 있는 자리가 새 항로의 출발점이다.
-        /// 경유점을 다시 찍는 쪽(RouteEditor)에서 부른다.
+        /// 경유점을 다시 찍는 쪽(RouteEditor)에서도 부른다.
+        ///
+        /// <b>재설정을 배에 맞춰 제대로 한다.</b> 예전에는 <c>SetStartOverride</c>만 불렀는데,
+        /// 수동 중에 항로를 지웠으니 남은 경유점이 없어서 그걸로 충분했다.
+        /// 지금은 항로를 그대로 들고 수동으로 가므로, 돌아올 때 <b>이미 지나친 경유점</b>이
+        /// 있을 수 있다. 그대로 두면 새 항로의 첫 구간이 배 뒤를 가리킨다 —
+        /// 이미 치른 우회를 한 번 더 치르라는 뜻이라 항로로서 말이 안 된다.
+        ///
+        /// <see cref="ShipController.RebaseRouteToShip"/>가 그 일을 한다. 다만 그것은
+        /// <c>TraveledDistance</c>를 0으로 되돌리고, 조우 눈금이 그 거리에서 나온다 —
+        /// 먼저 이월하지 않으면 <b>눈금이 0으로 떨어져 조우를 통째로 넘길 수 있다.</b>
+        /// 그래서 RouteEditor가 하는 것과 같은 순서로 이월부터 한다.
         /// </summary>
         public void ResumeAuto()
         {
@@ -203,11 +226,18 @@ namespace ProjectCargo.Voyage
                 return;
             }
 
-            route.SetStartOverride(ship.transform.position);
+            scheduler?.RetireForRebase();
+            int dropped = ship.RebaseRouteToShip();
             ship.SetManual(false);
+
+            if (dropped > 0)
+            {
+                ShowInfo($"지나온 경유점 {dropped}개 정리됨");
+            }
 
             Debug.Log($"[항해] 자동 항행 재개 — 출발점 " +
                       $"({ship.transform.position.x:F0}, {ship.transform.position.z:F0}) / " +
+                      $"경유점 {route.waypoints.Count}개 (지나온 {dropped}개 정리) / " +
                       $"남은 항로 {route.Distance:F0} unit");
         }
 

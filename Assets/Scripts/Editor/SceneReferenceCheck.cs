@@ -32,7 +32,11 @@ namespace ProjectCargo.VoyageEditor
             total += Scan(VoyageScenePath, OpenSceneMode.Single);
             total += Scan(SeaScenePath, OpenSceneMode.Single);
 
-            Debug.Log($"[참조검증] 두 씬 합계 빈 참조 {total}건 / {(total == 0 ? "통과" : "확인 필요")}");
+            // <b>"확인 필요"라고 적으면 안 된다.</b> 전체 검증은 "통과"나 "실패"가 적힌 줄을
+            // 판정으로 세는데, 이 문구는 둘 다 아니라서 <b>문제를 찾은 실행이 "판정 없음"으로
+            // 세어졌다.</b> 실제로 빈 참조 2건을 제대로 잡고도 요약에는 "대상에 닿지 않았다"로 떴다 —
+            // 잡은 것이 안 잡은 것처럼 보이는 자리다.
+            Debug.Log($"[참조검증] 두 씬 합계 빈 참조 {total}건 / {(total == 0 ? "통과" : "실패")}");
         }
 
         private static int Scan(string scenePath, OpenSceneMode mode)

@@ -34,6 +34,9 @@ namespace ProjectCargo.Combat
         [Tooltip("항구 화면. 결과를 닫으면 여기서 다음 계약을 고른다")]
         public ContractSelectPanel selectPanel;
 
+        [Tooltip("씬에 구워 둔 바닥 항로. 계약이 시작될 때 항로가 여기서 선다")]
+        public ContractBaseline baseline;
+
         [Tooltip("계약 뽑기 난수의 씨앗. 검증이 고정해 같은 목록을 재현한다")]
         public int drawSeed = 20260824;
 
@@ -46,6 +49,82 @@ namespace ProjectCargo.Combat
         private void Update()
         {
             Advance();
+        }
+
+        /// <summary>
+        /// 바닥 항로를 못 세운 이유. 세웠으면 null.
+        ///
+        /// <b>조용히 지나가면 안 되는 자리라 상태로 남긴다.</b> 직선으로 되돌아가는 것 자체가
+        /// 이번에 고치려는 문제이므로, 되돌아갔다는 사실이 로그 한 줄로 흘러가면 안 된다.
+        /// 검사가 이 값을 판정한다.
+        /// </summary>
+        public string FloorRouteComplaint { get; private set; }
+
+        /// <summary>
+        /// 계약이 시작될 때 항로를 <b>바닥 항로</b>로 세운다.
+        ///
+        /// 예전에는 여기가 <c>route.ClearWaypoints()</c> 한 줄이었고, 그래서 모든 계약이
+        /// 두 항구를 잇는 <b>직선</b>에서 시작했다. 그 직선은 15쌍 중 4쌍에서 육지를 가로지른다.
+        /// 배는 육지를 막지 않으므로(런타임 코드 어디에도 LandMass를 보는 자리가 없다)
+        /// 플레이어는 아무것도 안 해도 이미 관통 항로 위에 서 있었다.
+        ///
+        /// 그 값이 얼마인지도 재 뒀다 — Singapore–Colombo에서 관통은 바닥보다 45 km 짧고,
+        /// 조우가 4회가 아니라 3회이며, 무개입 시간당 순수익이 5.9 천$ 높다.
+        /// <b>짧고 싸고 덜 위험했다.</b> 균형은 전부 "육지를 못 지난다"를 깔고 잰 값인데
+        /// 플레이어가 사는 세계에는 그 규칙이 없었다.
+        ///
+        /// 그리고 화면 둘이 서로 다른 항로를 말하고 있었다 — 계약 목록은 바닥 항로를 읽어
+        /// "예상 조우 4회"라고 적는데, 출항하면 직선이라 "3회"가 떴다. 같은 계약이다.
+        ///
+        /// <b>캐시가 없거나 낡으면 직선으로 되돌아간다.</b> 되돌아갈 수밖에 없다 —
+        /// 런타임에 최저 우회를 탐색할 수는 없다. 대신 그 사실을
+        /// <see cref="FloorRouteComplaint"/>에 남기고 오류로 알린다. 조용히 지나가면
+        /// 지금 고치는 문제가 그대로 돌아온다.
+        /// </summary>
+        public void ApplyFloorRoute()
+        {
+            FloorRouteComplaint = null;
+
+            if (route == null)
+            {
+                return;
+            }
+
+            route.ClearWaypoints();
+            route.ClearStartOverride();
+            route.Invalidate();
+
+            if (baseline == null)
+            {
+                FloorRouteComplaint = "바닥 항로 캐시가 씬에 없다";
+            }
+            else if (route.origin == null || route.destination == null)
+            {
+                FloorRouteComplaint = "계약의 출발·도착이 비어 있다";
+            }
+            else
+            {
+                ContractBaseline.Entry floor =
+                    baseline.Find(route.origin.portName, route.destination.portName);
+
+                if (floor == null)
+                {
+                    FloorRouteComplaint =
+                        $"{route.origin.portName}–{route.destination.portName} 가 캐시에 없다";
+                }
+                else if (!floor.IsStraight)
+                {
+                    route.SetWaypoints(floor.waypoints);
+                }
+            }
+
+            if (FloorRouteComplaint != null)
+            {
+                Debug.LogError(
+                    $"[계약] 바닥 항로를 못 세웠다 — {FloorRouteComplaint}. 직선으로 출항한다 / 실패 " +
+                    "(직선은 네 쌍에서 육지를 가로지르고, 배는 육지를 막지 않는다. " +
+                    "씬을 다시 구워야 한다)");
+            }
         }
 
         /// <summary>한 스텝 진행한다. 재생 없이도 돌릴 수 있게 Update와 분리했다.</summary>
@@ -148,13 +227,7 @@ namespace ProjectCargo.Combat
             }
 
             contract?.ApplyToRoute(route);
-
-            if (route != null)
-            {
-                route.ClearWaypoints();
-                route.ClearStartOverride();
-                route.Invalidate();
-            }
+            ApplyFloorRoute();
 
             // 항로를 뒤집은 뒤에 배를 놓아야 한다. 출발 방향을 항로에서 읽기 때문이다.
             ship?.ResetToStart();

@@ -103,6 +103,10 @@ namespace ProjectCargo.VoyageEditor
 
         private const float SeaSize = 8000f;
 
+        // 해안선. 지도의 해안선과 같은 색이라 "같은 것"이라고 읽힌다.
+        private const string CoastlineHex = "#465A6E";
+        private const float CoastlineWidth = 24f;
+
         // ── 수면 ────────────────────────────────────────────────────────
         // 6 m 간격을 지키면서 정점 총량을 1만으로 묶으면 한 변이 100개, 폭 594 m가 된다.
         private const float SurfaceSpan = 594f;
@@ -378,6 +382,11 @@ namespace ProjectCargo.VoyageEditor
             seaObject.AddComponent<SeaFollow>().target = ship.transform;
             surfaceObject.GetComponent<SeaSurface>().target = ship.transform;
 
+            // 해안선. 배 주변에 육지가 있을 때만 그린다 — 평소에는 빈 메시다.
+            // 지도 쪽 참조(LandMass·ShipController)는 무대가 올라온 뒤 SeaStageLoader가 꽂는다.
+            // 여기서 꽂으면 씬이 달라 못 찾고, 무엇보다 <b>사본을 들게 된다.</b>
+            CreateCoastline(root.transform);
+
             // 조명·안개·수면·하늘을 한 곡선에서 뽑는다. 지금은 낮에 고정이고,
             // 시간대 단계에서 time을 항로 진행도에 물리면 곡선이 그대로 이어진다.
             TimeOfDay timeOfDay = root.AddComponent<TimeOfDay>();
@@ -474,6 +483,29 @@ namespace ProjectCargo.VoyageEditor
 
             VerifyStage(ship, combatLayer);
             Verify(ship, combatLayer, rig);
+        }
+
+        /// <summary>
+        /// 해안선을 그릴 자리. 지도의 육지를 무대 축척으로 옮겨 그린다.
+        ///
+        /// 색은 지도의 해안선(<c>LandEdge</c>)과 같은 값을 쓴다 — 지도에서 본 해안과
+        /// 3인칭에서 본 해안이 다른 색이면 같은 것이라고 못 읽는다.
+        /// </summary>
+        private static void CreateCoastline(Transform parent)
+        {
+            var holder = new GameObject("Coastline");
+            holder.transform.SetParent(parent, false);
+
+            var filter = holder.AddComponent<MeshFilter>();
+            MeshRenderer renderer = holder.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = VoyageAssetFactory.CreateLit(
+                MaterialFolder, "Coastline", CoastlineHex);
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+
+            var coastline = holder.AddComponent<SeaCoastline>();
+            coastline.coastFilter = filter;
+            coastline.lineWidth = CoastlineWidth;
         }
 
         private static GameObject CreateSea(Transform parent, Material material)

@@ -157,6 +157,11 @@ namespace ProjectCargo.VoyageEditor
 
             route.ClearWaypoints();
 
+            // "직진"은 이제 계약 직선이 아니라 <b>갈 수 있는 가장 짧은 항로</b>다.
+            // 계약 거리(이송비의 근거)는 그대로 직선이다 — 그건 정의상 맞다.
+            ContractBaseline baseline = SailableRoute.Baseline("기준값");
+            SailableRoute.ApplyFloor(route, baseline, "기준값");
+
             float contractKm = route.ContractDistance;
             float straightKm = route.Distance;
             float raidLoss = ledger.RaidLossPerEvent;
@@ -199,14 +204,22 @@ namespace ProjectCargo.VoyageEditor
             //
             // 균형은 언제나 "플레이어가 낼 수 있는 최저 비용"으로 잰다.
             // 내가 그린 우회로의 비용을 재면 더 싼 길이 있는 순간 그 값이 거짓이 된다.
-            foreach ((string name, int events) in new[] { ("부분우회", 2), ("완전우회", 1) })
+            // 칸 수는 바닥이 정한다. 예전에는 ("부분우회", 2)·("완전우회", 1) 둘로 못 박혀
+            // 있었는데, 그건 바닥이 조우 3회라는 전제였다. 바닥이 4회면 칸이 하나 더 있고,
+            // 그 칸을 안 적으면 기준값 파일이 존재하는 칸을 조용히 빠뜨린다.
+            LandMass land = SailableRoute.Require("기준값");
+
+            for (int events = straightEvents - 1; events >= 1; events--)
             {
+                string name = events == 1 ? "완전우회" : $"우회{events}회";
                 float limit = (events - zone.baseEvents + 1) * zone.kilometresPerEvent;
+
                 // 육지를 알아야 한다. 모르면 수마트라를 뚫고 가는 항로를 "최저 비용"으로 적는다.
+                // 씨앗도 같이 넣는다 — 균형 검사와 다른 값이 나오면 두 곳이 갈린 것이다.
                 List<Vector3> best = RouteOptimizer.Minimise(
-                    route, SailableRoute.Measure(SailableRoute.Require("기준값"),
-                                                 () => zone.InsideDistance),
-                    limit, editor.maxWaypoints, restarts: RouteOptimizer.BalanceRestarts);
+                    route, SailableRoute.Measure(land, () => zone.InsideDistance),
+                    limit, editor.maxWaypoints, restarts: RouteOptimizer.BalanceRestarts,
+                    seeds: SailableRoute.Seeds(baseline, route));
 
                 if (best == null)
                 {
@@ -222,13 +235,16 @@ namespace ProjectCargo.VoyageEditor
                 Line($"최저.{name}.항행_km", km);
                 Line($"최저.{name}.통과_km", zone.InsideDistance);
                 Line($"최저.{name}.조우횟수", actualEvents);
-                Line($"최저.{name}.추가비용", ledger.DetourCostFor(km - contractKm));
+
+                // 추가 비용은 <b>바닥에서부터</b> 잰다. 계약 직선에서 재면 갈 수 없는 길을
+                // 0으로 놓는 셈이고, 그러면 위 "직진" 행과 다른 자로 잰 값이 한 파일에 섞인다.
+                Line($"최저.{name}.추가비용", ledger.DetourCostFor(km - straightKm));
                 Line($"최저.{name}.운항비", ledger.OperatingCostFor(km));
                 Line($"최저.{name}.무개입수지",
                      Net(ledger, km, actualEvents, NoInterventionRaids, raidLoss));
                 Line($"최저.{name}.완벽방어수지", Net(ledger, km, actualEvents, 0f, raidLoss));
 
-                route.ClearWaypoints();
+                SailableRoute.ApplyFloor(route, baseline, "기준값");
             }
 
             Line();

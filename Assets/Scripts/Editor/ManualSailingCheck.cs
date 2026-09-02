@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using ProjectCargo.Combat;
 using ProjectCargo.Voyage;
 using UnityEditor;
@@ -44,13 +45,23 @@ namespace ProjectCargo.VoyageEditor
 
             CheckProgressRegression(ship, route);
             CheckGoManual(ship, route, sailing, accelerator);
+            CheckManualRoundTrip(ship, route, sailing, scheduler,
+                                 Object.FindFirstObjectByType<LandMass>());
             CheckResumeAuto(ship, route, sailing, editor);
             CheckManualDocking(ship, route, sailing, helm);
+            CheckManualCannotEnterLand(ship, route, sailing, helm,
+                                       Object.FindFirstObjectByType<LandMass>());
             CheckBoundary(ship, route, sailing, helm);
             CheckDriftWarning(ship, route, sailing, helm);
             CheckMinimapMarker(ship, route, sailing, helm);
 
             ship.ResetToStart();
+        }
+
+        /// <summary>판정 한 줄. 다른 검사와 같은 모양으로 남긴다.</summary>
+        private static void Report(string message, bool passed)
+        {
+            Debug.Log($"[수동검증] {message} / {(passed ? "통과" : "실패")}");
         }
 
         /// <summary>
@@ -59,6 +70,25 @@ namespace ProjectCargo.VoyageEditor
         /// </summary>
         private static void CheckProgressRegression(ShipController ship, VoyageRoute route)
         {
+            // <b>바다뿐인 쌍에서 잰다.</b> 이 판정은 "진행도 정의를 바꿔도 옛 값과 같은가"를
+            // 재는 것이라 항로가 곧아야 한다. 기준 쌍(Singapore–Colombo)의 직선은
+            // 수마트라를 관통하고, 5-5에서 배가 육지에 되밀리면서 항로 위 진행이 어긋났다
+            // (최대 오차 0.021). 그건 이 판정이 재려는 것이 아니다.
+            var registry = Object.FindFirstObjectByType<PortRegistry>();
+            PortMarker keptOrigin = route.origin;
+            PortMarker keptDestination = route.destination;
+
+            if (registry != null)
+            {
+                PortMarker from = registry.Find("Chennai");
+                PortMarker to = registry.Find("Colombo");
+                if (from != null && to != null)
+                {
+                    route.origin = from;
+                    route.destination = to;
+                }
+            }
+
             route.ClearWaypoints();
             ship.ResetToStart();
 
@@ -92,7 +122,25 @@ namespace ProjectCargo.VoyageEditor
             // 그게 고장이 아니라 의도다. 도착할 때까지 돌린 뒤에 진행도를 본다.
             Vector3 start = route.StartPoint;
             Vector3 end = route.EndPoint;
-            route.SetWaypoints(new[] { (start + end) * 0.5f + new Vector3(0f, 0f, 500f) });
+            // 합법인 자리에 찍는다. 고정 좌표는 5-5에서 육지가 되어 배가 미끄러졌고,
+            // 그러면 "계획 대 실제"가 조타 몫이 아니라 되밀림 몫으로 벌어진다.
+            // ── 폴리라인은 <b>긴 항로</b>에서 잰다 ─────────────────────────
+            //
+            // 통과 기준이 "진행도 > 0.99"인데, 정박은 항구 반경(52 km) 안에 들면 성립한다.
+            // 짧은 항로에서는 그 52 km가 전체의 4%나 되어 기준을 못 넘는다 —
+            // 위 직선 판정 때문에 Chennai–Colombo(681 km)를 빌려 쓰고 있으니 여기서 되돌린다.
+            // 기준 쌍의 <b>바닥 항로</b>는 2,775 km이고 육지를 안 지난다.
+            route.origin = keptOrigin;
+            route.destination = keptDestination;
+            Object.FindFirstObjectByType<ContractFlow>()?.ApplyFloorRoute();
+
+            var landForPolyline = Object.FindFirstObjectByType<LandMass>();
+            var polyline = new List<Vector3>(route.waypoints)
+            {
+                SeaFixture.SidePoint(route, landForPolyline, 0.5f, 500f),
+            };
+
+            route.SetWaypoints(polyline);
             ship.ResetToStart();
 
             // 엄밀한 단조증가는 더 이상 성립하지 않는다.
@@ -150,20 +198,84 @@ namespace ProjectCargo.VoyageEditor
 
             sailing.GoManual();
 
-            bool cleared = route.waypoints.Count == 0;
+            // <b>항로가 살아 있어야 한다.</b> 예전에는 여기서 경유점이 0이 되는 것을
+            // 통과 조건으로 삼았다 — 수동 전환이 항로를 지우는 것이 설계였기 때문이다.
+            // 그 설계가 5-5에서 뒤집혔다: 수동 조타는 항로를 무시하고 배를 모는 것이지
+            // 항로를 지우는 것이 아니다. 지우면 계약 시작 때 세운 바닥 항로가 사라지고
+            // 남는 직선이 수마트라를 관통한다 — 수동을 껐다 켜기만 해도 관통 항로가 됐다.
+            bool kept = route.waypoints.Count == waypointsBefore;
             bool slowed = Mathf.Approximately(accelerator.Multiplier, 1f);
             bool manual = ship.IsManual;
             bool stayedPut = Vector3.Distance(positionBefore, ship.transform.position) < 0.01f;
 
-            Debug.Log($"[수동검증] A/D 즉시 전환 — 경유점 {waypointsBefore} → {route.waypoints.Count} / " +
+            Debug.Log($"[수동검증] A/D 즉시 전환 — 경유점 {waypointsBefore} → {route.waypoints.Count} " +
+                      $"(지워지면 안 된다) / " +
                       $"배속 {speedBefore:0.#}x → {accelerator.Multiplier:0.#}x / " +
                       $"수동 {manual} / 배 위치 유지 {stayedPut} / " +
-                      $"{(cleared && slowed && manual && stayedPut ? "통과" : "실패")}");
+                      $"{(kept && slowed && manual && stayedPut ? "통과" : "실패")}");
 
             // 손을 떼도 자동으로 돌아오지 않는다.
             ship.Advance(1f);
             Debug.Log($"[수동검증] 손을 뗀 뒤 — 여전히 수동 {ship.IsManual} / " +
                       $"{(ship.IsManual ? "통과" : "실패 — 자동으로 돌아가 버린다")}");
+        }
+
+        /// <summary>
+        /// <b>수동을 켰다 끄기만 하면 항로와 조우 정원이 그대로인가.</b>
+        ///
+        /// 이 자리가 5-5에서 열려 있던 구멍이다. 계약 시작 항로를 바닥 항로로 고쳐 놓아도,
+        /// 수동을 잠깐 켰다 끄면 <c>ClearWaypoints</c>가 그걸 지우고 직선이 남았다.
+        /// 그 직선은 네 쌍에서 육지를 관통한다 — 고친 것이 한 번의 키 입력으로 되돌아갔다.
+        ///
+        /// 정원을 함께 보는 이유 — 자동으로 돌아올 때 <c>RebaseRouteToShip</c>을 부르는데,
+        /// 그건 <c>TraveledDistance</c>를 0으로 되돌린다. 조우 눈금이 그 거리에서 나오므로
+        /// 먼저 이월하지 않으면 눈금이 0으로 떨어져 <b>조우를 통째로 넘길 수 있다.</b>
+        /// 항로만 지키고 정원을 흘리면 구멍을 다른 자리로 옮긴 것일 뿐이다.
+        /// </summary>
+        private static void CheckManualRoundTrip(
+            ShipController ship, VoyageRoute route, SailingControl sailing,
+            PirateEventScheduler scheduler, LandMass land)
+        {
+            var flow = Object.FindFirstObjectByType<ContractFlow>();
+            if (flow != null)
+            {
+                flow.ApplyFloorRoute();
+            }
+
+            ship.ResetToStart();
+            scheduler?.ResetTriggers();
+            scheduler?.Evaluate();
+
+            int waypointsBefore = route.waypoints.Count;
+            float routeBefore = route.Distance;
+            int plannedBefore = scheduler != null ? scheduler.PlannedEvents : -1;
+            float landBefore = land != null ? land.MeasureInside(route.Points) : -1f;
+
+            // 조금 나아간 뒤 수동으로 갔다가 그대로 돌아온다.
+            ship.Advance(200f / ship.CurrentSpeed);
+            sailing.GoManual();
+            ship.Advance(50f / ship.CurrentSpeed);
+            sailing.ResumeAuto();
+
+            int waypointsAfter = route.waypoints.Count;
+            int plannedAfter = scheduler != null ? scheduler.PlannedEvents : -1;
+            float landAfter = land != null ? land.MeasureInside(route.Points) : -1f;
+
+            Debug.Log($"[수동검증] 왕복 — 경유점 {waypointsBefore} → {waypointsAfter} / " +
+                      $"항행 {routeBefore:F0} → {route.Distance:F0} km (배가 나아간 만큼 줄어드는 게 맞다) / " +
+                      $"정원 {plannedBefore} → {plannedAfter}회 / " +
+                      $"육지 {landBefore:F3} → {landAfter:F3} km");
+
+            Report($"수동을 껐다 켜도 항로가 남는다 — 경유점 {waypointsBefore} → {waypointsAfter} " +
+                   "(지워지면 바닥 항로가 사라지고 직선이 남는다. 그 직선은 네 쌍에서 육지를 관통한다)",
+                   waypointsAfter == waypointsBefore);
+
+            Report($"수동을 껐다 켜도 항로가 육지를 안 지난다 — {landAfter:F3} km",
+                   landAfter >= 0f && landAfter < 0.001f);
+
+            Report($"수동을 껐다 켜도 조우 정원이 안 준다 — {plannedBefore} → {plannedAfter}회 " +
+                   "(재설정이 지나온 거리를 0으로 되돌리므로 이월하지 않으면 눈금이 떨어진다)",
+                   plannedAfter >= plannedBefore);
         }
 
         /// <summary>경유점을 다시 찍으면 배가 있는 자리에서 항로가 시작되는지.</summary>
@@ -208,6 +320,30 @@ namespace ProjectCargo.VoyageEditor
         private static void CheckManualDocking(
             ShipController ship, VoyageRoute route, SailingControl sailing, CombatShipController helm)
         {
+            // <b>육지가 안 걸리는 쌍에서 잰다.</b> 예전에는 씬의 기준 쌍(Singapore–Colombo)을
+            // 그대로 썼는데, 그 직선은 수마트라를 관통한다. 5-5에서 배가 육지를 못 지나게 되자
+            // 목적지 1,226 km 앞에서 해안을 따라 미끄러지다 멈췄고 이 판정이 실패했다.
+            //
+            // 그 실패는 <b>고쳐야 할 버그가 아니라 A가 하려던 일</b>이다. 다만 이 판정이 재려는
+            // 것은 "항로가 없어도 정박이 살아 있는가"이지 "육지를 뚫는가"가 아니다.
+            // 그래서 고정 장치를 바다뿐인 쌍으로 옮긴다. 육지에 막히는 쪽은 아래 판정이 따로 본다.
+            var registry = Object.FindFirstObjectByType<PortRegistry>();
+            PortMarker savedOrigin = route.origin;
+            PortMarker savedDestination = route.destination;
+
+            if (registry != null)
+            {
+                PortMarker from = registry.Find("Chennai");
+                PortMarker to = registry.Find("Colombo");
+                if (from != null && to != null)
+                {
+                    route.origin = from;
+                    route.destination = to;
+                    route.ClearWaypoints();
+                    route.ClearStartOverride();
+                }
+            }
+
             ship.ResetToStart();
             sailing.GoManual();
 
@@ -224,9 +360,82 @@ namespace ProjectCargo.VoyageEditor
             }
 
             Debug.Log($"[수동검증] 수동 정박 — {ship.IsDocked} ({guard:F0}초) / " +
+                      $"{route.origin.portName}→{route.destination.portName} (바다뿐인 쌍) / " +
                       $"목적지까지 {ship.DistanceToDestination:F1} unit (정박 반경 {ship.dockRadius:F1}) / " +
-                      $"경유점 {route.waypoints.Count}개 / " +
                       $"{(ship.IsDocked ? "통과" : "실패")}");
+
+            route.origin = savedOrigin;
+            route.destination = savedDestination;
+            route.ClearWaypoints();
+            route.ClearStartOverride();
+        }
+
+        /// <summary>
+        /// <b>수동으로 육지에 처박아도 배가 육지 안으로 못 들어간다.</b>
+        ///
+        /// 5-5 전에는 들어갔다. 런타임 코드 어디에도 육지를 보는 자리가 없었고, 배는
+        /// 수마트라를 그냥 지났다. 균형은 전부 "육지를 못 지난다"를 깔고 잰 값이었으니
+        /// 검사가 재는 세계와 플레이어가 사는 세계가 달랐다.
+        ///
+        /// 여기서 재는 것은 "정박하는가"가 아니다 — 육지로 직진하면 <b>당연히 못 간다.</b>
+        /// 재는 것은 <b>지나온 자취가 한 번도 육지 안에 없는가</b>이다.
+        /// 그리고 되밀린 뒤에도 배가 멈추지 않고 해안을 따라 <b>미끄러지는가</b>를 함께 본다 —
+        /// 멈추면 그건 ①(경계에서 멈춤)이지 ②(미끄러짐)가 아니다.
+        /// </summary>
+        private static void CheckManualCannotEnterLand(
+            ShipController ship, VoyageRoute route, SailingControl sailing,
+            CombatShipController helm, LandMass land)
+        {
+            if (land == null)
+            {
+                Report("수동으로 육지에 못 들어간다 — 씬에 LandMass가 없다", false);
+                return;
+            }
+
+            ship.ResetToStart();
+            sailing.GoManual();
+
+            // 수마트라 한가운데를 겨눈다. 기준 쌍의 직선이 지나는 그 자리다.
+            Vector3 target = Vector3.zero;
+            LandMass.Polygon sumatra = land.polygons[0];
+            foreach (Vector3 v in sumatra.vertices) { target += v; }
+            target /= Mathf.Max(1, sumatra.vertices.Count);
+
+            Vector3 toLand = target - ship.transform.position;
+            toLand.y = 0f;
+            helm.transform.rotation = Quaternion.LookRotation(toLand.normalized, Vector3.up);
+
+            int steps = 0;
+            int inside = 0;
+            float deepest = float.NegativeInfinity;
+            Vector3 deepestAt = default;
+            Vector3 previous = ship.transform.position;
+            float moved = 0f;
+
+            for (float t = 0f; t < 4000f; t += FixedStep)
+            {
+                ship.Advance(FixedStep);
+                steps++;
+
+                float depth = land.DepthAt(ship.transform.position);
+                if (depth >= 0f) { inside++; }
+                if (depth > deepest) { deepest = depth; deepestAt = ship.transform.position; }
+
+                moved += Vector3.Distance(previous, ship.transform.position);
+                previous = ship.transform.position;
+            }
+
+            Debug.Log($"[수동검증] 육지로 직진 — {steps}걸음 / 육지 안에 든 걸음 {inside}개 / " +
+                      $"가장 깊이 {deepest:F3} km ({deepestAt.x:F0}, {deepestAt.z:F0}) / " +
+                      $"지나온 거리 {moved:F0} km");
+
+            Report($"수동으로 육지에 처박아도 안 들어간다 — 육지 안에 든 걸음 {inside}/{steps}개 " +
+                   $"(가장 깊이 {deepest:F3} km. 0 이상이면 들어간 것이다)",
+                   inside == 0);
+
+            Report($"되밀려도 멈추지 않고 해안을 따라 미끄러진다 — 지나온 거리 {moved:F0} km " +
+                   "(0에 가까우면 코를 박고 멈춘 것이라 ②가 아니라 ①이다)",
+                   moved > 100f);
         }
 
         /// <summary>

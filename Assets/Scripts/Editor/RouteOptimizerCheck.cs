@@ -36,6 +36,21 @@ namespace ProjectCargo.VoyageEditor
     ///
     /// ── 알고 남긴 실패 (5-5, 육지 도입) ─────────────────────────────────
     ///
+    /// <b>알고 남긴 되찾기 실패 둘</b> (2026-08-28, 재시작 1600 기준)
+    ///
+    ///   Singapore–Colombo  알려진 3,653.7 / 탐색 4,167.0 / <b>+513.3 km — 다른 골짜기</b>
+    ///     진단: 열거·무작위 둘 다 이 항로를 못 만든다. 항로가 말라카 해협을 지난 뒤
+    ///     <b>수마트라 북쪽을 다시 돈다</b> — 같은 장애물을 두 번 쓴다. 관문 열거는 장애물을
+    ///     하나당 한 번만 소비해서 그 형태를 표현하지 못한다. 고칠 자리는 장애물 재방문 허용이다.
+    ///     이건 경계를 뒤집을 수 있는 크기다.
+    ///
+    ///   Singapore–Yangon   알려진 2,029.8 / 탐색 2,031.5 / <b>+1.7 km — 얕음</b>
+    ///     (얕음의 크기는 일정하지 않다. 30줄로 재니 1.1~16.1 km로 흩어졌다 —
+    ///      "재시작 N이면 얕음이 사라진다"는 쓸 수 없다. landprobe --recover 주석에 값이 있다.)
+    ///     진단: 같은 골짜기다. 재시작 1600이 12,800의 바닥에 거의 닿지만 완전히는 아니다.
+    ///     균형 허용 오차(약 20 km) 안이라 칸 경계를 못 뒤집는다.
+    ///     <b>허용치를 늘려 덮지 않는다</b> — 덮으면 이 자리가 조용히 얕아져도 아무도 모른다.
+    ///
     /// <b>완전 우회의 수렴 판정이 실패한다.</b> 모르는 실패가 아니라 잰 실패다.
     ///   1600회 4,167.0 km / 3200회 4,166.9 km / <b>6400회 4,029.5 km</b> (허용 29.7 km)
     /// 부분 우회는 수렴한다 (2,878.9 / 2,878.7 / 2,878.7).
@@ -48,7 +63,13 @@ namespace ProjectCargo.VoyageEditor
     ///
     /// 값에 미치는 영향은 한 방향이다. 완전 우회가 실제보다 <b>비싸게</b> 잡히므로
     /// 세 칸 폭도 부풀려진다 — 1600 기준 0.783회, 6400의 값으로 다시 세면 약 0.69회다.
-    /// 둘 다 겨냥 가능 최소(0.280)보다 훨씬 넓어 결론은 안 바뀐다.
+    /// 둘 다 겨냥 가능 최소보다 훨씬 넓어 결론은 안 바뀐다.
+    ///
+    /// <b>0.280은 고정된 수가 아니다.</b> 약탈 흔들림을 계약당 조우 수의 제곱근으로 나눈 값이고,
+    /// 그 조우 수를 <b>무엇으로 재느냐</b>가 값을 정한다. 0.280은 두 항구를 잇는 직선으로 센
+    /// 평균에서 나온 값이다. 5-5에서 갈 수 있는 가장 짧은 항로로 세게 바꿨으니 —
+    /// 네 쌍이 목을 지나며 조우가 늘어 평균이 올라가고, 제곱근이 커져 최소가 조금 내려간다.
+    /// 감으로 고친 게 아니라 재는 대상이 바뀐 결과다. 실제 값은 지렛대 검사가 낸다.
     ///
     /// 그래서 BalanceRestarts를 6400으로 올리지 않았다. 올리면 이 검사 하나가
     /// 26분에서 100분을 넘고(육지 때문에 이미 26분이다), 균형 검사 전체가 세 시간이 된다.
@@ -91,6 +112,15 @@ namespace ProjectCargo.VoyageEditor
 
         private static int failures;
 
+        /// <summary>
+        /// 씬에 구워 둔 바닥 항로. 여기서는 두 가지로 쓴다 — 탐색의 씨앗, 그리고 비용의 0층.
+        ///
+        /// 씨앗을 여기서도 넣는 이유가 있다. 이 검사는 "균형이 실제로 딛고 선 재시작 수가
+        /// 충분한가"를 판정한다. 균형이 씨앗을 넣고 탐색하는데 이 검사만 씨앗 없이 재면,
+        /// 아무도 쓰지 않는 설정을 판정하는 셈이다.
+        /// </summary>
+        private static ContractBaseline baseline;
+
         /// <summary>사다리 한 칸의 결과. 거리와 그때의 경유점을 함께 든다.</summary>
         private readonly struct Rung
         {
@@ -129,6 +159,13 @@ namespace ProjectCargo.VoyageEditor
                 return;
             }
 
+            baseline = SailableRoute.Baseline("탐색검증");
+            if (baseline == null)
+            {
+                failures++;
+                return;
+            }
+
             route.ClearWaypoints();
 
             // 완전 우회(1회)와 부분 우회(2회). 균형이 이 두 값 위에 서 있다.
@@ -142,6 +179,8 @@ namespace ProjectCargo.VoyageEditor
             Verdict("완전 우회", full, tolerance);
             Verdict("부분 우회", partial, tolerance);
 
+            CheckKnownRecovered(zone, route, editor, tolerance);
+
             CheckMonotonic(zone, route, editor, full[0].Distance, full[Steps.Length - 1].Waypoints, tolerance);
 
             // 격자는 균형이 실제로 딛고 선 값(재시작 BalanceRestarts)과 견준다.
@@ -154,6 +193,118 @@ namespace ProjectCargo.VoyageEditor
 
         private static float EventLimit(DangerZone zone, int events) =>
             (events - zone.baseEvents + 1) * zone.kilometresPerEvent;
+
+        /// <summary>
+        /// <b>탐색 충분성.</b> 지금까지 발견된 항로를 탐색이 <b>스스로</b> 되찾는가.
+        ///
+        /// ── 왜 폭 판정에서 떼어 냈나 ────────────────────────────────
+        ///
+        /// 예전에는 칸 폭 판정 하나가 두 가지를 동시에 주장했다 —
+        /// "칸 간격이 넓다"와 "그 간격을 잰 탐색이 충분했다". 뒤엣것은 아무도 안 봤다.
+        /// 그래서 <b>탐색이 약할수록 검사가 안심하는</b> 구조가 됐다: 완전 우회를 못 찾으면
+        /// 우회가 비싸게 잡히고, 비싸면 칸이 넓어 보이고, 폭 판정이 넉넉히 통과한다.
+        /// 실제로 열거가 4,167만 찾았을 때 D가 1,392로 잡혀 통과했다.
+        /// 진짜 값은 3,653.7이었고 D는 879였다 — <b>못 찾은 것이 통과의 근거였다.</b>
+        ///
+        /// ── 왜 "재시작 N이면 충분하다"로 안 쓰나 ────────────────────
+        ///
+        /// 그 문장을 쓸 근거가 없다. 이 문제에서 평평함은 수렴의 증거가 아니고
+        /// (<see cref="RouteOptimizer.BalanceRestarts"/> 주석에 값이 있다), 절벽이 몇 개인지
+        /// 아직 모른다. 대신 검사할 수 있는 문장이 이것이다 —
+        /// <b>"지금까지 발견된 것은 전부 되찾는다."</b> 자료는 <see cref="KnownRoutes"/>가 든다.
+        ///
+        /// ── 왜 여기서 안 재고 도장을 읽나 ───────────────────────────
+        ///
+        /// <b>같은 판정이 Unity에서 90분, landprobe에서 8분이다</b>(2026-08-29 실측: 30줄).
+        /// 열두 배다. 차이는 VoyageRoute·DangerZone이 MonoBehaviour냐 순수 객체냐,
+        /// 그리고 에디터 JIT이냐 최적화된 .NET이냐다.
+        ///
+        /// 규칙이 두 벌이 될 위험은 낮다 — landprobe는 RouteOptimizer·DangerZone·LandMass·
+        /// VoyageRoute를 <b>저장소 소스 그대로 링크</b>한다. 베낀 식이 아니라 게임이 쓰는 식이다.
+        /// 그래도 사본이 둘 있고(EventLimit·EventsFor, world 스냅샷 값을 읽어야 해서),
+        /// landprobe가 <b>돌 때마다 링크된 원본과 대조</b>해 어긋나면 아무것도 재지 않고 멈춘다.
+        ///
+        /// 도장에 <b>씬 해시</b>가 적힌다. 지도가 바뀌면 도장의 결론은 다른 세계의 것이고,
+        /// 그걸 통과로 받아 적으면 "검사가 있었는데 아무것도 안 봤다"가 된다.
+        /// </summary>
+        private static void CheckKnownRecovered(
+            DangerZone zone, VoyageRoute route, RouteEditor editor, float tolerance)
+        {
+            const string StampPath = "Logs/recover-stamp.txt";
+
+            if (!System.IO.File.Exists(StampPath))
+            {
+                Report($"탐색 충분성 도장이 있다 — {StampPath} 가 없다 " +
+                       "(Tools/landprobe --recover 를 돌릴 것. 여기서 직접 재면 90분, 저기서는 8분이다)",
+                       false);
+                return;
+            }
+
+            string mapPrint = null;
+            string verdict = null;
+            string measured = null;
+            string restarts = null;
+            string stampTolerance = null;
+            var lines = new List<string>();
+
+            foreach (string raw in System.IO.File.ReadAllLines(StampPath))
+            {
+                string line = raw.Trim();
+                if (line.Length == 0 || line[0] == '#') { continue; }
+
+                if (line.StartsWith("지도 ")) { mapPrint = line.Substring(3).Trim(); }
+                else if (line.StartsWith("씬파일 ")) { continue; }
+                else if (line.StartsWith("판정 ")) { verdict = line.Substring(3).Trim(); }
+                else if (line.StartsWith("잰 시각 ")) { measured = line.Substring(5).Trim(); }
+                else if (line.StartsWith("재시작 ")) { restarts = line.Substring(4).Trim(); }
+                else if (line.StartsWith("얕음 경계 ")) { stampTolerance = line.Substring(6).Trim(); }
+                else { lines.Add(line); }
+            }
+
+            // 도장이 <b>지금 지도</b>를 잰 것인지.
+            //
+            // 씬 파일 SHA1이 아니라 <b>알맹이 지문</b>으로 본다. Unity로 씬을 열기만 해도
+            // 파일이 다시 직렬화되어 fileID가 통째로 바뀌는데(50eaa96e → 44a4e6e1),
+            // 그때 알맹이는 한 비트도 안 달랐다. 파일 해시로 대조하면 그런 재직렬화만으로
+            // 도장이 실패하고, 늘 떠 있는 실패는 아무도 안 본다.
+            var ports = Object.FindFirstObjectByType<PortRegistry>();
+            var storm = Object.FindFirstObjectByType<StormZone>();
+            string now = ContractBaseline.Fingerprint(ports, land, zone, storm);
+            bool fresh = mapPrint != null && mapPrint == now;
+
+            Report($"탐색 충분성 도장이 지금 지도를 잰 것이다 — 도장 {mapPrint} / 지금 {now} " +
+                   $"(잰 시각 {measured}) (씬 파일 해시가 아니라 지도 알맹이 지문으로 본다 — " +
+                   "Unity로 열기만 해도 파일은 바뀌지만 지도는 안 바뀐다. " +
+                   "다르면 도장의 결론은 다른 세계의 것이니 Tools/landprobe --recover 를 다시 돌릴 것)",
+                   fresh);
+
+            foreach (string line in lines)
+            {
+                Debug.Log($"[탐색검증] 도장 — {line}");
+            }
+
+            // 얕음 경계가 이 실행에서 역산한 값과 같은지. 다르면 두 쪽이 다른 자로 잰 것이다.
+            if (stampTolerance != null
+                && float.TryParse(stampTolerance.Replace(" km", ""),
+                                  System.Globalization.NumberStyles.Float,
+                                  System.Globalization.CultureInfo.InvariantCulture,
+                                  out float stamped))
+            {
+                Report($"도장의 얕음 경계가 여기서 역산한 값과 같다 — 도장 {stamped:F1} km / " +
+                       $"여기 {tolerance:F1} km (다르면 두 쪽이 다른 자로 등급을 갈랐다)",
+                       Mathf.Abs(stamped - tolerance) <= 1f);
+            }
+
+            Report($"탐색이 알려진 최선을 전부 되찾는다 — 도장 판정 {verdict} " +
+                   $"(재시작 {restarts} / landprobe --recover 가 잰다. " +
+                   "못 되찾아도 균형값은 알려진 최선 위에 선다 — 이 판정은 자가 거기까지 " +
+                   "못 간다는 사실을 드러내는 자리다)",
+                   verdict == "통과");
+        }
+
+        /// <summary>회귀 자료의 두 종류. 목표가 다르므로 이름도 달라야 한다.</summary>
+        private static string KindOf(int events) =>
+            events == 0 ? "노출 0" : $"조우 {events}회";
 
         /// <summary>
         /// 기준 재시작 수와 그 두 배·네 배에서의 최저 거리.
@@ -171,7 +322,8 @@ namespace ProjectCargo.VoyageEditor
             List<Vector3> waypoints = RouteOptimizer.Minimise(
                 route, SailableRoute.Measure(land, () => zone.InsideDistance), limit,
                 editor.maxWaypoints,
-                restarts: deepest, checkpoints: Steps, checkpointBest: best);
+                restarts: deepest, checkpoints: Steps, checkpointBest: best,
+                seeds: SailableRoute.Seeds(baseline, route));
 
             var rungs = new Rung[Steps.Length];
             for (int i = 0; i < Steps.Length; i++)
@@ -194,7 +346,14 @@ namespace ProjectCargo.VoyageEditor
         private static float DeriveTolerance(
             ContractLedger ledger, VoyageRoute route, float partialKm)
         {
-            float partialCost = ledger.DetourCostFor(partialKm - route.ContractDistance);
+            // 0층은 계약 직선이 아니라 갈 수 있는 가장 짧은 항로다. 계약 직선에서 재면
+            // 우회 비용이 실제보다 크게 나오고, 허용 오차가 그만큼 헐거워진다 —
+            // 수렴을 판정하는 자가 헐거워지는 방향이라 조용히 통과하게 된다.
+            SailableRoute.ApplyFloor(route, baseline, "탐색검증");
+            float floorKm = route.Distance;
+            route.ClearWaypoints();
+
+            float partialCost = ledger.DetourCostFor(partialKm - floorKm);
             float raidLoss = ledger.RaidLossPerEvent;
             float boundary = raidLoss > 0f ? partialCost / raidLoss : 0f;
 
@@ -359,7 +518,8 @@ namespace ProjectCargo.VoyageEditor
         {
             List<Vector3> best = RouteOptimizer.Minimise(
                 route, SailableRoute.Measure(land, () => zone.InsideDistance), limit,
-                editor.maxWaypoints, restarts: restarts);
+                editor.maxWaypoints, restarts: restarts,
+                seeds: SailableRoute.Seeds(baseline, route));
 
             if (best == null)
             {

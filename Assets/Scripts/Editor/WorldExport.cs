@@ -135,6 +135,11 @@ namespace ProjectCargo.VoyageEditor
         private static string N(float value) =>
             value.ToString("R", CultureInfo.InvariantCulture);
 
+        /// <summary>
+        /// 지금 씬 파일의 해시. 도장을 읽는 쪽이 "이 도장이 지금 지도를 잰 것인가"를 볼 때 쓴다.
+        /// </summary>
+        public static string SceneHash() => Hash(VoyageScenePath);
+
         private static string Hash(string path)
         {
             if (!File.Exists(path))

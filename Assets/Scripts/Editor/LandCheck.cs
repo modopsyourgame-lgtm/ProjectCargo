@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using ProjectCargo.Combat;
 using ProjectCargo.Voyage;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -72,6 +73,8 @@ namespace ProjectCargo.VoyageEditor
             CheckPrefilter(land, route, registry);
             CheckPenalty(land, route, zone, storm, registry, editor);
             CheckCircleOverlap(land, zone, storm);
+
+            CheckNothingReachesLand();
 
             Debug.Log($"[육지] 끝 — 실패 {failures}건");
         }
@@ -448,5 +451,223 @@ namespace ProjectCargo.VoyageEditor
 
             Debug.Log($"[육지] {message} / {(passed ? "통과" : "실패")}");
         }
+        /// <summary>
+        /// <b>어떤 조작으로도 배와 항로가 육지나 지도 밖에 못 간다.</b>
+        ///
+        /// 5-5 전에는 런타임 코드 어디에도 육지를 보는 자리가 없었다. 배는 반도를 그냥 지났고
+        /// 경유점은 육지 위에 찍혔다. 균형은 전부 "육지를 못 지난다"를 깔고 잰 값이었으니,
+        /// <b>검사가 재는 세계와 플레이어가 사는 세계가 달랐다.</b>
+        ///
+        /// 막는 방식은 미끄러짐이다 — 벽에 코를 박고 멈추는 대신 해안을 따라 스친다.
+        /// 지름길이 안 생기는 근거는 기하에 있다: 바닥 항로가 이미 기하학적 최단이라
+        /// 해안에 붙어도 더 못 줄인다(Tools/landprobe --taut, 차이 0.0 km).
+        ///
+        /// 여기서 미는 자리 셋 — 배(수동 조타), 경유점 찍기, 경유점 끌기.
+        /// 셋 다 같은 자(KeepAtSea)를 쓰는지도 함께 본다. 하나만 다른 자를 쓰면
+        /// 그리지 못하는 항로를 배가 따라가거나, 갈 수 있는 자리에 점을 못 찍는다.
+        /// </summary>
+        private static void CheckNothingReachesLand()
+        {
+            var land = Object.FindFirstObjectByType<LandMass>();
+            var ship = Object.FindFirstObjectByType<ShipController>();
+            var editor = Object.FindFirstObjectByType<RouteEditor>();
+
+            if (land == null || ship == null || editor == null)
+            {
+                Report("육지에 못 간다 — 컴포넌트를 찾지 못했다", false);
+                return;
+            }
+
+            Report($"배가 육지를 안다 — {(ship.land != null ? "안다" : "모른다")} " +
+                   "(모르면 반도를 그냥 지난다)", ship.land != null);
+
+            Report($"경유점 편집이 육지를 안다 — {(editor.land != null ? "안다" : "모른다")} " +
+                   "(모르면 육지 위에 점이 찍힌다)", editor.land != null);
+
+            // 육지 한가운데와 지도 밖을 훑어 되밀리는지 본다.
+            int probes = 0;
+            int stuckShip = 0;
+            int stuckPoint = 0;
+            float worstDepth = float.NegativeInfinity;
+            Vector3 worstAt = default;
+
+            foreach (LandMass.Polygon polygon in land.polygons)
+            {
+                Vector3 centre = Vector3.zero;
+                foreach (Vector3 v in polygon.vertices) { centre += v; }
+                centre /= Mathf.Max(1, polygon.vertices.Count);
+
+                // 폴리곤 중심과 꼭짓점 사이를 훑는다 — 얕은 자리와 깊은 자리 둘 다 본다.
+                foreach (Vector3 v in polygon.vertices)
+                {
+                    for (float t = 0f; t <= 1f; t += 0.25f)
+                    {
+                        Vector3 inside = Vector3.Lerp(centre, v, t);
+                        probes++;
+
+                        Vector3 pushedShip = ship.KeepAtSea(inside);
+                        Vector3 pushedPoint = editor.KeepAtSea(inside);
+
+                        if (land.DepthAt(pushedShip) >= 0f) { stuckShip++; }
+                        if (land.DepthAt(pushedPoint) >= 0f) { stuckPoint++; }
+
+                        float depth = land.DepthAt(pushedShip);
+                        if (depth > worstDepth) { worstDepth = depth; worstAt = pushedShip; }
+                    }
+                }
+            }
+
+            // 지도 밖.
+            int outside = 0;
+            foreach (Vector3 far in new[]
+                     {
+                         new Vector3(9000f, 0f, 0f), new Vector3(-9000f, 0f, 0f),
+                         new Vector3(0f, 0f, 9000f), new Vector3(0f, 0f, -9000f),
+                         new Vector3(9000f, 0f, 9000f),
+                     })
+            {
+                probes++;
+                Vector3 pushed = ship.KeepAtSea(far);
+                if (Mathf.Abs(pushed.x) > ship.MapHalfSize + 0.01f
+                    || Mathf.Abs(pushed.z) > ship.MapHalfSize + 0.01f)
+                {
+                    outside++;
+                }
+            }
+
+            Debug.Log($"[육지] 되밀기 — 훑은 자리 {probes}개 / 배가 육지에 남은 것 {stuckShip}개 / " +
+                      $"경유점이 육지에 남은 것 {stuckPoint}개 / 지도 밖에 남은 것 {outside}개 / " +
+                      $"가장 깊게 남은 자리 {worstDepth:F3} km ({worstAt.x:F0}, {worstAt.z:F0})");
+
+            Report($"배를 육지에 놓아도 바다로 되밀린다 — 남은 것 {stuckShip}/{probes}개",
+                   stuckShip == 0);
+
+            Report($"경유점을 육지에 찍어도 바다로 되밀린다 — 남은 것 {stuckPoint}/{probes}개",
+                   stuckPoint == 0);
+
+            Report($"지도 밖으로 나가도 되밀린다 — 남은 것 {outside}개 " +
+                   $"(반경 {ship.MapHalfSize:F0} km)", outside == 0);
+
+            // 배와 경유점이 같은 자를 쓰는가.
+            int disagreed = 0;
+            foreach (LandMass.Polygon polygon in land.polygons)
+            {
+                foreach (Vector3 v in polygon.vertices)
+                {
+                    Vector3 a = ship.KeepAtSea(v);
+                    Vector3 b = editor.KeepAtSea(v);
+                    if (Vector3.Distance(a, b) > 0.01f) { disagreed++; }
+                }
+            }
+
+            // ── 조작 방식별 전수 ────────────────────────────────────────
+            //
+            // 이번 구멍의 뿌리가 <b>판정 이름</b>이었다. 새로 세운 판정이 전부
+            // "수동으로 육지에 처박아도"였고, 그래서 <b>자동 항행이 열려 있는 것을 아무도 안 봤다.</b>
+            // 실제로 AdvanceManual만 막고 AdvanceAuto와 ApplyPosition을 안 막았는데
+            // 판정은 전부 통과했다. 이름이 좁으면 검사가 좁아진다.
+            //
+            // 그래서 배 위치를 바꾸는 자리를 전수로 세고, 하나하나가 KeepAtSea를 지나는지 본다.
+            CheckEveryWayShipMoves(land, ship);
+
+            Report($"배와 경유점이 지도 경계를 같은 값으로 본다 — " +
+                   $"배 {ship.MapHalfSize:F2} / 경유점 {editor.MapHalfSize:F2} km " +
+                   "(사본을 들면 어긋난다. 실제로 배 쪽에 2096을 박아 뒀다가 잡혔다)",
+                   Mathf.Abs(ship.MapHalfSize - editor.MapHalfSize) < 0.01f);
+
+            Report($"배와 경유점이 같은 자를 쓴다 — 어긋난 자리 {disagreed}개 " +
+                   "(다르면 그리지 못하는 항로를 배가 따라가거나 그 반대가 된다)",
+                   disagreed == 0);
+        }
+
+        /// <summary>
+        /// <b>배 위치를 바꾸는 자리 전부</b>가 육지·지도 경계를 지키는가. 조작 방식별로 센다.
+        ///
+        /// 코드에서 배 위치를 바꾸는 자리는 셋이다(2026-09-02 전수):
+        ///   AdvanceAuto   — 자동 항행. 항로를 겨눠 한 걸음
+        ///   AdvanceManual — 수동 조타. 뱃머리 방향으로 한 걸음
+        ///   ApplyPosition — 항로 위 좌표로 <b>배치</b>. 재설정·되감기가 쓴다
+        ///
+        /// 셋 다 KeepAtSea를 지나야 한다. 처음에는 AdvanceManual만 지났고,
+        /// 그다음 AdvanceAuto를 고쳤는데 ApplyPosition이 남아 있었다.
+        /// ApplyPosition은 걸음이 아니라 배치라서, 항로가 육지를 가로지르면
+        /// 배가 육지 한가운데로 <b>순간이동</b>한다 — 미끄러짐이 안 걸린다.
+        /// </summary>
+        private static void CheckEveryWayShipMoves(LandMass land, ShipController ship)
+        {
+            var route = Object.FindFirstObjectByType<VoyageRoute>();
+            var sailing = Object.FindFirstObjectByType<SailingControl>();
+            var helm = Object.FindFirstObjectByType<CombatShipController>();
+
+            if (route == null || sailing == null)
+            {
+                Report("배 위치를 바꾸는 자리 — 구성 누락", false);
+                return;
+            }
+
+            ship.helm = helm;
+
+            // 육지를 가로지르는 항로를 일부러 세운다. 셋 다 이 위에서 시험한다.
+            PortMarker savedOrigin = route.origin;
+            PortMarker savedDestination = route.destination;
+            route.ClearWaypoints();
+            route.ClearStartOverride();
+
+            float routeLand = land.MeasureInside(route.Points);
+
+            Debug.Log($"[육지] 시험 항로 — {route.origin.portName}→{route.destination.portName} " +
+                      $"직선이 육지를 {routeLand:F0} km 지난다 (이 위에서 셋을 다 시험한다)");
+
+            // ① 배치 (ApplyPosition) — ResetToStart가 부른다.
+            ship.ResetToStart();
+            float placed = land.DepthAt(ship.transform.position);
+
+            // ② 자동 항행.
+            int autoInside = 0;
+            for (int i = 0; i < 30000 && !ship.IsDocked; i++)
+            {
+                ship.Advance(0.1f);
+                if (land.DepthAt(ship.transform.position) >= 0f) { autoInside++; }
+            }
+
+            // ③ 수동 조타 — 육지를 겨눈다.
+            ship.ResetToStart();
+            sailing.GoManual();
+
+            Vector3 target = Vector3.zero;
+            foreach (Vector3 v in land.polygons[0].vertices) { target += v; }
+            target /= Mathf.Max(1, land.polygons[0].vertices.Count);
+
+            if (helm != null)
+            {
+                Vector3 toLand = target - ship.transform.position;
+                toLand.y = 0f;
+                helm.transform.rotation = Quaternion.LookRotation(toLand.normalized, Vector3.up);
+            }
+
+            int manualInside = 0;
+            for (int i = 0; i < 20000; i++)
+            {
+                ship.Advance(0.1f);
+                if (land.DepthAt(ship.transform.position) >= 0f) { manualInside++; }
+            }
+
+            Report($"① 배치(ApplyPosition)가 육지를 지킨다 — 깊이 {placed:F3} km " +
+                   "(항로가 육지를 가로지르면 배가 육지 한가운데로 순간이동한다)",
+                   placed < 0f);
+
+            Report($"② 자동 항행이 육지를 지킨다 — 육지 안에 든 걸음 {autoInside}개 " +
+                   "(수동만 막으면 여기가 뚫린다. 실제로 뚫려 있었다)",
+                   autoInside == 0);
+
+            Report($"③ 수동 조타가 육지를 지킨다 — 육지 안에 든 걸음 {manualInside}개",
+                   manualInside == 0);
+
+            route.origin = savedOrigin;
+            route.destination = savedDestination;
+            ship.SetManual(false);
+            ship.ResetToStart();
+        }
+
     }
 }

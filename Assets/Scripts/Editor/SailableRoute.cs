@@ -93,5 +93,113 @@ namespace ProjectCargo.VoyageEditor
 
         /// <summary>얕은 탐색의 재시작 수. 위 주석의 측정이 근거다.</summary>
         public const int ShallowRestarts = 100;
+
+        /// <summary>씬에 구워 둔 바닥 항로. 없으면 실패로 알린다.</summary>
+        public static ContractBaseline Baseline(string tag)
+        {
+            var baseline = UnityEngine.Object.FindFirstObjectByType<ContractBaseline>();
+            if (baseline == null)
+            {
+                Debug.Log($"[{tag}] 바닥 항로 — 씬에 ContractBaseline이 없다 / 실패 " +
+                          "(씬을 다시 구워야 한다)");
+            }
+
+            return baseline;
+        }
+
+        /// <summary>
+        /// 지금 계약의 <b>바닥 항로</b>를 route에 세운다. "직진"이 놓일 자리다.
+        ///
+        /// 예전에는 이 자리마다 <c>route.ClearWaypoints()</c>를 불러 두 항구를 잇는 직선을 썼다.
+        /// 네 곳이 각자 그렇게 하고 있었고, 육지가 들어온 뒤로 그 직선은 15쌍 중 4쌍에서
+        /// 아무도 갈 수 없는 길이다. 이제 네 곳이 여기를 지난다.
+        ///
+        /// 탐색하지 않는다 — 굽는 자리에서 이미 구해 담아 뒀다. 캐시가 낡았는지는
+        /// SceneDefaultsCheck가 지문으로 잡는다.
+        /// </summary>
+        public static ContractBaseline.Entry ApplyFloor(
+            VoyageRoute route, ContractBaseline baseline, string tag)
+        {
+            route.ClearWaypoints();
+            route.ClearStartOverride();
+
+            if (baseline == null || route.origin == null || route.destination == null)
+            {
+                return null;
+            }
+
+            ContractBaseline.Entry entry =
+                baseline.Find(route.origin.portName, route.destination.portName);
+
+            if (entry == null)
+            {
+                Debug.Log($"[{tag}] 바닥 항로 — {route.origin.portName}–{route.destination.portName} " +
+                          "가 캐시에 없다 / 실패");
+                return null;
+            }
+
+            if (!entry.IsStraight)
+            {
+                route.SetWaypoints(entry.waypoints);
+            }
+
+            return entry;
+        }
+
+        /// <summary>
+        /// 이 쌍에서 최저 우회 탐색이 출발점으로 쓸 항로들.
+        ///
+        /// 둘을 준다 — 바닥 항로와, 무작위로는 잘 안 걸리는 깊은 골짜기 안의 완전 우회 씨앗.
+        /// 없으면 null. RouteOptimizer는 씨앗 없이도 똑같이 돈다.
+        ///
+        /// <b>"바닥 항로는 언제나 합법이라 손해가 없다"고 적어 뒀는데 틀렸다.</b>
+        /// 합법인지는 <b>그 탐색의 한계값</b>에 달렸다. 바닥 항로는 구역을 1,971 km 지나므로
+        /// 조우 4회 탐색에서는 합법이지만, 완전 우회 탐색(한계 548 km)에서는 <b>언제나 탈락</b>한다.
+        /// 균형에서 제일 비싼 탐색이 바로 그 완전 우회이고, 거기서 이 씨앗은 아무 일도 안 한다.
+        ///
+        /// 그래도 넘기는 이유는 낮은 칸(조우 3회·2회) 탐색에서는 합법이고 실제로 도움이 되기
+        /// 때문이다. 어느 탐색에서 몇 개가 합격했는지는 <see cref="RouteOptimizer.LastSeeds"/>가
+        /// 값으로 낸다 — 추론하지 말고 그 계수를 볼 것.
+        /// </summary>
+        public static IReadOnlyList<List<Vector3>> Seeds(
+            ContractBaseline baseline, VoyageRoute route, int events = 1)
+        {
+            if (baseline == null || route.origin == null || route.destination == null)
+            {
+                return null;
+            }
+
+            ContractBaseline.Entry entry =
+                baseline.Find(route.origin.portName, route.destination.portName);
+
+            if (entry == null)
+            {
+                return null;
+            }
+
+            var seeds = new List<List<Vector3>>();
+
+            // 알려진 최선이 있으면 <b>먼저</b> 넣는다. 이게 오늘 탐색이 그 골짜기를 다시
+            // 찾아내는지와 무관하게 균형이 아는 최선 위에 서게 하는 자리다.
+            KnownRoutes.Entry known =
+                KnownRoutes.Find(route.origin.portName, route.destination.portName, events);
+
+            if (known != null && known.Waypoints.Count > 0)
+            {
+                seeds.Add(known.Waypoints);
+            }
+
+            if (entry.waypoints != null && entry.waypoints.Count > 0)
+            {
+                seeds.Add(entry.waypoints);
+            }
+
+            if (entry.fullDetourSeed != null && entry.fullDetourSeed.Count > 0)
+            {
+                seeds.Add(entry.fullDetourSeed);
+            }
+
+            return seeds.Count > 0 ? seeds : null;
+        }
     }
 }

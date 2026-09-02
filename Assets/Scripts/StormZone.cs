@@ -37,19 +37,6 @@ namespace ProjectCargo.Voyage
             return false;
         }
 
-        /// <summary>항로 진행도 위치가 폭풍 구역 안인지. 발동 지점을 가르는 기준이다.</summary>
-        public bool ContainsProgress(float progress)
-        {
-            if (route == null)
-            {
-                return false;
-            }
-
-            // 진행도는 목적지까지의 직선 거리로 재지만, 발동 지점의 위치는
-            // 실제로 지나갈 항로 위에서 봐야 한다 — 우회하면 그 지점도 함께 옮겨간다.
-            return Contains(route.PointAtDistance(route.Distance * Mathf.Clamp01(progress)));
-        }
-
         /// <summary>지금 항로가 폭풍 구역 안을 지나는 거리 (km).</summary>
         public float InsideDistance => MeasureInside(route.Points);
 
@@ -70,34 +57,5 @@ namespace ProjectCargo.Voyage
 
         /// <summary>항로가 폭풍을 아예 비켜 가는지.</summary>
         public bool Avoided => InsideDistance < 0.01f;
-
-        /// <summary>
-        /// 항로를 기준으로 구역을 배치한다. 위험 구역과 같은 방식이라 값을 나란히 읽을 수 있다.
-        /// </summary>
-        public void PlaceOnRoute(float[] fractions, float[] offsets, float[] radii, string[] names)
-        {
-            if (route == null)
-            {
-                return;
-            }
-
-            Vector3 start = route.StartPoint;
-            Vector3 end = route.EndPoint;
-            Vector3 axis = (end - start).normalized;
-            Vector3 side = new Vector3(-axis.z, 0f, axis.x);
-            float length = Vector3.Distance(start, end);
-
-            circles.Clear();
-            for (int i = 0; i < fractions.Length; i++)
-            {
-                Vector3 point = start + axis * (length * fractions[i]) + side * offsets[i];
-                circles.Add(new DangerZone.Circle
-                {
-                    name = names != null && i < names.Length ? names[i] : $"폭풍 {i + 1}",
-                    center = new Vector3(point.x, 0f, point.z),
-                    radius = radii[i],
-                });
-            }
-        }
     }
 }

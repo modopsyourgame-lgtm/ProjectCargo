@@ -44,6 +44,14 @@
     <Compile Include="$(Repo)\Assets\Scripts\PortMarker.cs" Link="repo\PortMarker.cs" />
     <Compile Include="$(Repo)\Assets\Scripts\PortRegistry.cs" Link="repo\PortRegistry.cs" />
     <Compile Include="$(Repo)\Assets\Scripts\Editor\RouteOptimizer.cs" Link="repo\RouteOptimizer.cs" />
+
+    <!--
+      지도 알맹이 지문. 도장이 이걸로 대조한다 — 씬 파일 SHA1로 대조하면 Unity가 씬을
+      다시 직렬화하기만 해도(에디터로 열었다 닫으면 fileID가 통째로 바뀐다) 실패한다.
+      실제로 50eaa96e -> 44a4e6e1로 바뀌었는데 알맹이는 한 비트도 안 달랐다.
+      식을 베끼지 않고 게임이 쓰는 것을 그대로 링크한다.
+    -->
+    <Compile Include="$(Repo)\Assets\Scripts\ContractBaseline.cs" Link="repo\ContractBaseline.cs" />
   </ItemGroup>
 
 </Project>

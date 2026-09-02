@@ -53,6 +53,10 @@ namespace ProjectCargo.VoyageEditor
             "Assets/Scripts/DangerZone.cs",
             "Assets/Scripts/LandMass.cs",
             "Assets/Scripts/StormZone.cs",
+
+            // 알려진 최선 항로. 균형값이 이 파일에서 나오므로 도장이 이걸 안 보면
+            // 파일이 바뀌어도 도장이 신선하다고 말한다.
+            "Assets/Editor/KnownRoutes.txt",
         };
 
         private static readonly (string Name, Action Run)[] Checks =

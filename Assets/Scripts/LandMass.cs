@@ -53,6 +53,28 @@ namespace ProjectCargo.Voyage
         public const float ImpassablePenalty = 1e6f;
 
         /// <summary>
+        /// ── 왜 육지에 "값"을 안 매기는가 (6-4 항목, 2026-09-02 판단) ──────
+        ///
+        /// 이 저장소는 지금까지 못 하게 막는 대신 <b>값을 매겨</b> 왔다. 위험 구역은 지나면
+        /// 조우가 늘고, 폭풍은 지나면 선체가 상한다. 플레이어는 그 값을 보고 고른다.
+        /// 같은 언어로 하면 육지도 "통과 km당 좌초 손상"으로 두는 게 자연스러워 보인다.
+        /// 실제로 그 안이 나왔고, 검토했고, <b>안 하기로 정했다.</b>
+        ///
+        /// <b>육지는 다르다.</b> 위험 구역과 폭풍은 "바다인데 위험한 곳"이라 값을 매기는 것이
+        /// 사실과 맞는다 — 배는 거기를 지날 수 있고, 지나면 대가가 있다.
+        /// 육지는 <b>배가 갈 수 없는 곳</b>이다. 값을 매기면 "돈을 내면 화물선이 반도를
+        /// 가로지른다"가 되고, 그건 균형 이전에 세계가 안 맞는다.
+        /// 균형이 맞아도 세계가 안 맞으면 플레이어는 그 세계를 안 믿는다.
+        ///
+        /// 그래서 육지는 <b>막는다.</b> 지금 막는 자리는 최적화 하나뿐이고
+        /// (<see cref="ImpassablePenalty"/>), 항로 편집과 수동 조타는 아직 안 막는다 —
+        /// 그게 6-4에 남은 일이다. 값을 매기는 쪽으로 되돌리자는 말이 다시 나오면
+        /// 이 문단을 먼저 읽을 것.
+        /// </summary>
+        public const string WhyNotPriced =
+            "육지는 값을 매기지 않고 막는다 — 갈 수 없는 곳에 값을 매기면 세계가 안 맞는다";
+
+        /// <summary>
         /// 바운딩 원 선거르기를 쓸지. <b>값을 바꾸지 않고 시간만 바꾼다.</b>
         ///
         /// 직렬화하지 않고 static으로 둔 이유가 있다 — 씬에 체크박스로 있으면 누가 꺼 둔 채로
@@ -280,6 +302,36 @@ namespace ProjectCargo.Voyage
             return true;
         }
 
+        /// <summary>
+        /// 이 항로가 육지를 지나는지. <b>선분까지 본다.</b>
+        ///
+        /// 경유점이 전부 바다여도 그 사이 선분이 육지를 지날 수 있다. 6-3에
+        /// "경유점을 육지 위에 못 찍게"만 적어 뒀던 것이 그래서 좁았다.
+        ///
+        /// 배·경유점·선분이 <b>같은 자</b>를 써야 한다. 이 덩어리에서 "같은 것을 두 곳에서
+        /// 정한" 자리를 여섯 번 찾았고, 그중 하나는 내가 지도 경계에 2096을 박아서 만든 것이었다.
+        /// 그래서 선분 판정도 여기 하나로 모은다 — <see cref="MeasureInside"/>가 그 자다.
+        /// </summary>
+        public bool RouteCrossesLand(IReadOnlyList<Vector3> points, float tolerance = 0.001f) =>
+            MeasureInside(points) > tolerance;
+
+        /// <summary>
+        /// 육지를 지나는 <b>첫 구간의 번호</b>. 안 지나면 −1.
+        /// 화면이 그 구간만 색을 달리 그리는 데 쓴다 — 거부만 하면 어디가 걸리는지 모른다.
+        /// </summary>
+        public int FirstCrossingSegment(IReadOnlyList<Vector3> points)
+        {
+            for (int i = 0; i < points.Count - 1; i++)
+            {
+                if (UnionInside(points[i], points[i + 1]) > 0.001f)
+                {
+                    return i;
+                }
+            }
+
+            return -1;
+        }
+
         /// <summary>이 점이 육지 안인지.</summary>
         public bool Contains(Vector3 point)
         {
@@ -333,6 +385,143 @@ namespace ProjectCargo.Voyage
             }
 
             return depth;
+        }
+
+        /// <summary>
+        /// 육지 안의 점을 <b>가장 가까운 바다로 밀어낸다.</b> 바다면 그대로 돌려준다.
+        ///
+        /// 막는 방식으로 "미끄러짐"을 골랐다(2026-09-02). 벽에 코를 박고 멈추는 대신
+        /// 해안을 따라 스치게 한다. 그 편이 "왜 안 가지"를 안 만들기 때문이다.
+        ///
+        /// <b>왜 이 방법이 곧 미끄러짐인가</b> — 한 걸음을 옮긴 뒤 육지 안이면 가장 가까운
+        /// 경계로 되민다. 되미는 방향은 그 변의 법선이므로, 움직임의 <b>법선 성분만 지워지고
+        /// 접선 성분은 남는다.</b> 걸음이 작으면 그게 정확히 벽을 따라 미끄러지는 것이다.
+        ///
+        /// <b>지름길이 안 생기는 근거는 값에 있다.</b> 해안에 딱 붙는 항로가 바닥 항로보다
+        /// 싸다면 미끄러짐이 새 지름길을 만드는 셈인데, 기하로 정확히 재 보니 차이가 0이었다
+        /// (Tools/landprobe --taut: 바닥이 진짜 최단보다 긴 최대치 0.0 km).
+        /// 바닥 항로는 이미 기하학적 최단이라 해안에 붙어도 더 못 줄인다.
+        ///
+        /// 볼록 폴리곤이라 가장 얕은 변 하나만 보면 된다 — 그 변의 법선이 곧 나가는 방향이다.
+        /// </summary>
+        /// <param name="clearance">경계에서 이만큼 더 바깥으로. 부동소수 오차로 다시 걸리지 않게.</param>
+        public Vector3 PushToSea(Vector3 point, float clearance = 0.5f)
+        {
+            if (DepthAt(point) < 0f)
+            {
+                return point;
+            }
+
+            // ── 한 폴리곤씩 밀어낸다 ────────────────────────────────────
+            //
+            // <b>가장 깊이 박힌 폴리곤부터</b> 민다. 처음에는 "먼저 찾은 것"부터 밀었는데,
+            // 이 지도의 육지 셋(말레이 반도·인도차이나 남부·아시아 본토)은 서로 <b>겹쳐 있다.</b>
+            // 겹친 자리에서 A 밖으로 밀면 B 안으로 들어가고, B 밖으로 밀면 다시 A 안으로 들어가
+            // <b>진동한다.</b> 실제로 훑은 자리 100개 중 34개가 육지에 남았고,
+            // LandCheck가 그걸 잡았다. 깊은 쪽부터 밀면 매번 가장 큰 위반이 줄어든다.
+            Vector3 moving = point;
+            for (int guard = 0; guard < 32; guard++)
+            {
+                Polygon deepest = null;
+
+                // <b>경계 위(깊이 0)도 민다.</b> 처음에는 깊이가 0보다 커야 밀었는데,
+                // 꼭짓점은 자기 폴리곤의 경계라 깊이가 정확히 0이라서 그대로 남았다 —
+                // 훑은 자리 100개 중 17개가 "깊이 0.000"으로 육지에 남았고 LandCheck가 잡았다.
+                // 해안에 코를 정확히 대고 있는 것도 바다는 아니다.
+                float worst = -0.0001f;
+
+                foreach (Polygon polygon in polygons)
+                {
+                    float depth = SignedDepth(polygon, moving);
+                    if (depth > worst)
+                    {
+                        worst = depth;
+                        deepest = polygon;
+                    }
+                }
+
+                if (deepest == null)
+                {
+                    return moving;
+                }
+
+                moving = PushOut(deepest, moving, clearance);
+            }
+
+            // ── 그래도 못 나가면 방사로 찾는다 ──────────────────────────
+            //
+            // 겹침이 복잡해 진동이 안 끝나는 자리가 있을 수 있다. 그때는 사방으로 뻗어
+            // <b>가장 가까운 바다</b>를 고른다. 느리지만 이 자리는 드물고,
+            // "조용히 육지에 남는" 것보다는 느린 편이 낫다.
+            Vector3 nearest = moving;
+            float nearestDistance = float.PositiveInfinity;
+
+            for (int spoke = 0; spoke < 72; spoke++)
+            {
+                float angle = spoke * Mathf.PI * 2f / 72f;
+                float dx = Mathf.Cos(angle);
+                float dz = Mathf.Sin(angle);
+
+                for (float reach = clearance; reach <= 2000f; reach *= 1.35f)
+                {
+                    var probe = new Vector3(point.x + dx * reach, point.y, point.z + dz * reach);
+                    if (DepthAt(probe) >= 0f)
+                    {
+                        continue;
+                    }
+
+                    if (reach < nearestDistance)
+                    {
+                        nearestDistance = reach;
+                        nearest = probe;
+                    }
+
+                    break;
+                }
+            }
+
+            return nearest;
+        }
+
+        /// <summary>이 폴리곤 밖으로 가장 가깝게 내보낸다. 가장 얕은 변의 법선 방향이다.</summary>
+        private static Vector3 PushOut(Polygon polygon, Vector3 point, float clearance)
+        {
+            List<Vector3> v = polygon.vertices;
+            float shallowest = float.PositiveInfinity;
+            Vector2 exit = Vector2.zero;
+
+            for (int i = 0; i < v.Count; i++)
+            {
+                Vector3 vi = v[i];
+                Vector3 vj = v[(i + 1) % v.Count];
+                var edge = new Vector2(vj.x - vi.x, vj.z - vi.z);
+                var normal = new Vector2(-edge.y, edge.x);
+                float length = normal.magnitude;
+                if (length < 1e-9f)
+                {
+                    continue;
+                }
+
+                // 반시계 감김에서 (-dy, dx)는 <b>안쪽</b>을 본다. SignedDepth가 같은 것을 쓰고
+                // 안에서 양수를 내는 것이 그 증거다. 나가는 방향은 그 반대다.
+                var unit = new Vector2(normal.x / length, normal.y / length);
+                float inward = Vector2.Dot(unit, new Vector2(point.x - vi.x, point.z - vi.z));
+
+                if (inward < shallowest)
+                {
+                    shallowest = inward;
+                    exit = new Vector2(-unit.x, -unit.y);
+                }
+            }
+
+            if (float.IsInfinity(shallowest))
+            {
+                return point;
+            }
+
+            // shallowest는 가장 가까운 변까지의 깊이(안이면 양수). 그만큼 나가고 여유를 더 준다.
+            float push = shallowest + clearance;
+            return new Vector3(point.x + exit.x * push, point.y, point.z + exit.y * push);
         }
 
         /// <summary>

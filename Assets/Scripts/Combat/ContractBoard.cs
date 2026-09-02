@@ -89,6 +89,9 @@ namespace ProjectCargo.Combat
         [Tooltip("예상 조우 횟수를 재는 곳. 없으면 횟수를 0으로 둔다")]
         public DangerZone dangerZone;
 
+        [Tooltip("계약마다 갈 수 있는 가장 짧은 항로. 없으면 직선으로 되돌아간다")]
+        public ContractBaseline baseline;
+
         [Tooltip("빚 상태를 읽을 곳. 없으면 평소 규칙으로 뽑는다")]
         public PlayerFunds funds;
 
@@ -344,6 +347,17 @@ namespace ProjectCargo.Combat
             return combos.GetRange(0, SlotCount);
         }
 
+        /// <summary>
+        /// 두 항구 사이 실제 항해 거리. 캐시가 없으면 직선으로 되돌아간다.
+        /// </summary>
+        private float SailingKm(PortMarker from, PortMarker to)
+        {
+            ContractBaseline.Entry floorRoute =
+                baseline != null ? baseline.Find(from.portName, to.portName) : null;
+
+            return floorRoute != null ? floorRoute.routeKm : ports.DistanceBetween(from, to);
+        }
+
         private ContractOffer BuildOffer(
             PortMarker origin, PortMarker destination, string cargoName, string slot)
         {
@@ -365,21 +379,41 @@ namespace ProjectCargo.Combat
                 ? distance * ledger.shippingPerKm * contract.shippingMultiplier
                 : 0f;
 
-            // 구역은 살아 있는 항로를 건드리지 않고 잰다. 두 항구를 잇는 직선만 넘긴다 —
-            // 항로를 바꿔 재면 지금 항해 중인 계약의 조우 배치가 흔들린다.
+            // 살아 있는 항로는 건드리지 않는다 — 항로를 바꿔 재면 지금 항해 중인 계약의
+            // 조우 배치가 흔들린다. 그래서 굽는 자리에서 미리 구해 둔 바닥 항로를 읽는다.
+            //
+            // 예전에는 두 항구를 잇는 <b>직선</b>으로 쟀다. 육지가 들어온 뒤로 그 직선은 15쌍 중
+            // 4쌍에서 아무도 갈 수 없는 길이다. Singapore–Colombo가 화면에 조우 3회로 적혔는데
+            // 실제로 갈 수 있는 항로는 4회였다 — 화면이 위험을 낮춰 적고 있었다.
+            // 구역 통과 거리는 4쌍에서, 폭풍 통과 거리는 3쌍에서 틀렸다.
             float inside = 0f;
             int events = 0;
-            if (dangerZone != null)
-            {
-                var straight = new[] { origin.Position, destination.Position };
-                inside = dangerZone.MeasureInside(straight);
-                events = dangerZone.EventsFor(inside);
-            }
-
             float stormKm = 0f;
-            if (stormZone != null)
+
+            ContractBaseline.Entry floorRoute =
+                baseline != null ? baseline.Find(origin.portName, destination.portName) : null;
+
+            if (floorRoute != null)
             {
-                stormKm = stormZone.MeasureInside(new[] { origin.Position, destination.Position });
+                inside = floorRoute.insideKm;
+                events = floorRoute.events;
+                stormKm = floorRoute.stormKm;
+            }
+            else
+            {
+                // 캐시가 없으면 직선으로 되돌아간다. 틀린 값이지만 화면이 비는 것보다는 낫고,
+                // 캐시가 없다는 것 자체는 SceneDefaultsCheck가 판정으로 잡는다.
+                var straight = new[] { origin.Position, destination.Position };
+                if (dangerZone != null)
+                {
+                    inside = dangerZone.MeasureInside(straight);
+                    events = dangerZone.EventsFor(inside);
+                }
+
+                if (stormZone != null)
+                {
+                    stormKm = stormZone.MeasureInside(straight);
+                }
             }
 
             return new ContractOffer(contract, slot, distance, inside, events, stormKm, shipping);
@@ -397,8 +431,13 @@ namespace ProjectCargo.Combat
                 }
             }
 
-            list.Sort((a, b) => ports.DistanceBetween(origin, a)
-                                     .CompareTo(ports.DistanceBetween(origin, b)));
+            // "가까운 순"은 <b>실제로 항해할 거리</b> 순이어야 한다. 직선으로 정렬하면
+            // 육지를 가로지르는 직선의 길이로 줄을 세우는 셈이다.
+            //
+            // 지금은 순서가 안 바뀐다 — 쌍 사이 거리 차가 수백 km인데 직선과 최단의 차이는
+            // 최대 44 km다. 그래도 고치는 이유는 경유점 한도와 같다: 6-4에서 목이 늘면
+            // 최단이 벌어져 순서가 실제로 달라지고, 그때 어긋난 채면 찾기 어렵다.
+            list.Sort((a, b) => SailingKm(origin, a).CompareTo(SailingKm(origin, b)));
             return list;
         }
 

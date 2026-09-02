@@ -290,20 +290,45 @@ namespace ProjectCargo.VoyageEditor
                       $"항로 순서 유지 {(ordered ? "통과" : "실패")}");
 
             // ④ 상한에서 막히는지
+            //
+            // <b>육지에 안 걸리는 자리에 찍는다.</b> 5-5에서 항로가 육지를 지나면 편집이
+            // 거부되는데, 예전 자리(축에서 +150)는 수마트라를 지나 전부 거부됐다.
+            // 그러면 "상한에서 막힌다"가 아니라 "육지라서 막힌다"를 재게 된다.
+            // 이 판정이 재려는 것은 상한이므로 자리를 바다로 옮긴다.
             int before = route.waypoints.Count;
-            for (int i = 0; i < 5; i++)
+            var land = Object.FindFirstObjectByType<LandMass>();
+
+            // 자리를 <b>찾을 때까지</b> 훑는다. 한 자리를 넣으면 항로 모양이 바뀌어
+            // 다음 자리의 합법 여부가 달라지므로, 넣어 보고 안 늘면 다른 자리를 시도한다.
+            // 열 번 넘게 시도해서 다섯이 안 차면 그건 이 쌍이 좁은 것이고, 아래 판정이 그걸 말한다.
+            int tries = 0;
+            while (route.waypoints.Count < editor.maxWaypoints + 2 && tries < 40)
             {
-                editor.AddWaypoint(Vector3.Lerp(start, end, 0.1f * (i + 1)) + new Vector3(0f, 0f, 150f));
+                float fraction = 0.15f + 0.08f * (tries % 9);
+                float reach = 150f + 90f * (tries / 9);
+
+                int had = route.waypoints.Count;
+                editor.AddWaypoint(SeaFixture.SidePoint(route, land, fraction, reach));
+                tries++;
+
+                if (route.waypoints.Count == had && route.waypoints.Count >= editor.maxWaypoints)
+                {
+                    // 상한에 걸려 안 늘어난 것이면 그것으로 충분하다.
+                    break;
+                }
             }
 
-            Debug.Log($"[항로검증] 상한 — {before}개에서 5번 더 찍음 → {route.waypoints.Count}개 " +
+            Debug.Log($"[항로검증] 상한 — {before}개에서 {tries}번 찍음 → {route.waypoints.Count}개 " +
                       $"(상한 {editor.maxWaypoints}) / " +
                       $"{(route.waypoints.Count == editor.maxWaypoints ? "통과" : "실패")}");
 
             // ④-2 지도 밖은 경계에서 멈추는지
             route.ClearWaypoints();
             float half = editor.MapHalfSize;
-            var outside = new Vector3(half * 2f, 0f, half * 2f);
+            // 지도 밖 자리도 <b>잘린 뒤에 바다여야</b> 이 판정이 성립한다.
+            // (half*2, half*2)는 잘리면 (half, half)가 되고 그 자리는 육지를 지나 거부된다 —
+            // 그러면 "경계에서 잘린다"가 아니라 "육지라서 거부된다"를 재게 된다.
+            var outside = new Vector3(half * 2f, 0f, -half * 2f);
             editor.AddWaypoint(outside);
 
             Vector3 placed = route.waypoints.Count > 0 ? route.waypoints[0] : Vector3.zero;

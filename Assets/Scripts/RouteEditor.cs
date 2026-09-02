@@ -81,6 +81,25 @@ namespace ProjectCargo.Voyage
             Mathf.Clamp(point.x, -MapHalfSize, MapHalfSize), 0f,
             Mathf.Clamp(point.z, -MapHalfSize, MapHalfSize));
 
+        [Tooltip("육지. 경유점을 육지 위에 못 찍게 막는다")]
+        public LandMass land;
+
+        /// <summary>
+        /// 찍은 자리를 <b>바다 안으로</b> 되민다. 지도 밖과 육지를 같은 자리에서 막는다.
+        ///
+        /// 배와 같은 방식이다(<see cref="ShipController.KeepAtSea"/>). 한쪽만 막으면
+        /// 그리지 못하는 항로를 배가 따라가거나, 갈 수 있는 자리에 점을 못 찍는다.
+        ///
+        /// <b>이것만으로는 항로가 육지를 안 지난다고 못 한다.</b> 경유점이 전부 바다에 있어도
+        /// 그 사이 <b>선분</b>이 육지를 지날 수 있다 — 6-3에 "경유점을 육지 위에 못 찍게"만
+        /// 적어 뒀던 것이 그래서 좁았다. 선분까지 막는 것은 <see cref="KeepRouteAtSea"/>가 한다.
+        /// </summary>
+        public Vector3 KeepAtSea(Vector3 point)
+        {
+            Vector3 clamped = ClampToMap(point);
+            return land != null ? land.PushToSea(clamped) : clamped;
+        }
+
         /// <summary>
         /// 지금 편집할 수 있는 상태인지. 전체 화면 지도여야 한다.
         ///
@@ -120,6 +139,17 @@ namespace ProjectCargo.Voyage
             }
             else
             {
+                // 놓는 순간 판정한다. 육지를 지나면 끌기 전 자리로 되돌린다.
+                if (land != null && land.RouteCrossesLand(route.Points)
+                    && DraggingIndex >= 0 && DraggingIndex < route.waypoints.Count)
+                {
+                    route.waypoints[DraggingIndex] = dragStartedAt;
+                    RebuildRoute();
+                    Refuse("육지를 가로지른다");
+                    Debug.Log($"[항로] 경유점 끌기 거부 — 육지를 지나 원래 자리로 되돌렸다 " +
+                              $"({dragStartedAt.x:F0}, {dragStartedAt.z:F0})");
+                }
+
                 DraggingIndex = -1;
             }
 
@@ -146,6 +176,9 @@ namespace ProjectCargo.Voyage
                     DraggingIndex = hit;
                     dragMoved = false;
                     dragStart = screenPoint;
+
+                    // 놓을 때 육지를 지나면 여기로 되돌린다.
+                    dragStartedAt = route.waypoints[hit];
                 }
                 else
                 {
@@ -166,7 +199,9 @@ namespace ProjectCargo.Voyage
                 {
                     Vector3 target = GroundAt(screenPoint);
                     NoticeIfOutside(target);
-                    route.waypoints[DraggingIndex] = ClampToMap(target);
+                    // 끄는 동안은 막지 않는다 — 지나는 자리마다 튕기면 끌 수가 없다.
+                    // 대신 걸리는 구간을 화면이 붉게 그리고, 놓을 때 판정한다.
+                    route.waypoints[DraggingIndex] = KeepAtSea(target);
                     RebuildRoute();
                 }
 
@@ -205,7 +240,7 @@ namespace ProjectCargo.Voyage
             }
 
             NoticeIfOutside(groundPoint);
-            groundPoint = ClampToMap(groundPoint);
+            groundPoint = KeepAtSea(groundPoint);
 
             // 수동 중이었다면 경유점을 찍는 순간 자동으로 돌아간다.
             sailing?.ResumeAuto();
@@ -228,6 +263,20 @@ namespace ProjectCargo.Voyage
 
             int segment = FindNearestSegment(groundPoint);
             route.waypoints.Insert(segment, groundPoint);
+
+            // 점이 바다에 있어도 <b>선분</b>이 육지를 지날 수 있다. 그러면 되돌린다.
+            // 되돌리는 이유를 말해 주지 않으면 조작이 씹힌 것으로 읽힌다.
+            if (land != null && land.RouteCrossesLand(route.Points))
+            {
+                route.waypoints.RemoveAt(segment);
+                RebuildRoute();
+                Refuse("육지를 가로지른다");
+                Debug.Log($"[항로] 경유점 거부 — ({groundPoint.x:F0}, {groundPoint.z:F0})를 " +
+                          $"구간 {segment}에 넣으면 항로가 육지를 " +
+                          $"{land.MeasureInside(route.Points):F0} km 지난다");
+                return;
+            }
+
             RebuildRoute();
 
             Debug.Log($"[항로] 경유점 추가 — 구간 {segment}에 삽입 / {route.waypoints.Count}개 / " +
@@ -539,5 +588,8 @@ namespace ProjectCargo.Voyage
 
         private Vector2 dragStart;
         private bool dragMoved;
+
+        /// <summary>끌기를 시작한 자리. 놓을 때 육지를 지나면 여기로 되돌린다.</summary>
+        private Vector3 dragStartedAt;
     }
 }

@@ -24,6 +24,9 @@ namespace ProjectCargo.VoyageEditor
         /// <summary>씬의 육지. 최저 우회를 재는 세 자리가 같은 자를 쓰게 한다.</summary>
         private static LandMass land;
 
+        /// <summary>씬에 구워 둔 바닥 항로. 사다리의 0층이 여기서 나온다.</summary>
+        private static ContractBaseline baseline;
+
         // 측정값. BoardingCheck 무개입 평균 전투당 약탈 1.2척.
         private const float NoInterventionRaids = 1.2f;
 
@@ -52,6 +55,7 @@ namespace ProjectCargo.VoyageEditor
             }
 
             land = SailableRoute.Require("위험구역");
+            baseline = SailableRoute.Baseline("위험구역");
             route.ClearWaypoints();
 
             CheckLayout(zone, route);
@@ -88,6 +92,7 @@ namespace ProjectCargo.VoyageEditor
             }
 
             land = SailableRoute.Require("위험구역");
+            baseline = SailableRoute.Baseline("위험구역");
             route.ClearWaypoints();
             CheckTiers(zone, route, ledger, editor);
             route.ClearWaypoints();
@@ -165,8 +170,9 @@ namespace ProjectCargo.VoyageEditor
         /// <summary>
         /// 구역이 계약을 따라가지 않는지.
         ///
-        /// 예전에는 구역을 항로 비율로 저술했다(PlaceOnRoute). 그래서 기준 계약을 바꿔 씬을
-        /// 다시 만들면 구역이 통째로 따라 옮겨갔고, 어느 항로를 골라도 위험이 똑같아졌다.
+        /// 예전에는 구역을 항로 비율로 저술했다(DangerZone.PlaceOnRoute, 5-5에서 지웠다).
+        /// 그래서 기준 계약을 바꿔 씬을 다시 만들면 구역이 통째로 따라 옮겨갔고,
+        /// 어느 항로를 골라도 위험이 똑같아졌다.
         /// 절대 좌표로 바꾼 뒤라 이제 안 움직여야 한다 — 회귀로 돌아올 자리라 여기서 붙잡는다.
         /// </summary>
         private static void CheckAbsolutePlacement(DangerZone zone, VoyageRoute route)
@@ -397,78 +403,14 @@ namespace ProjectCargo.VoyageEditor
         }
 
         /// <summary>
-        /// 구역 몇 개를 비켜 가는 항로를 경유점으로 실제로 그린다.
+        /// 사다리 칸이 나란히 놓이는지, 그리고 실력에 따라 답이 갈리는지.
         ///
-        /// 구역 하나당 경유점 2개를 원 바깥에 걸치게 놓고, 벌어진 각과 밀어낸 정도를
-        /// 훑어 가며 "그 구역 통과 거리가 0이 되는 가장 짧은 항로"를 고른다.
-        /// 이론 최단인 접선-호-접선은 경유점 5개로는 그릴 수 없다 — 낼 수 없는 값으로 재면 안 된다.
+        /// <b>칸 수는 고정이 아니다.</b> 바닥 항로의 조우 횟수가 곧 칸 수다 —
+        /// 바닥이 4회면 4·3·2·1로 네 칸이고, 3회면 세 칸이다.
+        /// 예전에는 셋으로 못 박혀 있었는데, 그건 "직진 = 두 항구를 잇는 직선 = 조우 3회"를
+        /// 전제한 값이었다. 육지가 들어온 뒤 이 축의 직선은 수마트라를 가로질러 갈 수 없고,
+        /// 갈 수 있는 바닥은 목을 지나며 조우가 한 칸 더 높다.
         /// </summary>
-        private static bool BuildAvoidingRoute(DangerZone zone, VoyageRoute route, int[] avoid)
-        {
-            Vector3 start = route.StartPoint;
-            Vector3 end = route.EndPoint;
-            Vector3 axis = (end - start).normalized;
-            Vector3 side = new Vector3(-axis.z, 0f, axis.x);
-
-            float bestLength = float.PositiveInfinity;
-            List<Vector3> best = null;
-
-            for (float spread = 20f; spread <= 75f; spread += 2.5f)
-            {
-                for (float inflate = 1.0f; inflate <= 2.2f; inflate += 0.02f)
-                {
-                    var points = new List<Vector3>();
-
-                    foreach (int index in avoid)
-                    {
-                        DangerZone.Circle circle = zone.circles[index];
-
-                        // 중심이 항로에서 어느 쪽으로 어긋나 있는지. 반대쪽으로 도는 게 항상 싸다.
-                        float offset = Vector3.Dot(circle.center - start, side);
-                        Vector3 outward = offset >= 0f ? -side : side;
-
-                        float radius = circle.radius * inflate;
-                        for (int s = -1; s <= 1; s += 2)
-                        {
-                            float angle = spread * s * Mathf.Deg2Rad;
-                            Vector3 p = circle.center
-                                        + outward * (radius * Mathf.Cos(angle))
-                                        + axis * (radius * Mathf.Sin(angle));
-                            points.Add(new Vector3(p.x, 0f, p.z));
-                        }
-                    }
-
-                    route.SetWaypoints(points);
-
-                    bool cleared = true;
-                    foreach (int index in avoid)
-                    {
-                        if (zone.MeasureInside(zone.circles[index], route.Points) > 0.01f)
-                        {
-                            cleared = false;
-                            break;
-                        }
-                    }
-
-                    if (cleared && route.Distance < bestLength)
-                    {
-                        bestLength = route.Distance;
-                        best = new List<Vector3>(points);
-                    }
-                }
-            }
-
-            if (best == null)
-            {
-                route.ClearWaypoints();
-                return false;
-            }
-
-            route.SetWaypoints(best);
-            return true;
-        }
-
-        /// <summary>세 칸이 나란히 놓이는지, 그리고 실력에 따라 답이 갈리는지.</summary>
         private static void CheckTiers(
             DangerZone zone, VoyageRoute route, ContractLedger ledger, RouteEditor editor)
         {
@@ -476,23 +418,40 @@ namespace ProjectCargo.VoyageEditor
             float contractKm = route.ContractDistance;
             float shipping = contractKm * ledger.shippingPerKm * ledger.ShippingMultiplier;
 
-            // 세 칸의 값은 '가능한 최저 비용'으로 잰다.
+            // 칸의 값은 '가능한 최저 비용'으로 잰다.
             // 내가 그린 우회 항로의 비용을 재면 플레이어가 더 싼 길을 찾는 순간 균형이 무너진다.
             var measured = new List<(string Name, float Km, int Events, float Cost)>();
 
-            route.ClearWaypoints();
-            measured.Add(("직진", route.Distance, zone.ExpectedEvents, 0f));
-            Debug.Log($"[위험구역] 직진 — 항행 {route.Distance:N0} km / " +
-                      $"통과 {zone.InsideDistance:F0} km / 조우 {zone.ExpectedEvents}회");
-            Debug.Log($"[위험구역] 직진 문구 — {editor.BuildReadout()}");
+            // ── 0층: 바닥 항로 ─────────────────────────────────────────────
+            //
+            // 예전에는 여기가 route.ClearWaypoints() 한 줄, 곧 두 항구를 잇는 직선이었다.
+            // 그 직선은 이 축에서 수마트라를 가로지른다 — 아무도 못 가는 길을 사다리의
+            // 0층으로 쓰고 있었다. 이제 갈 수 있는 가장 짧은 항로가 0층이다.
+            SailableRoute.ApplyFloor(route, baseline, "위험구역");
 
-            var targets = new (string Name, int Events)[] { ("부분 우회", 2), ("완전 우회", 1) };
-            foreach ((string name, int events) in targets)
+            float floorKm = route.Distance;
+            int floorEvents = zone.ExpectedEvents;
+            string floorName = $"바닥 {floorEvents}회";
+            measured.Add((floorName, floorKm, floorEvents, 0f));
+
+            Debug.Log($"[위험구역] {floorName} — 항행 {floorKm:N0} km " +
+                      $"(계약 직선보다 +{floorKm - contractKm:N0}) / " +
+                      $"통과 {zone.InsideDistance:F0} km / 조우 {floorEvents}회");
+            Debug.Log($"[위험구역] 바닥 문구 — {editor.BuildReadout()}");
+
+            // ── 위 칸들 ────────────────────────────────────────────────────
+            for (int events = floorEvents - 1; events >= 1; events--)
             {
+                string name = events == 1 ? "완전 우회" : $"우회 {events}회";
                 float limit = (events - zone.baseEvents + 1) * zone.kilometresPerEvent;
                 List<Vector3> best = RouteOptimizer.Minimise(
                     route, SailableRoute.Measure(land, () => zone.InsideDistance), limit,
-                    editor.maxWaypoints, restarts: RouteOptimizer.BalanceRestarts);
+                    editor.maxWaypoints, restarts: RouteOptimizer.BalanceRestarts,
+                    seeds: SailableRoute.Seeds(baseline, route, events));
+
+                // 씨앗이 실제로 일했는지 값으로 남긴다. 추론하면 안 되는 자리다 —
+                // 씨앗 기구가 무동작이어도 값은 무작위 탐색 결과가 그대로 나온다.
+                Debug.Log($"[위험구역] {name} 씨앗 — {RouteOptimizer.LastSeeds}");
 
                 if (best == null)
                 {
@@ -502,23 +461,53 @@ namespace ProjectCargo.VoyageEditor
 
                 route.SetWaypoints(best);
                 float km = route.Distance;
-                float cost = ledger.DetourCostFor(km - contractKm);
+
+                // 알려진 최선이 더 싸면 그걸 쓴다.
+                //
+                // 탐색이 오늘 그 골짜기를 다시 찾아내는지와 <b>무관하게</b> 균형은 아는 최선 위에
+                // 서야 한다. 못 찾는 것은 탐색의 품질 문제이고, 그 문제를 균형값이 대신 물면
+                // 우회가 실제보다 비싸게 잡혀 폭 판정이 넉넉히 통과한다 —
+                // <b>못 찾은 것이 통과의 근거가 된다.</b> 그 주장은 탐색 충분성 판정이 따로 진다.
+                KnownRoutes.Entry knownRung =
+                    KnownRoutes.Find(route.origin.portName, route.destination.portName, events);
+
+                if (knownRung != null && knownRung.RouteKm < km - 0.05f)
+                {
+                    Debug.Log($"[위험구역] {name} — 탐색 {km:N1} km / " +
+                              $"알려진 최선 {knownRung.RouteKm:N1} km ({knownRung.Source}) " +
+                              $"→ 알려진 쪽을 쓴다 ({km - knownRung.RouteKm:N1} km 싸다)");
+
+                    route.SetWaypoints(knownRung.Waypoints);
+                    km = route.Distance;
+                }
+
+                // 비용은 <b>바닥에서부터</b> 잰다. 계약 직선에서 재면 아무도 못 가는 길을 0으로
+                // 놓는 셈이라, 모든 칸이 그 못 가는 길만큼 비싸게 보인다.
+                float cost = ledger.DetourCostFor(km - floorKm);
                 measured.Add((name, km, zone.ExpectedEvents, cost));
 
                 Debug.Log($"[위험구역] {name} (최저) — 경유점 {best.Count}개 / " +
-                          $"항행 {km:N0} km (+{km - contractKm:N0}) / " +
+                          $"항행 {km:N0} km (바닥보다 +{km - floorKm:N0}) / " +
                           $"통과 {zone.InsideDistance:F0} km / 조우 {zone.ExpectedEvents}회 / " +
                           $"추가 비용 {ContractLedger.FormatAmount(-cost)}");
                 Debug.Log($"[위험구역] {name} 문구 — {editor.BuildReadout()}");
             }
 
-            route.ClearWaypoints();
+            SailableRoute.ApplyFloor(route, baseline, "위험구역");
 
-            bool countsOk = measured.Count == 3
-                            && measured[0].Events == 3
-                            && measured[1].Events == 2
-                            && measured[2].Events == 1;
-            Debug.Log($"[위험구역] 세 칸 조우 3·2·1회 — " +
+            var wanted = new List<string>();
+            for (int i = 0; i < floorEvents; i++)
+            {
+                wanted.Add((floorEvents - i).ToString());
+            }
+
+            bool countsOk = measured.Count == floorEvents;
+            for (int i = 0; countsOk && i < measured.Count; i++)
+            {
+                countsOk = measured[i].Events == floorEvents - i;
+            }
+
+            Debug.Log($"[위험구역] 사다리 {floorEvents}칸 조우 {string.Join("·", wanted)}회 — " +
                       $"{string.Join("·", measured.ConvertAll(m => m.Events.ToString()))} / " +
                       $"{(countsOk ? "통과" : "실패")}");
 
@@ -527,17 +516,19 @@ namespace ProjectCargo.VoyageEditor
                 return;
             }
 
-            float partial = measured[1].Cost;
-            float full = measured[2].Cost;
+            float partial = measured[measured.Count - 2].Cost;
+            float full = measured[measured.Count - 1].Cost;
 
-            Debug.Log($"[위험구역] 설계값 대조 — 부분 {ContractLedger.FormatAmount(-partial)} " +
-                      $"(계산 -${PlannedPartialCost:N0}) / 완전 {ContractLedger.FormatAmount(-full)} " +
-                      $"(계산 -${PlannedFullCost:N0})");
-            Debug.Log($"[위험구역] 부분/완전 비율 {partial / full:F2} (목표 0.50)");
+            // PlannedPartialCost·PlannedFullCost는 세 칸 시절 설계값이다. 바닥이 바뀌었으니
+            // 맞을 이유가 없다 — 얼마나 벌어졌는지 눈에 보이라고 남긴다.
+            Debug.Log($"[위험구역] 설계값 대조 — 마지막 바로 아래 {ContractLedger.FormatAmount(-partial)} " +
+                      $"(세 칸 시절 계산 -${PlannedPartialCost:N0}) / " +
+                      $"완전 {ContractLedger.FormatAmount(-full)} " +
+                      $"(세 칸 시절 계산 -${PlannedFullCost:N0})");
 
             // 실력별로 어느 칸이 답인지.
             bool weakPicksFull = false;
-            bool strongPicksStraight = false;
+            bool strongPicksFloor = false;
 
             foreach (float raids in new[] { NoInterventionRaids, 0.8f, 0.5f, 0.3f, 0.15f, 0f })
             {
@@ -561,30 +552,64 @@ namespace ProjectCargo.VoyageEditor
                           $"→ {bestName}");
 
                 if (Mathf.Approximately(raids, NoInterventionRaids)) weakPicksFull = bestName == "완전 우회";
-                if (Mathf.Approximately(raids, 0f)) strongPicksStraight = bestName == "직진";
+                if (Mathf.Approximately(raids, 0f)) strongPicksFloor = bestName == floorName;
             }
 
             // 칸과 칸 사이의 경계. 실력이 이 값을 지날 때마다 답이 한 칸씩 옮겨간다.
             float raid = ledger.RaidLossPerEvent;
-            float fullToPartial = (full - partial) / raid;
-            float partialToStraight = partial / raid;
+            var edges = new List<float>();
+            var edgeText = new List<string>();
+            for (int i = 1; i < measured.Count; i++)
+            {
+                float edge = (measured[i].Cost - measured[i - 1].Cost) / raid;
+                edges.Add(edge);
+                edgeText.Add($"{measured[i].Events}회↔{measured[i - 1].Events}회 {edge:F3}");
+            }
 
-            Debug.Log($"[위험구역] 경계 — 이벤트당 약탈 {fullToPartial:F2}회에서 완전→부분, " +
-                      $"{partialToStraight:F2}회에서 부분→직진");
+            Debug.Log($"[위험구역] 경계 — 이벤트당 약탈 {string.Join(" / ", edgeText)}");
 
-            BalanceFindings.Record("부분 우회", $"{measured[1].Km:N0} km / " +
-                                               $"{ContractLedger.FormatAmount(-partial)}");
-            BalanceFindings.Record("완전 우회", $"{measured[2].Km:N0} km / " +
-                                               $"{ContractLedger.FormatAmount(-full)}");
-            BalanceFindings.Record("세 칸 경계",
-                                   $"완전→부분 {fullToPartial:F3}회 / 부분→직진 {partialToStraight:F3}회");
+            // 가운데 칸의 폭. 여기서는 값만 낸다 — 겨냥 가능 최소는 같은 실행에서 잰
+            // 약탈 흔들림에서 나오고, 그 흔들림은 바다 무대를 열어야 알 수 있다.
+            // 판정은 그 값을 가진 BalanceLeverSweep.CheckTierWidth가 한다.
+            var widthText = new List<string>();
+            for (int i = 1; i < edges.Count; i++)
+            {
+                widthText.Add($"{measured[i].Events}회 {edges[i] - edges[i - 1]:F3}");
+            }
+
+            Debug.Log($"[위험구역] 가운데 칸 폭 — {string.Join(" / ", widthText)} " +
+                      "(겨냥 가능 여부는 지렛대 검사가 판정한다)");
+
+            // 세 칸 전제로 재면 얼마였는지 나란히 둔다. 바닥을 계약 직선으로 놓는 옛 식이다.
+            float oldPartial = ledger.DetourCostFor(measured[measured.Count - 2].Km - contractKm);
+            float oldFull = ledger.DetourCostFor(measured[measured.Count - 1].Km - contractKm);
+            Debug.Log($"[위험구역] 세 칸 전제로 재면 — 부분→직진 {oldPartial / raid:F3}회 / " +
+                      $"완전→부분 {(oldFull - oldPartial) / raid:F3}회 / " +
+                      $"폭 {(oldFull - 2f * oldPartial) / raid:F3} " +
+                      "(바닥을 계약 직선으로 놓은 옛 식. 그 직선은 이 축에서 갈 수 없는 길이다)");
+
+            for (int i = 1; i < measured.Count; i++)
+            {
+                BalanceFindings.Record(measured[i].Name,
+                                       $"{measured[i].Km:N0} km / " +
+                                       $"{ContractLedger.FormatAmount(-measured[i].Cost)}");
+            }
+
+            BalanceFindings.Record("사다리 칸 수",
+                                   $"{floorEvents}칸 (바닥 {floorKm:N0} km / 조우 {floorEvents}회)");
+            BalanceFindings.Record("사다리 경계", string.Join(" / ", edgeText));
+            BalanceFindings.Record("가운데 칸 폭", string.Join(" / ", widthText));
+            BalanceFindings.Record("세 칸 전제 경계",
+                                   $"부분→직진 {oldPartial / raid:F3}회 / " +
+                                   $"완전→부분 {(oldFull - oldPartial) / raid:F3}회");
+
             Debug.Log($"[위험구역] 의도한 갈림 — 무개입은 완전 우회 {(weakPicksFull ? "○" : "×")} / " +
-                      $"완벽 방어는 직진 {(strongPicksStraight ? "○" : "×")} / " +
-                      $"{(weakPicksFull && strongPicksStraight ? "통과" : "실패")}");
+                      $"완벽 방어는 바닥 {(strongPicksFloor ? "○" : "×")} / " +
+                      $"{(weakPicksFull && strongPicksFloor ? "통과" : "실패")}");
 
-            BalanceFindings.Record("세 칸 갈림",
+            BalanceFindings.Record("사다리 갈림",
                                    $"무개입=완전 우회 {(weakPicksFull ? "○" : "×")} / " +
-                                   $"완벽방어=직진 {(strongPicksStraight ? "○" : "×")}");
+                                   $"완벽방어=바닥 {(strongPicksFloor ? "○" : "×")}");
         }
 
         /// <summary>
@@ -650,8 +675,16 @@ namespace ProjectCargo.VoyageEditor
                     route.origin = registry.ports[a];
                     route.destination = registry.ports[b];
 
-                    route.ClearWaypoints();
-                    route.ClearStartOverride();
+                    // <b>바닥 항로에서 잰다.</b> 예전에는 직선(ClearWaypoints)에서 쟀는데,
+                    // 5-5에서 배가 육지에 되밀리게 되면서 네 쌍의 직선이 <b>플레이어가 실제로
+                    // 서 있을 수 없는 상태</b>가 됐다 — 계약은 바닥 항로에서 시작하고,
+                    // 편집은 육지를 지나는 항로를 거부한다.
+                    //
+                    // 그 상태에서 재면 배가 항로를 벗어나 미끄러지고, 항로 위 진행과 실제
+                    // 노출이 갈려 "정원 3회인데 조우 4회"가 나온다. 두 쌍에서 그렇게 걸렸다.
+                    // 그건 이 판정이 재려는 것(반복 조작으로 조우를 건너뛸 수 있는가)이 아니라,
+                    // 도달할 수 없는 상태를 재고 있던 것이다.
+                    SailableRoute.ApplyFloor(route, baseline, "위험구역");
                     ship.ResetToStart();
                     storm?.ResetTrigger();
                     scheduler.ResetTriggers();
@@ -800,7 +833,8 @@ namespace ProjectCargo.VoyageEditor
 
             List<Vector3> clear = RouteOptimizer.Minimise(
                 route, SailableRoute.Measure(land, () => zone.InsideDistance), 1f,
-                editor.maxWaypoints, restarts: SailableRoute.ShallowRestarts);
+                editor.maxWaypoints, restarts: SailableRoute.ShallowRestarts,
+                seeds: SailableRoute.Seeds(baseline, route));
 
             if (clear == null)
             {
