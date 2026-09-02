@@ -44,8 +44,15 @@ namespace ProjectCargo.VoyageEditor
     /// <c>Snapshot.Load</c> 가 칸마다 <c>GetProperty</c> 로 집어내므로,
     /// 안 읽는 칸이 있으면 그건 애초에 거기 없다. 파일 형식이 스스로 강제한다.
     ///
-    /// Logs/ 아래 도장 파일도 안 본다. Logs 는 커밋되지 않아 이 검사가 도는 기계마다
-    /// 있고 없고가 갈린다. 그쪽은 각자의 소비자(RouteOptimizerCheck·BalanceChecks)가 읽는다.
+    /// ── Logs/ 도 본다 ──────────────────────────────────────────────
+    ///
+    /// 한 번은 안 봤다. "Logs 는 커밋되지 않아 기계마다 있고 없고가 갈린다"가 이유였는데,
+    /// <b>커밋 여부와 "칸이 읽히는가"는 다른 문제다.</b> 커밋 안 된다고 규칙 밖에 두면
+    /// 그쪽 칸은 앞으로도 아무도 안 본다.
+    ///
+    /// 더 나쁜 것은 <b>파일이 없을 때 조용히 지나가는 것</b>이다 —
+    /// 그건 <see cref="ProjectCargo.Voyage.SilentShapes"/> ①-b 와 같은 모양이다.
+    /// 그래서 있으면 칸을 보고, 없으면 <b>없다고 판정으로 말한다.</b> 어느 쪽이든 무음이 아니다.
     /// </summary>
     public static class DataFileCheck
     {
@@ -54,6 +61,19 @@ namespace ProjectCargo.VoyageEditor
 
         private const string VoyageScenePath = "Assets/Scenes/Voyage.unity";
         private const string DataFolder = "Assets/Editor";
+
+        /// <summary>
+        /// 봐야 할 자료 파일. <b>커밋되는 것과 안 되는 것을 함께 담는다.</b>
+        ///
+        /// Logs/ 아래는 도장이라 기계마다 있고 없고가 갈리지만, 그건 "칸이 읽히는가"와
+        /// 다른 문제다. 없으면 없다고 판정으로 말한다 — 조용히 지나가지 않는다.
+        /// </summary>
+        private static readonly string[] StampFiles =
+        {
+            "Logs/verdict-counts.txt",
+            "Logs/recover-stamp.txt",
+            "Logs/balance-stamp.txt",
+        };
         private const string SourceRoot = "Assets/Scripts";
         private const string HarnessRoot = "Tools";
 
@@ -88,8 +108,23 @@ namespace ProjectCargo.VoyageEditor
                 }
             }
 
-            string[] files = Directory.GetFiles(DataFolder, "*.txt", SearchOption.TopDirectoryOnly);
-            Verdict.Say(Tag, $"자료 파일을 찾았다 — {files.Length}개 ({DataFolder})", files.Length > 0);
+            string[] committed = Directory.GetFiles(DataFolder, "*.txt", SearchOption.TopDirectoryOnly);
+            Verdict.Say(Tag, $"자료 파일을 찾았다 — {committed.Length}개 ({DataFolder})", committed.Length > 0);
+
+            var files = new List<string>(committed);
+            foreach (string stamp in StampFiles)
+            {
+                if (File.Exists(stamp))
+                {
+                    files.Add(stamp);
+                    continue;
+                }
+
+                // <b>없으면 없다고 말한다.</b> 조용히 지나가면 "칸을 다 봤다"로 읽힌다.
+                Verdict.Say(Tag, $"{stamp} 이 이 기계에 있다", false,
+                            "도장 파일이라 기계마다 갈리지만, 없으면 그 칸들을 아무도 안 본 것이다. " +
+                            "만드는 실행(Run All Checks · landprobe --recover · Run Balance Checks)을 돌릴 것");
+            }
 
             foreach (string path in files)
             {
@@ -108,8 +143,9 @@ namespace ProjectCargo.VoyageEditor
 
                 if (format == null)
                 {
-                    Verdict.Say(Tag, $"{name} 이 칸 이름을 밝힌다 — \"# 형식:\" 줄이 없다", false,
-                                "칸 이름이 없으면 무엇이 안 읽히는지 셀 수 없다");
+                    // 형식 줄이 없으면 <b>열쇠-값 파일</b>이다 (도장이 그렇다).
+                    // 칸 이름이 줄 앞에 붙어 있으므로 그 이름표를 하나씩 본다.
+                    CheckKeyValueFile(name, lines, sources);
                     continue;
                 }
 
@@ -167,6 +203,119 @@ namespace ProjectCargo.VoyageEditor
                     $"{name} — 자료 {rows}줄의 칸 수가 형식과 같다 / 어긋난 줄 {wrong}개",
                     rows > 0 && wrong == 0);
             }
+        }
+
+        /// <summary>
+        /// 열쇠-값 파일의 이름표를 하나씩 본다 (도장 파일).
+        ///
+        /// 줄 하나에 이름표가 여럿 붙기도 한다 —
+        /// "노출 0 되찾음 9/15 얕음 6 다른골짜기 0" 은 <b>수가 넷</b>이고 이름표도 넷이다.
+        /// 하나만 읽고 나머지를 흘리면 흘린 수는 아무도 안 본다. 그래서 <b>이름표마다</b> 본다.
+        ///
+        /// 파일이 스스로 "안 읽는다"고 적어 둔 줄은 면제한다 (<see cref="SkipMarks"/>).
+        /// 적어 두면 무음이 아니다 — 안 읽는다는 사실 자체가 읽히니까.
+        /// </summary>
+        private static void CheckKeyValueFile(
+            string name, string[] lines, Dictionary<string, string> sources)
+        {
+            var readers = new List<string>();
+            foreach (KeyValuePair<string, string> source in sources)
+            {
+                if (source.Value.Contains(name))
+                {
+                    readers.Add(source.Key);
+                }
+            }
+
+            var unread = new List<string>();
+            var exempt = new List<string>();
+            int labels = 0;
+            bool afterSeparator = false;
+            bool separatorExempts = false;
+
+            foreach (string raw in lines)
+            {
+                string line = raw.Trim();
+                if (line.Length == 0 || line[0] == '#') { continue; }
+
+                if (line.StartsWith("---"))
+                {
+                    afterSeparator = true;
+                    separatorExempts = HasSkipMark(line);
+                    continue;
+                }
+
+                if (afterSeparator && separatorExempts) { continue; }
+
+                bool skip = HasSkipMark(line);
+
+                foreach (string token in line.Split(' '))
+                {
+                    string word = token.Trim();
+
+                    // 이름표는 두 꼴이다 — 한글 낱말("얕음")과 경로("Assets/Scenes/Voyage.unity").
+                    // 경로만 세지 않으면 balance-stamp 처럼 <b>이름표 0개로 통과</b>한다.
+                    // 아무것도 안 보고 난 통과가 바로 지금 막고 있는 병이다.
+                    bool isLabel = HasHangul(word) || (word.Contains("/") && word.Contains("."));
+                    if (word.Length == 0 || !isLabel) { continue; }
+
+                    labels++;
+                    if (skip)
+                    {
+                        exempt.Add(word);
+                        continue;
+                    }
+
+                    bool read = false;
+                    foreach (string reader in readers)
+                    {
+                        if (sources[reader].Contains(word))
+                        {
+                            read = true;
+                            break;
+                        }
+                    }
+
+                    if (!read && !unread.Contains(word))
+                    {
+                        unread.Add(word);
+                    }
+                }
+            }
+
+            // <b>이름표를 하나도 못 찾았으면 통과가 아니다.</b> 아무것도 안 본 것이다.
+            // 실제로 balance-stamp 이 그렇게 통과했다 — 그 줄은 "경로 해시" 꼴이라
+            // 한글 낱말이 하나도 없었고, 세는 규칙이 한글만 보고 있었다.
+            Verdict.Say(Tag,
+                $"{name} — 이름표 {labels}개를 읽는 자리가 있다 (읽는 소스 {readers.Count}개) / " +
+                $"안 읽히는 것 {unread.Count}개 [{string.Join(", ", unread)}] / " +
+                $"파일이 \"안 읽는다\"고 적어 둔 것 {exempt.Count}개",
+                labels > 0 && unread.Count == 0,
+                "이름표마다 본다 — 줄 하나에 수가 넷이면 하나만 읽고 셋을 흘릴 수 있기 때문이다. " +
+                "이름표가 0개면 아무것도 안 본 것이라 셀 것이 없다");
+        }
+
+        /// <summary>파일이 스스로 "이건 안 읽는다"고 적어 둔 표시.</summary>
+        private static readonly string[] SkipMarks = { "참고용", "안 쓴다", "쓰지 않는다" };
+
+        private static bool HasSkipMark(string line)
+        {
+            foreach (string mark in SkipMarks)
+            {
+                if (line.Contains(mark)) { return true; }
+            }
+
+            return false;
+        }
+
+        private static bool HasHangul(string word)
+        {
+            foreach (char c in word)
+            {
+                if (c >= 0xAC00 && c <= 0xD7A3) { return true; }
+            }
+
+            return false;
         }
 
         // ── ② 자료가 지금 지도의 것인가 ───────────────────────────────

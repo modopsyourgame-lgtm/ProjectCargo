@@ -289,7 +289,7 @@ namespace ProjectCargo.VoyageEditor
             //   다른 골짜기 — 얕게 못 미친 것(허용치 안)과 달리, 아예 다른 답을 찾은 것이다.
             //        얕음은 자를 조금 더 돌리면 닿지만, 다른 골짜기는 자가 그 골짜기를 모른다.
             int better = -1;
-            var otherValleys = new List<string>();
+            int kinds = 0;
 
             foreach (string line in lines)
             {
@@ -298,30 +298,38 @@ namespace ProjectCargo.VoyageEditor
                 if (line.StartsWith("자료보다 나은 것 "))
                 {
                     int.TryParse(line.Substring("자료보다 나은 것 ".Length).Trim(), out better);
+                    continue;
                 }
-                else if (line.Contains("다른골짜기 "))
-                {
-                    int at = line.IndexOf("다른골짜기 ", System.StringComparison.Ordinal);
-                    string tail = line.Substring(at + "다른골짜기 ".Length).Trim();
-                    if (int.TryParse(tail, out int count) && count > 0)
-                    {
-                        otherValleys.Add($"{line.Split(' ')[0]} {count}개");
-                    }
-                }
+
+                // "노출 0 되찾음 9/15 얕음 6 다른골짜기 0" — 이 줄의 <b>수를 다 읽는다.</b>
+                // 예전에는 다른골짜기만 집고 나머지는 로그로 흘렸다. 흘린 수는 아무도 안 본다.
+                if (!line.Contains("되찾음 ")) { continue; }
+
+                kinds++;
+                string kind = line.Substring(0, line.IndexOf("되찾음 ", System.StringComparison.Ordinal)).Trim();
+                int found = Number(line, "되찾음 ");
+                int outOf = Denominator(line, "되찾음 ");
+                int shallow = Number(line, "얕음 ");
+                int valley = Number(line, "다른골짜기 ");
+
+                // <b>얕음과 다른 골짜기는 다른 것이다.</b> 얕음은 자를 더 돌리면 닿는다.
+                // 다른 골짜기는 자가 그 골짜기를 아예 모른다 — 재시작을 늘려도 안 닿는다.
+                Report($"도장 {kind} — 되찾음 {found}/{outOf} / 얕음 {shallow} / 다른 골짜기 {valley} " +
+                       "(얕음은 자를 더 돌리면 닿지만, 다른 골짜기는 자가 그 골짜기를 모른다. " +
+                       "지금 남은 하나는 Singapore–Colombo 완전 우회 +513 km — " +
+                       "열거 형식 결함이라 알고 남긴 것이다)",
+                       valley == 0);
             }
+
+            Report($"도장에 되찾음 줄이 두 종류 다 있다 — {kinds}종류 " +
+                   "(노출 0과 조우 1회는 다른 문제다. 한쪽만 있으면 반만 잰 것이다)",
+                   kinds == 2);
 
             Report($"도장에 자료보다 나은 것이 없다 — {(better < 0 ? "줄을 못 찾았다" : better + "개")} " +
                    "(0이 아니면 자료가 낡았다. 탐색이 기록보다 짧은 길을 찾았다는 뜻이고, " +
                    "그러면 균형값이 서 있는 바닥이 실제 바닥이 아니다. " +
                    "Tools/landprobe --known 을 다시 돌려 기록할 것)",
                    better == 0);
-
-            Report($"도장에 다른 골짜기가 없다 — {otherValleys.Count}종류 " +
-                   $"[{string.Join(", ", otherValleys)}] " +
-                   "(얕게 못 미친 것은 자를 더 돌리면 닿지만, 다른 골짜기는 자가 그 골짜기를 모른다. " +
-                   "지금 남은 하나는 Singapore–Colombo 완전 우회 +513 km — " +
-                   "열거 형식 결함이라 알고 남긴 것이다)",
-                   otherValleys.Count == 0);
 
             // 얕음 경계가 이 실행에서 역산한 값과 같은지. 다르면 두 쪽이 다른 자로 잰 것이다.
             if (stampTolerance != null
@@ -340,6 +348,34 @@ namespace ProjectCargo.VoyageEditor
                    "못 되찾아도 균형값은 알려진 최선 위에 선다 — 이 판정은 자가 거기까지 " +
                    "못 간다는 사실을 드러내는 자리다)",
                    verdict == "통과");
+        }
+
+        /// <summary>도장 줄에서 이름표 뒤의 수를 집는다. 없으면 -1.</summary>
+        private static int Number(string line, string label)
+        {
+            int at = line.IndexOf(label, System.StringComparison.Ordinal);
+            if (at < 0) { return -1; }
+
+            string tail = line.Substring(at + label.Length).Trim();
+            int end = 0;
+            while (end < tail.Length && char.IsDigit(tail[end])) { end++; }
+            return end > 0 && int.TryParse(tail.Substring(0, end), out int value) ? value : -1;
+        }
+
+        /// <summary>"9/15" 꼴에서 뒤의 수. 없으면 -1.</summary>
+        private static int Denominator(string line, string label)
+        {
+            int at = line.IndexOf(label, System.StringComparison.Ordinal);
+            if (at < 0) { return -1; }
+
+            string tail = line.Substring(at + label.Length).Trim();
+            int slash = tail.IndexOf('/');
+            if (slash < 0) { return -1; }
+
+            tail = tail.Substring(slash + 1);
+            int end = 0;
+            while (end < tail.Length && char.IsDigit(tail[end])) { end++; }
+            return end > 0 && int.TryParse(tail.Substring(0, end), out int value) ? value : -1;
         }
 
         /// <summary>회귀 자료의 두 종류. 목표가 다르므로 이름도 달라야 한다.</summary>

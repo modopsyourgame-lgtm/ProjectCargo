@@ -553,8 +553,8 @@ namespace ProjectCargo.VoyageEditor
             text.Append("# 이 수가 절반 아래로 떨어지면 실패다. 판정이 0개인 것은 따로 잡힌다.\n");
             text.Append("# 왜 필요한가: 12개 돌던 검사가 2개만 돌아도 \"통과\"로 보인다.\n");
             text.Append("#\n");
-            text.Append("# 형식: 검사 이름 | 지금까지 본 최대 판정 수 | 구조\n");
-            text.Append("# \"구조\"는 그 검사를 Verdict.Say로 옮겼다는 뜻이다.\n");
+            text.Append("# 형식: 검사 이름 | 지금까지 본 최대 판정 수 | 세는 방식\n");
+            text.Append("# 세는 방식이 \"구조\"면 Verdict.Say 호출을 센 것, \"낱말\"이면 옛 방식이다.\n");
             text.Append("# 이 표가 붙고 안 붙고가 바뀌면 그 검사의 기준선은 버린다 — 다른 자로 잰 수다.\n");
             text.Append("\n");
 
@@ -562,13 +562,12 @@ namespace ProjectCargo.VoyageEditor
             names.Sort(System.StringComparer.Ordinal);
             foreach (string name in names)
             {
-                text.Append(name).Append(" | ").Append(baseline[name]);
-                if (structuredVerdicts.TryGetValue(name, out int structured) && structured > 0)
-                {
-                    text.Append(" | ").Append(StructuredMark);
-                }
-
-                text.Append('\n');
+                // 칸은 <b>늘</b> 적는다. 있을 때만 적으면 줄마다 칸 수가 달라지고,
+                // 그러면 "형식과 같은가"를 물을 수 없다.
+                bool structured = structuredVerdicts.TryGetValue(name, out int count) && count > 0;
+                text.Append(name).Append(" | ").Append(baseline[name])
+                    .Append(" | ").Append(structured ? StructuredMark : "낱말")
+                    .Append('\n');
             }
 
             Directory.CreateDirectory(Path.GetDirectoryName(VerdictBaselinePath));
