@@ -103,6 +103,65 @@ namespace ProjectCargo.VoyageEditor
         private static readonly Dictionary<string, int> structuredVerdicts =
             new Dictionary<string, int>();
 
+        /// <summary>
+        /// 실패 줄의 출처. <b>"실패 57줄"이라는 수 하나로는 위험이 안 보인다.</b>
+        ///
+        /// -nographics 에서 SeaSurfaceCheck 하나가 50줄, 즉 88%를 차지하는데
+        /// 그 50 중 49가 Unity 자신이 내는 RenderTexture 오류다. 검사가 잡은 것은 1줄.
+        /// 그러니 57이라는 수는 실제 위험을 가리는 쪽으로 움직인다.
+        ///
+        /// 네 갈래로 나눠 센다:
+        ///   판정   — <see cref="Verdict.Say"/>가 어긋났다고 찍은 줄. 진짜 잡은 것.
+        ///   내 오류 — 우리 코드가 낸 LogError. 자취에 저장소 이름이 있다.
+        ///   엔진   — Unity가 낸 오류. 배치·화면 없음 같은 환경 탓이 대부분이다.
+        ///   낱말   — 판정도 오류도 아닌데 "실패"가 적힌 줄. 남아 있으면 안 되는 것이다.
+        /// </summary>
+        private static int engineErrorLines;
+
+        /// <inheritdoc cref="engineErrorLines"/>
+        private static int ownErrorLines;
+
+        /// <inheritdoc cref="engineErrorLines"/>
+        private static int wordFailureLines;
+
+        /// <summary>검사별 실패 출처 — (판정, 내 오류, 엔진, 낱말).</summary>
+        private static readonly Dictionary<string, (int Verdict, int Own, int Engine, int Word)>
+            failureSources = new Dictionary<string, (int, int, int, int)>();
+
+        /// <summary>그 검사의 실패 출처. 안 재 본 검사(고리 밖)는 전부 0이다.</summary>
+        private static (int Verdict, int Own, int Engine, int Word) Split(string name)
+        {
+            return failureSources.TryGetValue(name, out var found) ? found : (0, 0, 0, 0);
+        }
+
+        /// <summary>실패 줄 옆에 붙는 출처 쪽지. 0인 갈래는 안 적는다.</summary>
+        private static string Sources(string name)
+        {
+            (int fromVerdict, int own, int engine, int word) = Split(name);
+            var parts = new List<string>();
+            if (fromVerdict > 0)
+            {
+                parts.Add($"판정 {fromVerdict}");
+            }
+
+            if (own > 0)
+            {
+                parts.Add($"내 오류 {own}");
+            }
+
+            if (engine > 0)
+            {
+                parts.Add($"엔진 {engine}");
+            }
+
+            if (word > 0)
+            {
+                parts.Add($"낱말 {word}");
+            }
+
+            return parts.Count == 0 ? string.Empty : "(" + string.Join(" / ", parts) + ")";
+        }
+
         [MenuItem("Tools/Voyage/Run All Checks")]
         public static void Run()
         {
@@ -192,6 +251,9 @@ namespace ProjectCargo.VoyageEditor
                     }
 
                     int failuresBefore = failureLines;
+                    int engineBefore = engineErrorLines;
+                    int ownBefore = ownErrorLines;
+                    int wordBefore = wordFailureLines;
                     Verdict.Reset();
                     string error = null;
 
@@ -213,6 +275,10 @@ namespace ProjectCargo.VoyageEditor
                     clock.Stop();
 
                     structuredVerdicts[name] = Verdict.Count;
+                    failureSources[name] = (Verdict.Failed,
+                                            ownErrorLines - ownBefore,
+                                            engineErrorLines - engineBefore,
+                                            Mathf.Max(0, wordFailureLines - wordBefore - Verdict.Failed));
                     results.Add((name, failureLines - failuresBefore, Verdict.Count,
                                  clock.Elapsed.TotalSeconds, error));
                 }
@@ -246,6 +312,9 @@ namespace ProjectCargo.VoyageEditor
         private static (string, int, int, double, string) RosterResult()
         {
             int failuresBefore = failureLines;
+            int engineBefore = engineErrorLines;
+            int ownBefore = ownErrorLines;
+            int wordBefore = wordFailureLines;
             Verdict.Reset();
             var clock = System.Diagnostics.Stopwatch.StartNew();
 
@@ -253,6 +322,10 @@ namespace ProjectCargo.VoyageEditor
             CheckRosterCheck.Run();
             clock.Stop();
             structuredVerdicts["CheckRosterCheck"] = Verdict.Count;
+            failureSources["CheckRosterCheck"] = (Verdict.Failed,
+                                                  ownErrorLines - ownBefore,
+                                                  engineErrorLines - engineBefore,
+                                                  Mathf.Max(0, wordFailureLines - wordBefore - Verdict.Failed));
 
             return ("CheckRosterCheck", failureLines - failuresBefore,
                     Verdict.Count, clock.Elapsed.TotalSeconds, null);
@@ -267,6 +340,9 @@ namespace ProjectCargo.VoyageEditor
         /// </summary>
         private static (string, int, int, double, string) BalanceStampResult()
         {
+            int engineBefore = engineErrorLines;
+            int ownBefore = ownErrorLines;
+            int wordBefore = wordFailureLines;
             Verdict.Reset();
             var clock = System.Diagnostics.Stopwatch.StartNew();
             bool fresh = BalanceChecks.StampMatches(out string detail);
@@ -274,6 +350,13 @@ namespace ProjectCargo.VoyageEditor
 
             Verdict.Say(Tag, $"균형 도장 — {(fresh ? "지금 내용과 맞는다" : detail)}", fresh);
             structuredVerdicts["BalanceStamp"] = Verdict.Count;
+            // 낱말 몫이 <b>음수</b>가 될 수 있다. 이 자리는 로그 구독을 뗀 뒤에 돌기 때문이다 —
+            // Verdict.Failed 는 올라가는데 wordFailureLines 는 안 올라간다.
+            // 안 막았더니 "우리 것 7"이라고 찍혔다. 실제로는 8이다.
+            failureSources["BalanceStamp"] = (Verdict.Failed,
+                                              ownErrorLines - ownBefore,
+                                              engineErrorLines - engineBefore,
+                                              Mathf.Max(0, wordFailureLines - wordBefore - Verdict.Failed));
 
             if (!fresh)
             {
@@ -298,6 +381,27 @@ namespace ProjectCargo.VoyageEditor
             if (type == LogType.Error || type == LogType.Exception || type == LogType.Assert)
             {
                 failureLines++;
+
+                // <b>우리가 낸 오류인지 엔진이 낸 오류인지 가른다.</b>
+                // 이걸 안 가르면 -nographics 의 RenderTexture 오류가 실패 수를 지배한다 —
+                // 실제로 57줄 중 49줄이 그것이었다.
+                //
+                // 처음에는 "자취에 저장소 이름이 있으면 우리 것"으로 갈랐는데 <b>틀렸다.</b>
+                // 엔진 오류도 우리가 부른 자리에서 터지므로 자취에 우리 프레임이 들어 있다.
+                // 실제로 49줄이 전부 "우리 것"으로 세어졌다.
+                //
+                // 물어야 할 것은 <b>누가 Debug를 불렀나</b>이다. 우리가 Debug.LogError 를
+                // 부르면 자취 첫 줄이 UnityEngine.Debug:Log… 이고,
+                // 엔진이 스스로 낸 것은 Debug:ExtractStackTraceNoAlloc 로 시작한다.
+                if (stackTrace != null && stackTrace.StartsWith("UnityEngine.Debug:Log"))
+                {
+                    ownErrorLines++;
+                }
+                else
+                {
+                    engineErrorLines++;
+                }
+
                 return;
             }
 
@@ -309,6 +413,7 @@ namespace ProjectCargo.VoyageEditor
             if (condition.Contains("실패") && !condition.Contains("실패 0건"))
             {
                 failureLines++;
+                wordFailureLines++;
             }
         }
 
@@ -485,6 +590,9 @@ namespace ProjectCargo.VoyageEditor
             int totalVerdicts = 0;
             double totalSeconds = 0f;
             int silent = 0;
+            int ownFailures = 0;
+            int engineFailures = 0;
+            var blame = new List<string>();
 
             foreach ((string name, int failures, int verdicts, double seconds, string error) in results)
             {
@@ -506,9 +614,17 @@ namespace ProjectCargo.VoyageEditor
 
                 string verdict = error != null ? $"예외 ({error})"
                     : !reached ? "판정 없음 — 대상에 닿지 않았다"
-                    : failures > 0 ? $"실패 {failures}줄" : "통과";
+                    : failures > 0 ? $"실패 {failures}줄 {Sources(name)}" : "통과";
 
-                Debug.Log($"[전체검증]   {name,-24} {verdict,-32} " +
+                if (failures > 0)
+                {
+                    (int fromVerdict, int own, int engine, int word) = Split(name);
+                    ownFailures += fromVerdict + own + word;
+                    engineFailures += engine;
+                    blame.Add($"{name} {failures}");
+                }
+
+                Debug.Log($"[전체검증]   {name,-24} {verdict,-44} " +
                           $"판정 {verdicts,3}줄 / {seconds,6:F1}초");
             }
 
@@ -527,8 +643,20 @@ namespace ProjectCargo.VoyageEditor
                 ? $"[일부만 돌았다 — {results.Count}개. 커밋 전에는 Run All Checks 를 돌릴 것] "
                 : string.Empty;
 
+            // <b>실패를 검사별로 펼친다.</b> "실패 57줄"이라는 수 하나는 위험을 가린다 —
+            // 그 57 중 49가 -nographics 에서 Unity가 내는 RenderTexture 오류였고,
+            // 검사 하나(SeaSurfaceCheck)가 88%를 차지했다.
+            // 어느 검사에서 몇 줄인지 옆에 두면 그 쏠림이 바로 보인다.
+            if (totalFailures > 0)
+            {
+                Debug.Log($"[전체검증] 실패 {totalFailures}줄이 어디서 왔나 — " +
+                          $"{string.Join(" · ", blame)} " +
+                          $"(우리 것 {ownFailures} / 엔진 {engineFailures})");
+            }
+
             Debug.Log($"[전체검증] {scope}검사 {results.Count}개 / 문제 있는 검사 {failedChecks}개 " +
-                      $"(그중 판정 없음 {silent}개) / 실패 줄 {totalFailures}개 / " +
+                      $"(그중 판정 없음 {silent}개) / " +
+                      $"실패 줄 {totalFailures}개 (우리 것 {ownFailures} / 엔진 {engineFailures}) / " +
                       $"판정 합계 {totalVerdicts}줄 / {totalSeconds:F1}초 / " +
                       $"{(failedChecks == 0 ? "전부 통과" : "확인 필요")} " +
                       "— 단, 균형(세 칸 비용·경계·폭풍 표)은 여기서 재지 않았다. " +

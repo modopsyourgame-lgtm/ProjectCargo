@@ -55,10 +55,21 @@ namespace ProjectCargo.VoyageEditor
         /// </summary>
         public static int Count { get; private set; }
 
+        /// <summary>
+        /// 그중 어긋난 판정 수. <b>이것이 그 검사가 실제로 잡아낸 문제의 수다.</b>
+        ///
+        /// <see cref="RunAllChecks"/>가 세는 "실패 줄"과 다르다 — 그쪽은 아직 낱말로 세고,
+        /// 엔진이 내는 오류까지 함께 담는다. 실제로 -nographics 에서 SeaSurfaceCheck 은
+        /// 실패 50줄로 잡히는데 그중 49줄이 <b>Unity 자신이 낸</b> RenderTexture 오류다.
+        /// 검사가 잡은 것은 1줄이다.
+        /// </summary>
+        public static int Failed { get; private set; }
+
         /// <summary>검사 하나를 돌리기 전에 <see cref="RunAllChecks"/>가 부른다.</summary>
         public static void Reset()
         {
             Count = 0;
+            Failed = 0;
         }
 
         /// <summary>
@@ -77,6 +88,10 @@ namespace ProjectCargo.VoyageEditor
         public static void Say(string tag, string message, bool passed, string why = null)
         {
             Count++;
+            if (!passed)
+            {
+                Failed++;
+            }
 
             if (!string.IsNullOrEmpty(why) && (why.Contains("통과") || why.Contains("실패")))
             {
