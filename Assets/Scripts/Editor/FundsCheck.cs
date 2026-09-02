@@ -14,6 +14,9 @@ namespace ProjectCargo.VoyageEditor
     /// </summary>
     public static class FundsCheck
     {
+        /// <summary>로그 이름표. 판정 문구는 <see cref="Verdict.Say"/>가 맺는다.</summary>
+        private const string Tag = "소지금검증";
+
         private const string VoyageScenePath = "Assets/Scenes/Voyage.unity";
 
         private static int failures;
@@ -249,7 +252,7 @@ namespace ProjectCargo.VoyageEditor
                 failures++;
             }
 
-            Debug.Log($"[소지금검증] {message} / {(passed ? "통과" : "실패")}");
+            Verdict.Say(Tag, message, passed);
         }
     }
 }

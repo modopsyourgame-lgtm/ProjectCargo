@@ -25,6 +25,9 @@ namespace ProjectCargo.VoyageEditor
     [NotACheck("검사 명단을 보는 검사라 목록에 자기를 넣으면 자기를 세게 된다. RunAllChecks가 따로 부른다")]
     public static class CheckRosterCheck
     {
+        /// <summary>로그 이름표. 판정 문구는 <see cref="Verdict.Say"/>가 맺는다.</summary>
+        private const string Tag = "검사명단";
+
         /// <summary>검사로 볼 메뉴 경로 앞머리. 이 프로젝트의 관례다.</summary>
         private const string RunMenuPrefix = "Tools/Voyage/Run ";
 
@@ -213,7 +216,7 @@ namespace ProjectCargo.VoyageEditor
                 failures++;
             }
 
-            Debug.Log($"[검사명단] {message} / {(passed ? "통과" : "실패")}");
+            Verdict.Say(Tag, message, passed);
         }
     }
 }

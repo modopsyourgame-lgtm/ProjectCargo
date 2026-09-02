@@ -23,6 +23,9 @@ namespace ProjectCargo.VoyageEditor
     /// </summary>
     public static class CargoCheck
     {
+        /// <summary>로그 이름표. 판정 문구는 <see cref="Verdict.Say"/>가 맺는다.</summary>
+        private const string Tag = "화물검증";
+
         private const string VoyageScenePath = "Assets/Scenes/Voyage.unity";
 
         /// <summary>무개입일 때 계약 한 판의 약탈 횟수. ContractCheck 3판 평균 실측.</summary>
@@ -204,7 +207,7 @@ namespace ProjectCargo.VoyageEditor
                 failures++;
             }
 
-            Debug.Log($"[화물검증] {message} / {(passed ? "통과" : "실패")}");
+            Verdict.Say(Tag, message, passed);
         }
     }
 }

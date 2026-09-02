@@ -78,6 +78,9 @@ namespace ProjectCargo.VoyageEditor
     /// </summary>
     public static class RouteOptimizerCheck
     {
+        /// <summary>로그 이름표. 판정 문구는 <see cref="Verdict.Say"/>가 맺는다.</summary>
+        private const string Tag = "탐색검증";
+
         private const string VoyageScenePath = "Assets/Scenes/Voyage.unity";
 
         /// <summary>씬의 육지. 최저 우회를 재는 자리가 같은 자를 쓰게 한다.</summary>
@@ -176,8 +179,8 @@ namespace ProjectCargo.VoyageEditor
 
             float tolerance = DeriveTolerance(ledger, route, partial[0].Distance);
 
-            Verdict("완전 우회", full, tolerance);
-            Verdict("부분 우회", partial, tolerance);
+            ReportRungs("완전 우회", full, tolerance);
+            ReportRungs("부분 우회", partial, tolerance);
 
             CheckKnownRecovered(zone, route, editor, tolerance);
 
@@ -373,7 +376,7 @@ namespace ProjectCargo.VoyageEditor
         }
 
         /// <summary>재시작을 늘려도 최저 거리가 더 안 내려가는지.</summary>
-        private static void Verdict(string name, Rung[] rungs, float tolerance)
+        private static void ReportRungs(string name, Rung[] rungs, float tolerance)
         {
             var text = new List<string>();
             for (int i = 0; i < Steps.Length; i++)
@@ -540,7 +543,7 @@ namespace ProjectCargo.VoyageEditor
                 failures++;
             }
 
-            Debug.Log($"[탐색검증] {message} / {(passed ? "통과" : "실패")}");
+            Verdict.Say(Tag, message, passed);
         }
     }
 }

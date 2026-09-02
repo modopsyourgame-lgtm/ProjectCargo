@@ -84,57 +84,24 @@ namespace ProjectCargo.VoyageEditor
         private static int failureLines;
 
         /// <summary>
-        /// 판정 줄 수. <b>낱말이 아니라 자리로 센다</b> — <see cref="VerdictMark"/>를 보라.
+        /// 검사별 판정 수 — <see cref="Verdict.Say"/>가 불린 횟수다.
         ///
         /// 검사가 몇 개를 봤는지가 여기 남는다. 0이면 검사가 대상에 닿지 않은 것이다 —
         /// 실제로 인자가 안 넘어가 Unity가 아무것도 안 하고 종료 0을 낸 적이 있고,
         /// 그때 22개가 7초 만에 "전부 통과"로 보였다. 통과는 결과가 아니라 주장이라,
         /// 그 주장이 대상에 닿았다는 증거가 함께 있어야 한다.
-        /// </summary>
-        private static int verdictLines;
-
-        /// <summary>
-        /// 검사별 <see cref="Verdict.Say"/> 호출 수. <b>낱말이 아니라 호출로 센 판정 수다.</b>
         ///
-        /// 위의 <see cref="verdictLines"/>와 나란히 찍는다. 두 수의 차이가 곧 남은 일이며,
-        /// 차이가 0이 되면 세는 자를 이쪽으로 바꾼다 — 그 전에 바꾸면 아직 안 옮긴 검사의
-        /// 판정이 통째로 사라져 "판정 없음" 장치가 옮기는 일 자체를 막는다.
+        /// <b>새 검사가 Verdict.Say 를 안 쓰면 여기서 0이 되고 "판정 없음"으로 잡힌다.</b>
+        /// 그게 지금 이 구조의 강제력이다 — 낱말로 셀 때는 아무 줄에나 "통과"를 적으면
+        /// 세어졌으므로 강제가 없었다.
+        ///
+        /// <b>무는지 실제로 확인했다.</b> SeaFollowCheck 의 판정 둘을 옛 방식으로 되돌려
+        /// 돌려 봤더니, 로그에는 "… / 통과"가 두 줄 찍혔는데도 이렇게 나왔다:
+        /// <code>SeaFollowCheck  판정 없음 — 대상에 닿지 않았다  판정 0줄</code>
+        /// 옛 규칙이었으면 판정 2줄에 "통과"로 읽혔을 자리다.
         /// </summary>
         private static readonly Dictionary<string, int> structuredVerdicts =
             new Dictionary<string, int>();
-
-        /// <summary>
-        /// 판정을 가르는 자리. <b>낱말이 어디에 있느냐로 센다.</b>
-        ///
-        /// ── 왜 "통과가 들어 있으면"이 아닌가 ────────────────────────
-        ///
-        /// 2026-09-02에 같은 뿌리에서 두 가지가 한꺼번에 드러났다.
-        ///
-        ///   ContractCheck — "목표 대조 — 총 10분 안팎 <b>통과</b> / 전투 4~5분 벗어남"이
-        ///        판정 한 줄로 세어지고 있었다. 판정이 아니라 측정 문구인데, 셋 중 하나가
-        ///        목표에 들면 "통과"라는 낱말이 우연히 들어갔다. 셋 다 벗어나자 그 낱말이
-        ///        사라져 <b>판정 0개</b>가 됐다 — 검사는 그대로 돌고 있었는데도.
-        ///
-        ///   SceneReferenceCheck — 빈 참조 2건을 <b>제대로 찾고도</b> "확인 필요"라고 적어
-        ///        판정으로 안 세어졌다. 잡은 것이 안 잡은 것처럼 보였다.
-        ///
-        /// 그리고 이 저장소에서 <b>통과는 도메인 낱말이기도 하다</b> —
-        /// "구역 통과 1,971 km"의 통과는 판정이 아니라 지나간 거리다.
-        /// DangerZoneCheck를 전부 <see cref="Verdict.Say"/>로 옮긴 뒤 재 보니
-        /// <b>판정 45줄 중 16줄</b>이 그런 줄이었다 — 자리 규칙으로도 안 걸러진다.
-        /// " / "를 도메인 문구가 이미 쓰고 있기 때문이다 ("... km / 통과 1,971 km").
-        ///
-        /// 그래서 낱말이 <b>" / " 뒤에</b> 올 때만 판정으로 센다. 그 자리는 우연히 채워지지 않는다.
-        /// 검사가 판정을 낼 때는 줄 끝을 <c>" / 통과"</c> 또는 <c>" / 실패"</c>로 맺는다
-        /// (뒤에 괄호로 이유를 붙이는 것은 괜찮다).
-        ///
-        /// <b>이건 아직 절반이다.</b> 자리를 정해 두었을 뿐 강제하지는 못하고,
-        /// 위에서 봤듯 자리 규칙만으로는 도메인 낱말도 못 거른다.
-        /// 끝은 <see cref="Verdict.Count"/>로 세는 것이다 — 낱말을 아예 안 보는 자.
-        /// 그러려면 33개 검사를 다 옮겨야 한다. 하나만 옮긴 채로 자를 바꾸면
-        /// 나머지 32개가 "판정 없음"으로 잡혀 옮기는 일 자체가 막힌다.
-        /// </summary>
-        private const string VerdictMark = " / ";
 
         [MenuItem("Tools/Voyage/Run All Checks")]
         public static void Run()
@@ -225,7 +192,6 @@ namespace ProjectCargo.VoyageEditor
                     }
 
                     int failuresBefore = failureLines;
-                    int verdictsBefore = verdictLines;
                     Verdict.Reset();
                     string error = null;
 
@@ -247,8 +213,7 @@ namespace ProjectCargo.VoyageEditor
                     clock.Stop();
 
                     structuredVerdicts[name] = Verdict.Count;
-                    results.Add((name, failureLines - failuresBefore,
-                                 Verdicts(Verdict.Count, verdictLines - verdictsBefore),
+                    results.Add((name, failureLines - failuresBefore, Verdict.Count,
                                  clock.Elapsed.TotalSeconds, error));
                 }
 
@@ -281,15 +246,16 @@ namespace ProjectCargo.VoyageEditor
         private static (string, int, int, double, string) RosterResult()
         {
             int failuresBefore = failureLines;
-            int verdictsBefore = verdictLines;
+            Verdict.Reset();
             var clock = System.Diagnostics.Stopwatch.StartNew();
 
             Debug.Log("[전체검증] ── CheckRosterCheck ──");
             CheckRosterCheck.Run();
             clock.Stop();
+            structuredVerdicts["CheckRosterCheck"] = Verdict.Count;
 
             return ("CheckRosterCheck", failureLines - failuresBefore,
-                    verdictLines - verdictsBefore, clock.Elapsed.TotalSeconds, null);
+                    Verdict.Count, clock.Elapsed.TotalSeconds, null);
         }
 
         /// <summary>
@@ -301,12 +267,13 @@ namespace ProjectCargo.VoyageEditor
         /// </summary>
         private static (string, int, int, double, string) BalanceStampResult()
         {
+            Verdict.Reset();
             var clock = System.Diagnostics.Stopwatch.StartNew();
             bool fresh = BalanceChecks.StampMatches(out string detail);
             clock.Stop();
 
-            Debug.Log($"[전체검증] 균형 도장 — {(fresh ? "지금 내용과 맞는다" : detail)} / " +
-                      $"{(fresh ? "통과" : "실패")}");
+            Verdict.Say(Tag, $"균형 도장 — {(fresh ? "지금 내용과 맞는다" : detail)}", fresh);
+            structuredVerdicts["BalanceStamp"] = Verdict.Count;
 
             if (!fresh)
             {
@@ -319,35 +286,7 @@ namespace ProjectCargo.VoyageEditor
                 Debug.Log($"[전체검증] 마지막 균형 검증 기록 —\n{BalanceChecks.StampNotes()}");
             }
 
-            return ("BalanceStamp", fresh ? 0 : 1, 1, clock.Elapsed.TotalSeconds, null);
-        }
-
-        /// <summary>
-        /// 검사 하나의 판정 수. <b>구조로 낸 것이 하나라도 있으면 구조로만 센다.</b>
-        ///
-        /// ── 왜 섞어 쓰는가 ────────────────────────────────────────
-        ///
-        /// 33개 검사를 한 번에 다 옮길 수는 없다. 그렇다고 다 옮길 때까지 낱말로만 세면,
-        /// 옮긴 검사에서도 도메인 낱말이 계속 판정 행세를 한다 —
-        /// DangerZoneCheck를 전부 옮긴 뒤에도 45줄 중 <b>16줄</b>이 그랬다.
-        /// "덮개 Singapore–Colombo 2,948 km / 통과 1,971 km"의 통과는 지나간 거리다.
-        /// 자리 규칙(" / " 뒤)으로도 안 걸린다 — 측정 문구가 이미 " / "를 칸막이로 쓴다.
-        ///
-        /// 그래서 옮긴 검사는 옮긴 즉시 정확해지고, 안 옮긴 검사는 하던 대로 센다.
-        ///
-        /// ── 규칙: 한 검사는 한 번에 다 옮긴다 ──────────────────────
-        ///
-        /// <b>반쯤 옮기면 안 된다.</b> 구조 판정이 하나라도 생기는 순간 이 자리가 낱말을
-        /// 통째로 버리므로, 아직 안 옮긴 판정이 수에서 전부 사라진다.
-        /// 판정 19줄짜리 검사에서 3줄만 옮기면 19 → 3이 되고,
-        /// <see cref="VerdictFloorFraction"/> 문턱에 걸려 실패로 잡힌다.
-        ///
-        /// <b>그건 맞는 동작이다</b> — 실제로 17줄이 안 세어지고 있으니까.
-        /// 장치를 피하려고 문턱을 낮추지 말고, 그 검사를 마저 옮겨라.
-        /// </summary>
-        private static int Verdicts(int structured, int worded)
-        {
-            return structured > 0 ? structured : worded;
+            return ("BalanceStamp", fresh ? 0 : 1, Verdict.Count, clock.Elapsed.TotalSeconds, null);
         }
 
         /// <summary>
@@ -362,11 +301,11 @@ namespace ProjectCargo.VoyageEditor
                 return;
             }
 
-            if (condition.Contains(VerdictMark + "통과") || condition.Contains(VerdictMark + "실패"))
-            {
-                verdictLines++;
-            }
-
+            // <b>실패 줄은 아직 낱말로 센다.</b> 판정 수는 구조로 옮겼지만 이쪽은 안 옮겼다.
+            // 그래서 <see cref="Verdict.Say"/>의 설명에 "실패"를 쓰면 통과한 판정이
+            // 실패로 세어진다 — 실제로 한 번 밟았다. 거기서 막고 있다.
+            // 다음 차례는 이 자리다: 실패도 Verdict.Say(passed: false) 에서 세면
+            // 낱말을 아예 안 보게 된다. 지금 실패 57줄 중 얼마가 판정에서 오는지 먼저 잴 것.
             if (condition.Contains("실패") && !condition.Contains("실패 0건"))
             {
                 failureLines++;
@@ -396,10 +335,13 @@ namespace ProjectCargo.VoyageEditor
         /// 규칙이 바뀌면 옛 기준선은 <b>다른 자로 잰 수</b>라 견줄 수 없다.
         /// 그대로 두면 전부 "줄어들었다"로 잡혀 진짜 끊김이 그 안에 묻힌다.
         /// </summary>
+        /// <summary>로그 이름표. 판정 문구는 <see cref="Verdict.Say"/>가 맺는다.</summary>
+        private const string Tag = "전체검증";
+
         /// <summary>기준선 줄에 붙는 표. 그 검사가 <see cref="Verdict.Say"/>로 옮겨졌다는 뜻.</summary>
         private const string StructuredMark = "구조";
 
-        private const string VerdictRuleTag = "규칙: \" / 통과\" 또는 \" / 실패\"로 맺는 줄만 센다 (v2)";
+        private const string VerdictRuleTag = "규칙: Verdict.Say 가 불린 횟수를 센다 — 낱말은 안 본다 (v3)";
 
         /// <summary>
         /// <b>판정 수가 줄어든 검사가 있는가.</b>
@@ -541,7 +483,6 @@ namespace ProjectCargo.VoyageEditor
             int failedChecks = 0;
             int totalFailures = 0;
             int totalVerdicts = 0;
-            int totalStructured = 0;
             double totalSeconds = 0f;
             int silent = 0;
 
@@ -567,16 +508,8 @@ namespace ProjectCargo.VoyageEditor
                     : !reached ? "판정 없음 — 대상에 닿지 않았다"
                     : failures > 0 ? $"실패 {failures}줄" : "통과";
 
-                structuredVerdicts.TryGetValue(name, out int structured);
-                totalStructured += structured;
-
-                // 구조로 옮긴 검사는 그렇다고 적어 둔다. 안 적으면 수가 왜 달라졌는지 안 보인다.
-                string counted = structured > 0
-                    ? $"판정 {verdicts,3}줄 (구조)"
-                    : $"판정 {verdicts,3}줄";
-
                 Debug.Log($"[전체검증]   {name,-24} {verdict,-32} " +
-                          $"{counted,-22} / {seconds,6:F1}초");
+                          $"판정 {verdicts,3}줄 / {seconds,6:F1}초");
             }
 
             // 판정 수가 <b>줄어든</b> 검사를 잡는다. 0개는 위에서 이미 잡히지만,
@@ -584,16 +517,6 @@ namespace ProjectCargo.VoyageEditor
             if (!partial_run)
             {
                 CheckVerdictCounts(results);
-            }
-
-            // 판정을 낱말에서 구조로 옮기는 일이 어디까지 왔는지. 차이가 0이 되면
-            // 세는 자를 Verdict.Count 로 바꾸고 이 줄을 지운다.
-            if (!partial_run && totalStructured > 0)
-            {
-                int worded = totalVerdicts - totalStructured;
-                Debug.Log($"[전체검증] 판정을 구조로 옮기는 중 — 구조 {totalStructured}줄 / " +
-                          $"아직 낱말 {worded}줄 (합계 {totalVerdicts}). " +
-                          "낱말이 0이 되면 세는 자를 Verdict.Count 로 바꾸고 이 줄을 지운다");
             }
 
             // "전부 통과"라는 말 옆에 균형을 안 봤다는 사실을 붙여 둔다.

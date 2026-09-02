@@ -18,6 +18,9 @@ namespace ProjectCargo.VoyageEditor
     /// </summary>
     public static class ContractDataCheck
     {
+        /// <summary>로그 이름표. 판정 문구는 <see cref="Verdict.Say"/>가 맺는다.</summary>
+        private const string Tag = "계약자료";
+
         private const string VoyageScenePath = "Assets/Scenes/Voyage.unity";
 
         /// <summary>분리 확인에 쓸 가상의 계약. 실제 화물 값과 겹치지 않는 값을 골랐다.</summary>
@@ -184,7 +187,7 @@ namespace ProjectCargo.VoyageEditor
                 failures++;
             }
 
-            Debug.Log($"[계약자료] {message} / {(passed ? "통과" : "실패")}");
+            Verdict.Say(Tag, message, passed);
         }
     }
 }

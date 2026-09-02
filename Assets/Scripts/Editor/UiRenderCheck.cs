@@ -34,6 +34,9 @@ namespace ProjectCargo.VoyageEditor
     /// </summary>
     public static class UiRenderCheck
     {
+        /// <summary>로그 이름표. 판정 문구는 <see cref="Verdict.Say"/>가 맺는다.</summary>
+        private const string Tag = "화면그리기";
+
         private const string VoyageScenePath = "Assets/Scenes/Voyage.unity";
 
         /// <summary>겹침으로 칠 최소 넓이 비율. 모서리가 1px 스치는 것까지 세지 않는다.</summary>
@@ -420,7 +423,7 @@ namespace ProjectCargo.VoyageEditor
                 failures++;
             }
 
-            Debug.Log($"[화면그리기] {message} / {(passed ? "통과" : "실패")}");
+            Verdict.Say(Tag, message, passed);
         }
     }
 }

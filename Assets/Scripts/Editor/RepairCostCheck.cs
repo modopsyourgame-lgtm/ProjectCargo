@@ -30,6 +30,9 @@ namespace ProjectCargo.VoyageEditor
     /// </summary>
     public static class RepairCostCheck
     {
+        /// <summary>로그 이름표. 판정 문구는 <see cref="Verdict.Say"/>가 맺는다.</summary>
+        private const string Tag = "수리비";
+
         private const string VoyageScenePath = "Assets/Scenes/Voyage.unity";
 
         /// <summary>뽑기 표본. 칸별 평균을 보려면 한 항구당 이 정도는 돌려야 값이 안 흔들린다.</summary>
@@ -245,7 +248,7 @@ namespace ProjectCargo.VoyageEditor
                 failures++;
             }
 
-            Debug.Log($"[수리비] {message} / {(passed ? "통과" : "실패")}");
+            Verdict.Say(Tag, message, passed);
         }
     }
 }

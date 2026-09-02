@@ -19,6 +19,9 @@ namespace ProjectCargo.VoyageEditor
     /// </summary>
     public static class ContractDrawCheck
     {
+        /// <summary>로그 이름표. 판정 문구는 <see cref="Verdict.Say"/>가 맺는다.</summary>
+        private const string Tag = "계약뽑기";
+
         private const string VoyageScenePath = "Assets/Scenes/Voyage.unity";
 
         /// <summary>집계 횟수. 무작위 칸이 두 후보를 오가므로 이 정도면 양쪽이 다 나온다.</summary>
@@ -331,7 +334,7 @@ namespace ProjectCargo.VoyageEditor
                 failures++;
             }
 
-            Debug.Log($"[계약뽑기] {message} / {(passed ? "통과" : "실패")}");
+            Verdict.Say(Tag, message, passed);
         }
     }
 }

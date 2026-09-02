@@ -21,6 +21,9 @@ namespace ProjectCargo.VoyageEditor
     /// </summary>
     public static class PlayCheckStampCheck
     {
+        /// <summary>로그 이름표. 판정 문구는 <see cref="Verdict.Say"/>가 맺는다.</summary>
+        private const string Tag = "창검사도장";
+
         /// <summary>
         /// 창 전용 검사와 그것이 닿는 파일들.
         ///
@@ -110,7 +113,7 @@ namespace ProjectCargo.VoyageEditor
                 failures++;
             }
 
-            Debug.Log($"[창검사도장] {message} / {(passed ? "통과" : "실패")}");
+            Verdict.Say(Tag, message, passed);
         }
     }
 }

@@ -19,6 +19,9 @@ namespace ProjectCargo.VoyageEditor
     /// </summary>
     public static class ContractSelectCheck
     {
+        /// <summary>로그 이름표. 판정 문구는 <see cref="Verdict.Say"/>가 맺는다.</summary>
+        private const string Tag = "계약선택";
+
         private const string VoyageScenePath = "Assets/Scenes/Voyage.unity";
 
         /// <summary>입력 유예를 넘기려고 넣는 시간. 뜬 직후의 클릭은 무시되어야 한다.</summary>
@@ -460,7 +463,7 @@ namespace ProjectCargo.VoyageEditor
                 failures++;
             }
 
-            Debug.Log($"[계약선택] {message} / {(passed ? "통과" : "실패")}");
+            Verdict.Say(Tag, message, passed);
         }
     }
 }

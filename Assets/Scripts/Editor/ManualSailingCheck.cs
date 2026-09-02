@@ -63,7 +63,7 @@ namespace ProjectCargo.VoyageEditor
         /// <summary>판정 한 줄. 다른 검사와 같은 모양으로 남긴다.</summary>
         private static void Report(string message, bool passed)
         {
-            Verdict.Say(Tag, $"{message}", passed);
+            Verdict.Say(Tag, message, passed);
         }
 
         /// <summary>

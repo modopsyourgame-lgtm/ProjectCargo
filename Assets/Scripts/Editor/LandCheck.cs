@@ -29,6 +29,9 @@ namespace ProjectCargo.VoyageEditor
     /// </summary>
     public static class LandCheck
     {
+        /// <summary>로그 이름표. 판정 문구는 <see cref="Verdict.Say"/>가 맺는다.</summary>
+        private const string Tag = "육지";
+
         private const string VoyageScenePath = "Assets/Scenes/Voyage.unity";
 
         /// <summary>항구 링 반지름 (unit). 링이 육지에 물리는지 보는 기준이다.</summary>
@@ -449,7 +452,7 @@ namespace ProjectCargo.VoyageEditor
                 failures++;
             }
 
-            Debug.Log($"[육지] {message} / {(passed ? "통과" : "실패")}");
+            Verdict.Say(Tag, message, passed);
         }
         /// <summary>
         /// <b>어떤 조작으로도 배와 항로가 육지나 지도 밖에 못 간다.</b>
