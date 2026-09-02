@@ -15,6 +15,8 @@ namespace ProjectCargo.VoyageEditor
     /// </summary>
     public static class VoyageSimulationCheck
     {
+        /// <summary>로그 이름표. 판정 문구는 <see cref="Verdict.Say"/>가 맺는다.</summary>
+        private const string Tag = "시뮬";
         private const string ScenePath = "Assets/Scenes/Voyage.unity";
         private const float FixedStep = 1f / 60f;
         // 1x 완주가 2709초라 넉넉히 잡는다. 1/60초 스텝이라도 반복 자체는 순식간이다.
@@ -191,23 +193,28 @@ namespace ProjectCargo.VoyageEditor
                               && firedAtProgress.Select((p, i) => Mathf.Abs(p - scheduler.triggerProgress[i]))
                                                 .All(diff => diff < 0.001f);
 
-            Debug.Log($"[시뮬] 전투 발동 {combatsSeen}회 (기대 {scheduler.triggerProgress.Length}회) / " +
-                      $"발동 자리 {progressText} / {(countOk && progressOk ? "통과" : "실패")}");
-            Debug.Log($"[시뮬] 전투 중 항해 정지 — 30초 흘린 뒤 진행도 변화 {driftText} unit / " +
-                      $"{(pauseOk ? "통과" : "실패")}");
-            Debug.Log($"[시뮬] 전투 종료 후 상태 — Phase {session.Phase} / 시작 {session.CombatsStarted}회 / " +
-                      $"종료 {session.CombatsFinished}회 / 배 정지 플래그 {ship.IsPaused} / " +
-                      $"{(session.Phase == VoyagePhase.Sailing && !ship.IsPaused && session.CombatsStarted == session.CombatsFinished ? "통과" : "실패")}");
-            Debug.Log($"[시뮬] 정박 도달 {ship.IsDocked} / 최종 진행도 {ship.TraveledDistance:F1} unit " +
-                      $"(항로 {route.Distance:F1}) / {(ship.IsDocked ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"전투 발동 {combatsSeen}회 (기대 {scheduler.triggerProgress.Length}회) / " +
+                $"발동 자리 {progressText}",
+                countOk && progressOk);
+            Verdict.Say(Tag, $"전투 중 항해 정지 — 30초 흘린 뒤 진행도 변화 {driftText} unit", pauseOk);
+            Verdict.Say(Tag,
+                $"전투 종료 후 상태 — Phase {session.Phase} / 시작 {session.CombatsStarted}회 / " +
+                $"종료 {session.CombatsFinished}회 / 배 정지 플래그 {ship.IsPaused}",
+                session.Phase == VoyagePhase.Sailing && !ship.IsPaused && session.CombatsStarted == session.CombatsFinished);
+            Verdict.Say(Tag,
+                $"정박 도달 {ship.IsDocked} / 최종 진행도 {ship.TraveledDistance:F1} unit " +
+                $"(항로 {route.Distance:F1})",
+                ship.IsDocked);
 
             // 중복 진입이 막히는지 확인한다.
             session.BeginCombat("중복 진입 검증");
             VoyagePhase afterFirst = session.Phase;
             session.BeginCombat("중복 진입 검증 2회차");
-            Debug.Log($"[시뮬] 중복 진입 차단 — 1회차 후 {afterFirst} / 2회차 후 {session.Phase} / " +
-                      $"시작 횟수 {session.CombatsStarted} / " +
-                      $"{(session.CombatsStarted == scheduler.triggerProgress.Length + 1 ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"중복 진입 차단 — 1회차 후 {afterFirst} / 2회차 후 {session.Phase} / " +
+                $"시작 횟수 {session.CombatsStarted}",
+                session.CombatsStarted == scheduler.triggerProgress.Length + 1);
             session.EndCombat("정리");
 
             session.instantTransitions = originalLoadFlag;
@@ -232,8 +239,7 @@ namespace ProjectCargo.VoyageEditor
             hub.RaiseEvent("훅 검증");
             float after = accelerator.Multiplier;
 
-            Debug.Log($"[시뮬] 이벤트 훅 — {before:0.#}x → {after:0.#}x / " +
-                      $"{(Mathf.Approximately(after, 1f) ? "통과" : "실패")}");
+            Verdict.Say(Tag, $"이벤트 훅 — {before:0.#}x → {after:0.#}x", Mathf.Approximately(after, 1f));
         }
 
         /// <summary>
@@ -259,9 +265,11 @@ namespace ProjectCargo.VoyageEditor
             controller.ZoomAtViewport(cursor, -controller.stepPerNotch);
             Vector3 anchorAfter = controller.ViewportToGround(cursor);
             float anchorDrift = Vector3.Distance(anchorBefore, anchorAfter);
-            Debug.Log($"[시뮬] 커서 기준 줌 — 기준점 {anchorBefore.x:F2},{anchorBefore.z:F2} → " +
-                      $"{anchorAfter.x:F2},{anchorAfter.z:F2} / 드리프트 {anchorDrift:F5} unit / " +
-                      $"{(anchorDrift < 0.001f ? "통과" : "실패")} (size {camera.orthographicSize:F0})");
+            Verdict.Say(Tag,
+                $"커서 기준 줌 — 기준점 {anchorBefore.x:F2},{anchorBefore.z:F2} → " +
+                $"{anchorAfter.x:F2},{anchorAfter.z:F2} / 드리프트 {anchorDrift:F5} unit",
+                anchorDrift < 0.001f,
+                $"size {camera.orthographicSize:F0}");
 
             // 경계 클램프: 오른쪽 끝으로 크게 밀어도 시야가 지도 밖으로 못 나가야 한다.
             controller.FocusRoute();
@@ -274,16 +282,18 @@ namespace ProjectCargo.VoyageEditor
             Vector3 clamped = camera.transform.position;
             float right = clamped.x + halfWidth;
             float top = clamped.z + halfHeight;
-            Debug.Log($"[시뮬] 패닝 경계 — 카메라 {clamped.x:F1},{clamped.z:F1} / " +
-                      $"시야 오른쪽 끝 {right:F1} 위쪽 끝 {top:F1} / 지도 경계 {mapEdge:F0} / " +
-                      $"{(right <= mapEdge + 0.01f && top <= mapEdge + 0.01f ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"패닝 경계 — 카메라 {clamped.x:F1},{clamped.z:F1} / " +
+                $"시야 오른쪽 끝 {right:F1} 위쪽 끝 {top:F1} / 지도 경계 {mapEdge:F0}",
+                right <= mapEdge + 0.01f && top <= mapEdge + 0.01f);
 
             // 줌 아웃으로 시야가 지도보다 커지면 클램프 대신 중앙 정렬이어야 한다.
             controller.ZoomAtViewport(new Vector2(0.5f, 0.5f), controller.maxSize * 2f);
             Vector3 centered = camera.transform.position;
-            Debug.Log($"[시뮬] 최대 줌아웃 중앙 정렬 — 카메라 {centered.x:F2},{centered.z:F2} / " +
-                      $"size {camera.orthographicSize:F0} / " +
-                      $"{(Mathf.Abs(centered.x) < 0.001f && Mathf.Abs(centered.z) < 0.001f ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"최대 줌아웃 중앙 정렬 — 카메라 {centered.x:F2},{centered.z:F2} / " +
+                $"size {camera.orthographicSize:F0}",
+                Mathf.Abs(centered.x) < 0.001f && Mathf.Abs(centered.z) < 0.001f);
 
             // F 리셋: 항로 양 끝이 모두 시야 안에 들어와야 한다.
             controller.FocusRoute();
@@ -294,8 +304,10 @@ namespace ProjectCargo.VoyageEditor
 
             bool startVisible = IsInside(route.StartPoint, position, halfWidth, halfHeight);
             bool endVisible = IsInside(route.EndPoint, position, halfWidth, halfHeight);
-            Debug.Log($"[시뮬] F 리셋 — 카메라 {position.x:F1},{position.z:F1} / size {halfHeight:F1} / " +
-                      $"양 끝 항구 시야 포함: {(startVisible && endVisible ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"F 리셋 — 카메라 {position.x:F1},{position.z:F1} / size {halfHeight:F1} / " +
+                "양 끝 항구 시야 포함: ",
+                startVisible && endVisible);
         }
 
         private static bool IsInside(Vector3 point, Vector3 cameraPosition, float halfWidth, float halfHeight)
@@ -348,10 +360,11 @@ namespace ProjectCargo.VoyageEditor
             // 항구 링 반경 52.4 unit의 2%다.
             float tolerance = FixedStep * ship.baseSpeed * expectedMultiplier + 2f;
 
-            Debug.Log($"[시뮬] {expectedMultiplier}x 도착 — 경과 {ship.ElapsedVoyageTime:F2}초 " +
-                      $"(기대 {expectedSeconds:F2}초, 오차 {error:F3}초) / " +
-                      $"도착 좌표 오차 {positionError:F4} unit / 남은 거리 {ship.RemainingDistance:F4} / " +
-                      $"{(error <= FixedStep + 0.001f && positionError <= tolerance ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"{expectedMultiplier}x 도착 — 경과 {ship.ElapsedVoyageTime:F2}초 " +
+                $"(기대 {expectedSeconds:F2}초, 오차 {error:F3}초) / " +
+                $"도착 좌표 오차 {positionError:F4} unit / 남은 거리 {ship.RemainingDistance:F4}",
+                error <= FixedStep + 0.001f && positionError <= tolerance);
         }
 
         /// <summary>HUD 본문 서식이 깨지지 않는지 항해 중간 시점에서 확인한다.</summary>
@@ -430,7 +443,7 @@ namespace ProjectCargo.VoyageEditor
             Vector3 actual = later[0];
             float drift = Vector3.Distance(expected, actual);
 
-            Debug.Log($"[시뮬] 점선 위상 고정 — 드리프트 {drift:F5} unit / {(drift < 0.001f ? "통과" : "실패")}");
+            Verdict.Say(Tag, $"점선 위상 고정 — 드리프트 {drift:F5} unit", drift < 0.001f);
         }
     }
 }

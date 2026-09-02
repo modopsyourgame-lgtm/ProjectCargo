@@ -15,6 +15,8 @@ namespace ProjectCargo.VoyageEditor
     /// </summary>
     public static class ManualSailingCheck
     {
+        /// <summary>로그 이름표. 판정 문구는 <see cref="Verdict.Say"/>가 맺는다.</summary>
+        private const string Tag = "수동검증";
         private const string VoyageScenePath = "Assets/Scenes/Voyage.unity";
         private const string SeaScenePath = "Assets/Scenes/Sea.unity";
         private const float FixedStep = 1f / 60f;
@@ -61,7 +63,7 @@ namespace ProjectCargo.VoyageEditor
         /// <summary>판정 한 줄. 다른 검사와 같은 모양으로 남긴다.</summary>
         private static void Report(string message, bool passed)
         {
-            Debug.Log($"[수동검증] {message} / {(passed ? "통과" : "실패")}");
+            Verdict.Say(Tag, $"{message}", passed);
         }
 
         /// <summary>
@@ -112,8 +114,7 @@ namespace ProjectCargo.VoyageEditor
                 if (error > worst) { worst = error; worstAt = target; }
             }
 
-            Debug.Log($"[수동검증] 진행도 회귀 — 101개 지점 최대 오차 {worst:F6} ({worstAt:F0} unit) / " +
-                      $"{(worst < 0.001f ? "통과" : "실패")}");
+            Verdict.Say(Tag, $"진행도 회귀 — 101개 지점 최대 오차 {worst:F6} ({worstAt:F0} unit)", worst < 0.001f);
 
             // 폴리라인에서도 뜻이 유지되는지. 값은 달라도 단조증가여야 한다.
             //
@@ -169,10 +170,11 @@ namespace ProjectCargo.VoyageEditor
             float sailed = ship.TotalSailedDistance;
             bool passed = ship.IsDocked && ship.Progress > 0.99f && worstDip < 0.02f;
 
-            Debug.Log($"[수동검증] 폴리라인 진행도 — 도착 {ship.IsDocked} / 진행도 {ship.Progress:F3} / " +
-                      $"최대 후퇴 {worstDip:F4} (한계 0.02) / " +
-                      $"계획 {planned:F0} → 실제 {sailed:F0} unit (+{sailed - planned:F0}, 조타로 크게 돈 몫) / " +
-                      $"{(passed ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"폴리라인 진행도 — 도착 {ship.IsDocked} / 진행도 {ship.Progress:F3} / " +
+                $"최대 후퇴 {worstDip:F4} (한계 0.02) / " +
+                $"계획 {planned:F0} → 실제 {sailed:F0} unit (+{sailed - planned:F0}, 조타로 크게 돈 몫)",
+                passed);
 
             route.ClearWaypoints();
         }
@@ -208,16 +210,19 @@ namespace ProjectCargo.VoyageEditor
             bool manual = ship.IsManual;
             bool stayedPut = Vector3.Distance(positionBefore, ship.transform.position) < 0.01f;
 
-            Debug.Log($"[수동검증] A/D 즉시 전환 — 경유점 {waypointsBefore} → {route.waypoints.Count} " +
-                      $"(지워지면 안 된다) / " +
-                      $"배속 {speedBefore:0.#}x → {accelerator.Multiplier:0.#}x / " +
-                      $"수동 {manual} / 배 위치 유지 {stayedPut} / " +
-                      $"{(kept && slowed && manual && stayedPut ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"A/D 즉시 전환 — 경유점 {waypointsBefore} → {route.waypoints.Count} " +
+                "(지워지면 안 된다) / " +
+                $"배속 {speedBefore:0.#}x → {accelerator.Multiplier:0.#}x / " +
+                $"수동 {manual} / 배 위치 유지 {stayedPut}",
+                kept && slowed && manual && stayedPut);
 
             // 손을 떼도 자동으로 돌아오지 않는다.
             ship.Advance(1f);
-            Debug.Log($"[수동검증] 손을 뗀 뒤 — 여전히 수동 {ship.IsManual} / " +
-                      $"{(ship.IsManual ? "통과" : "실패 — 자동으로 돌아가 버린다")}");
+            Verdict.Say(Tag,
+                $"손을 뗀 뒤 — 여전히 수동 {ship.IsManual}",
+                ship.IsManual,
+                "여기서 어긋나면 손을 떼는 순간 자동으로 돌아가 버린다는 뜻이다");
         }
 
         /// <summary>
@@ -295,14 +300,16 @@ namespace ProjectCargo.VoyageEditor
             float gap = Vector2.Distance(
                 new Vector2(newStart.x, newStart.z), new Vector2(shipPosition.x, shipPosition.z));
 
-            Debug.Log($"[수동검증] 자동 재개 — 항로 시작점 ({newStart.x:F0}, {newStart.z:F0}) / " +
-                      $"배 위치 ({shipPosition.x:F0}, {shipPosition.z:F0}) / 차이 {gap:F2} unit / " +
-                      $"수동 해제 {!ship.IsManual} / 진행도 초기화 {ship.TraveledDistance:F1} / " +
-                      $"{(gap < 0.5f && !ship.IsManual && ship.TraveledDistance < 0.5f ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"자동 재개 — 항로 시작점 ({newStart.x:F0}, {newStart.z:F0}) / " +
+                $"배 위치 ({shipPosition.x:F0}, {shipPosition.z:F0}) / 차이 {gap:F2} unit / " +
+                $"수동 해제 {!ship.IsManual} / 진행도 초기화 {ship.TraveledDistance:F1}",
+                gap < 0.5f && !ship.IsManual && ship.TraveledDistance < 0.5f);
 
-            Debug.Log($"[수동검증] 계약 거리 불변 — {route.ContractDistance:F1} unit " +
-                      $"(항구 사이 직선이라 시작점을 옮겨도 그대로여야 한다) / " +
-                      $"{(Mathf.Abs(route.ContractDistance - 2730.4f) < 1f ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"계약 거리 불변 — {route.ContractDistance:F1} unit " +
+                "(항구 사이 직선이라 시작점을 옮겨도 그대로여야 한다)",
+                Mathf.Abs(route.ContractDistance - 2730.4f) < 1f);
 
             // 새 항로를 끝까지 따라가면 정박해야 한다.
             float guard = 0f;
@@ -312,8 +319,7 @@ namespace ProjectCargo.VoyageEditor
                 guard += FixedStep;
             }
 
-            Debug.Log($"[수동검증] 재개한 항로로 정박 — {ship.IsDocked} ({guard:F0}초) / " +
-                      $"{(ship.IsDocked ? "통과" : "실패")}");
+            Verdict.Say(Tag, $"재개한 항로로 정박 — {ship.IsDocked} ({guard:F0}초)", ship.IsDocked);
         }
 
         /// <summary>수동 상태로 목적지에 다가가면 정박하는지. 항로가 없어도 살아 있어야 한다.</summary>
@@ -359,10 +365,11 @@ namespace ProjectCargo.VoyageEditor
                 guard += FixedStep;
             }
 
-            Debug.Log($"[수동검증] 수동 정박 — {ship.IsDocked} ({guard:F0}초) / " +
-                      $"{route.origin.portName}→{route.destination.portName} (바다뿐인 쌍) / " +
-                      $"목적지까지 {ship.DistanceToDestination:F1} unit (정박 반경 {ship.dockRadius:F1}) / " +
-                      $"{(ship.IsDocked ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"수동 정박 — {ship.IsDocked} ({guard:F0}초) / " +
+                $"{route.origin.portName}→{route.destination.portName} (바다뿐인 쌍) / " +
+                $"목적지까지 {ship.DistanceToDestination:F1} unit (정박 반경 {ship.dockRadius:F1})",
+                ship.IsDocked);
 
             route.origin = savedOrigin;
             route.destination = savedDestination;
@@ -489,9 +496,10 @@ namespace ProjectCargo.VoyageEditor
                 }
             }
 
-            Debug.Log($"[수동검증] 이탈 경고 발동 — {warnedAt:F0}초 / 멀어진 거리 {warnedDistance:F0} unit / " +
-                      $"기준 {sailing.driftSecondsToWarn:F0}초 · {sailing.driftDistanceToWarn:F0} unit / " +
-                      $"{(warnedAt >= sailing.driftSecondsToWarn && warnedDistance >= sailing.driftDistanceToWarn ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"이탈 경고 발동 — {warnedAt:F0}초 / 멀어진 거리 {warnedDistance:F0} unit / " +
+                $"기준 {sailing.driftSecondsToWarn:F0}초 · {sailing.driftDistanceToWarn:F0} unit",
+                warnedAt >= sailing.driftSecondsToWarn && warnedDistance >= sailing.driftDistanceToWarn);
 
             // ③ 목적지 쪽으로 돌리면 사라져야 한다.
             Vector3 toGoal = route.EndPoint - ship.transform.position;
@@ -509,8 +517,9 @@ namespace ProjectCargo.VoyageEditor
                 if (!sailing.IsDrifting) { clearedAt = elapsed; }
             }
 
-            Debug.Log($"[수동검증] 방향 되돌리면 — {(clearedAt < 0f ? "안 사라짐" : $"{clearedAt:F2}초 만에 사라짐")} / " +
-                      $"{(clearedAt >= 0f && clearedAt < 1f ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"방향 되돌리면 — {(clearedAt < 0f ? "안 사라짐" : $"{clearedAt:F2}초 만에 사라짐")}",
+                clearedAt >= 0f && clearedAt < 1f);
 
             // ④ 180도 선회만으로는 뜨면 안 된다. 60초짜리 선회 뒤 곧장 목적지로 간다.
             ship.ResetToStart();
@@ -564,8 +573,7 @@ namespace ProjectCargo.VoyageEditor
                       $"size {map.orthographicSize:F0} / aspect {map.aspect:F2} / " +
                       $"화면 {Screen.width}x{Screen.height}");
 
-            Debug.Log($"[수동검증] 미니맵 마커 — 배가 지도 안일 때 {(marker.IsShowing ? "보임" : "숨김")} / " +
-                      $"{(hiddenOnRoute ? "통과" : "실패")}");
+            Verdict.Say(Tag, $"미니맵 마커 — 배가 지도 안일 때 {(marker.IsShowing ? "보임" : "숨김")}", hiddenOnRoute);
 
             // ② 미니맵 시야 밖으로 옮기면 가장자리에 떠야 한다.
             Rect pixels = minimap.MinimapPixelRect;
@@ -593,9 +601,10 @@ namespace ProjectCargo.VoyageEditor
                 detail.Append($"{testCase.Label} ({at.x:F0},{at.y:F0}) 표시 {marker.IsShowing}  ");
             }
 
-            Debug.Log($"[수동검증] 미니맵 마커 위치 — {detail}/ " +
-                      $"미니맵 영역 x {pixels.x:F0}~{pixels.xMax:F0}, y {pixels.y:F0}~{pixels.yMax:F0} / " +
-                      $"{(allOk ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"미니맵 마커 위치 — {detail}/ " +
+                $"미니맵 영역 x {pixels.x:F0}~{pixels.xMax:F0}, y {pixels.y:F0}~{pixels.yMax:F0}",
+                allOk);
 
             ship.ResetToStart();
         }

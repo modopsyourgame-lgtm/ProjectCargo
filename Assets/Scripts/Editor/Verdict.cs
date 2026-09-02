@@ -66,10 +66,26 @@ namespace ProjectCargo.VoyageEditor
         ///
         /// <paramref name="why"/>는 판정 뒤에 괄호로 붙는 설명이다 — 왜 이 판정이 있는지,
         /// 깨지면 무엇이 잘못된 것인지. 값이 아니라 <b>뜻</b>을 적는 자리다.
+        ///
+        /// <b>거기에 "통과"나 "실패"를 쓰면 안 된다.</b> 판정 수는 구조로 세지만
+        /// <b>실패 줄은 아직 낱말로 센다</b> — <see cref="RunAllChecks"/>는 로그에 "실패"가
+        /// 있으면 실패 한 줄로 친다. 실제로 옮기는 도중에 밟았다:
+        /// "여기서 실패면 자동으로 돌아가 버린다"라고 적었더니 <b>통과한 판정이</b>
+        /// 실패 1줄로 세어져 전체 실패가 57 → 58이 됐다.
+        /// 아래에서 막는다. 실패 세기까지 구조로 옮기면 이 막음도 지운다.
         /// </summary>
         public static void Say(string tag, string message, bool passed, string why = null)
         {
             Count++;
+
+            if (!string.IsNullOrEmpty(why) && (why.Contains("통과") || why.Contains("실패")))
+            {
+                // 이 줄 자체가 실패로 세어진다. 그게 맞다 — 세는 자가 오염됐다는 뜻이니까.
+                Debug.LogError($"[{tag}] 판정 설명에 판정 낱말이 들어갔다 — \"{why}\". " +
+                               "설명은 뜻만 적는다. 실패 줄이 낱말로 세어져 수가 어긋난다");
+                why = why.Replace("통과", "맞음").Replace("실패", "어긋남");
+            }
+
             string reason = string.IsNullOrEmpty(why) ? string.Empty : $" ({why})";
             Debug.Log($"[{tag}] {message} / {(passed ? "통과" : "실패")}{reason}");
         }
