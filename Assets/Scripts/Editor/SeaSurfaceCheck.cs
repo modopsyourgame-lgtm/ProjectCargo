@@ -14,6 +14,8 @@ namespace ProjectCargo.VoyageEditor
     /// </summary>
     public static class SeaSurfaceCheck
     {
+        /// <summary>로그 이름표. 판정 문구는 <see cref="Verdict.Say"/>가 맺는다.</summary>
+        private const string Tag = "수면검증";
         private const int Width = 640;
         private const int Height = 360;
         private const string TargetHex = "#0E2A47";
@@ -55,9 +57,11 @@ namespace ProjectCargo.VoyageEditor
             int count = surface.VertexCount;
             float spacing = surface.span / (surface.verticesPerSide - 1);
 
-            Debug.Log($"[수면검증] 격자 — {surface.verticesPerSide}×{surface.verticesPerSide} = " +
-                      $"{count:N0} 정점 / 폭 {surface.span:F0} m / 간격 {spacing:F2} m / " +
-                      $"{(count <= 10000 ? "통과" : "실패 (1만 초과)")}");
+            Verdict.Say(Tag,
+                $"격자 — {surface.verticesPerSide}×{surface.verticesPerSide} = " +
+                $"{count:N0} 정점 / 폭 {surface.span:F0} m / 간격 {spacing:F2} m",
+                count <= 10000,
+                count <= 10000 ? null : "1만 초과");
         }
 
         /// <summary>실제로 몇 미터나 출렁이는지. 지정한 파고와 맞아야 한다.</summary>
@@ -84,8 +88,9 @@ namespace ProjectCargo.VoyageEditor
             // 시간이 흐르면 같은 자리의 높이가 변해야 한다. 안 변하면 파도가 정지한 것이다.
             float t0 = surface.HeightAt(100f, 100f, 0f);
             float t1 = surface.HeightAt(100f, 100f, 2f);
-            Debug.Log($"[수면검증] 파도가 흐르는가 — (100,100)에서 0초 {t0:F3} m → 2초 {t1:F3} m / " +
-                      $"{(Mathf.Abs(t0 - t1) > 0.05f ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"파도가 흐르는가 — (100,100)에서 0초 {t0:F3} m → 2초 {t1:F3} m",
+                Mathf.Abs(t0 - t1) > 0.05f);
 
             // 격자에 실제로 반영되는지. 메시가 평평하면 화면에는 아무것도 안 나온다.
             surface.Displace(12.3f);
@@ -98,8 +103,10 @@ namespace ProjectCargo.VoyageEditor
                 meshHigh = Mathf.Max(meshHigh, v.y);
             }
 
-            Debug.Log($"[수면검증] 격자 메시 — 골 {meshLow:F2} m ~ 마루 {meshHigh:F2} m / " +
-                      $"{(meshHigh - meshLow > 1f ? "통과" : "실패 (평평하다)")}");
+            Verdict.Say(Tag,
+                $"격자 메시 — 골 {meshLow:F2} m ~ 마루 {meshHigh:F2} m",
+                meshHigh - meshLow > 1f,
+                meshHigh - meshLow > 1f ? null : "평평하다");
         }
 
         /// <summary>
@@ -151,9 +158,10 @@ namespace ProjectCargo.VoyageEditor
                 Mathf.Abs(check.g - target.g),
                 Mathf.Abs(check.b - target.b)) * 255f;
 
-            Debug.Log($"[수면검증] 확인 — albedo #{hex} → 화면 #{ColorUtility.ToHtmlStringRGB(check)} " +
-                      $"(목표 {TargetHex}) / 최대 오차 {error:F1}/255 / " +
-                      $"{(error < 8f ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"확인 — albedo #{hex} → 화면 #{ColorUtility.ToHtmlStringRGB(check)} " +
+                $"(목표 {TargetHex}) / 최대 오차 {error:F1}/255",
+                error < 8f);
             Debug.Log($"[수면검증] ★ SeaAlbedoHex를 \"#{hex}\"로 두면 된다");
         }
 

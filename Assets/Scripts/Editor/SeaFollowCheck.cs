@@ -16,6 +16,9 @@ namespace ProjectCargo.VoyageEditor
     /// </summary>
     public static class SeaFollowCheck
     {
+        /// <summary>로그 이름표. 판정 문구는 <see cref="Verdict.Say"/>가 맺는다.</summary>
+        private const string Tag = "바다검증";
+
         [MenuItem("Tools/Voyage/Run Sea Follow Check")]
         public static void Run()
         {
@@ -30,9 +33,10 @@ namespace ProjectCargo.VoyageEditor
             }
 
             float size = follow.transform.localScale.x * 10f;
-            Debug.Log($"[바다검증] 평면 {size:F0}×{size:F0} m / 따라다니는 대상 " +
-                      $"{(follow.target != null ? follow.target.name : "없음")} / " +
-                      $"{(follow.target == stage.helm.transform ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"평면 {size:F0}×{size:F0} m / 따라다니는 대상 " +
+                $"{(follow.target != null ? follow.target.name : "없음")}",
+                follow.target == stage.helm.transform);
 
             CombatShipController helm = stage.helm;
             stage.BeginCombat();
@@ -57,9 +61,11 @@ namespace ProjectCargo.VoyageEditor
 
             stage.EndCombat();
 
-            Debug.Log($"[바다검증] 300초 최대 타각 항주 — 이동 {travelled:F0} m / " +
-                      $"배가 평면 중심에서 벗어난 최대 거리 {worst:F2} m / " +
-                      $"평면 반경 {size / 2f:F0} m / {(worst < size / 2f ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"300초 최대 타각 항주 — 이동 {travelled:F0} m / " +
+                $"배가 평면 중심에서 벗어난 최대 거리 {worst:F2} m / " +
+                $"평면 반경 {size / 2f:F0} m",
+                worst < size / 2f);
         }
     }
 }

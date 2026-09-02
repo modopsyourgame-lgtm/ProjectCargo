@@ -15,6 +15,8 @@ namespace ProjectCargo.VoyageEditor
     /// </summary>
     public static class StormZoneCheck
     {
+        /// <summary>로그 이름표. 판정 문구는 <see cref="Verdict.Say"/>가 맺는다.</summary>
+        private const string Tag = "폭풍검증";
         private const string VoyageScenePath = "Assets/Scenes/Voyage.unity";
 
         [MenuItem("Tools/Voyage/Run Storm Zone Check")]
@@ -56,8 +58,7 @@ namespace ProjectCargo.VoyageEditor
             }
 
             float inside = storm.InsideDistance;
-            Debug.Log($"[폭풍검증] 직진 시 폭풍 통과 거리 — {inside:F0} km / " +
-                      $"{(inside > 1f ? "통과 (직진하면 지난다)" : "실패")}");
+            Verdict.Say(Tag, $"직진 시 폭풍 통과 거리 — {inside:F0} km", inside > 1f, inside > 1f ? "직진하면 지난다" : null);
 
             // 위험 구역과 겹치는지. 겹치는 자리는 둘 다 겪는 곳이다.
             for (int s = 0; s < storm.circles.Count; s++)
@@ -83,10 +84,12 @@ namespace ProjectCargo.VoyageEditor
             int storms = scheduler.PlannedStorms();
             int pirates = scheduler.PlannedPirates();
 
-            Debug.Log($"[폭풍검증] 직진 — 발동 지점 " +
-                      $"[{string.Join(", ", System.Array.ConvertAll(scheduler.triggerProgress, t => (t * 100f).ToString("F0") + "%"))}] / " +
-                      $"해적 {pirates} · 폭풍 {storms} / " +
-                      $"{(storms == 1 ? "통과 (한 번이 폭풍)" : "실패")}");
+            Verdict.Say(Tag,
+                "직진 — 발동 지점 " +
+                $"[{string.Join(", ", System.Array.ConvertAll(scheduler.triggerProgress, t => (t * 100f).ToString("F0") + "%"))}] / " +
+                $"해적 {pirates} · 폭풍 {storms}",
+                storms == 1,
+                storms == 1 ? "한 번이 폭풍" : null);
             Debug.Log($"[폭풍검증] 직진 문구 — {editor.BuildReadout()}");
 
             // 폭풍만 비켜 간다.
@@ -124,7 +127,7 @@ namespace ProjectCargo.VoyageEditor
 
             if (cheapest == null)
             {
-                Debug.Log("[폭풍검증] 폭풍 우회 — 경유점 하나로는 벗어날 수 없다 / 실패");
+                Verdict.Say(Tag, "폭풍 우회 — 경유점 하나로는 벗어날 수 없다", false);
                 route.ClearWaypoints();
                 return;
             }
@@ -146,8 +149,10 @@ namespace ProjectCargo.VoyageEditor
             Debug.Log($"[폭풍검증] 최소 우회 — 폭풍 통과 {storm.InsideDistance:F0} km / " +
                       $"해적 {piratesAfter} · 폭풍 {stormsAfter} / 총 {totalAfter}회 / " +
                       $"{(stormsAfter == 0 ? "폭풍은 사라졌다" : "폭풍이 남았다")}");
-            Debug.Log($"[폭풍검증] 조우 총량 유지 — {storms + pirates}회 → {totalAfter}회 / " +
-                      $"{(swapped ? "통과 (폭풍이 사라졌고 해적은 줄지 않았다)" : "실패 (해적까지 함께 사라졌다)")}");
+            Verdict.Say(Tag,
+                $"조우 총량 유지 — {storms + pirates}회 → {totalAfter}회",
+                swapped,
+                swapped ? "폭풍이 사라졌고 해적은 줄지 않았다" : "해적까지 함께 사라졌다");
             Debug.Log($"[폭풍검증] 폭풍 우회 문구 — {editor.BuildReadout()}");
 
             float detourCost = route.DetourDistance * 19.8f;
@@ -164,7 +169,7 @@ namespace ProjectCargo.VoyageEditor
             var holder = GameObject.Find("Storm Zones");
             if (holder == null)
             {
-                Debug.Log("[폭풍검증] 표시 — 'Storm Zones' 오브젝트가 없다 / 실패");
+                Verdict.Say(Tag, "표시 — 'Storm Zones' 오브젝트가 없다", false);
                 return;
             }
 
@@ -178,8 +183,7 @@ namespace ProjectCargo.VoyageEditor
                 drawn++;
             }
 
-            Debug.Log($"[폭풍검증] 원판 {drawn}개 (구역 {storm.circles.Count}개) / " +
-                      $"{(drawn == storm.circles.Count ? "통과" : "실패")}");
+            Verdict.Say(Tag, $"원판 {drawn}개 (구역 {storm.circles.Count}개)", drawn == storm.circles.Count);
         }
     }
 }

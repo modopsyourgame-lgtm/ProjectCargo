@@ -22,6 +22,8 @@ namespace ProjectCargo.VoyageEditor
     /// </summary>
     public static class SceneReferenceCheck
     {
+        /// <summary>로그 이름표. 판정 문구는 <see cref="Verdict.Say"/>가 맺는다.</summary>
+        private const string Tag = "참조검증";
         private const string VoyageScenePath = "Assets/Scenes/Voyage.unity";
         private const string SeaScenePath = "Assets/Scenes/Sea.unity";
 
@@ -36,7 +38,7 @@ namespace ProjectCargo.VoyageEditor
             // 판정으로 세는데, 이 문구는 둘 다 아니라서 <b>문제를 찾은 실행이 "판정 없음"으로
             // 세어졌다.</b> 실제로 빈 참조 2건을 제대로 잡고도 요약에는 "대상에 닿지 않았다"로 떴다 —
             // 잡은 것이 안 잡은 것처럼 보이는 자리다.
-            Debug.Log($"[참조검증] 두 씬 합계 빈 참조 {total}건 / {(total == 0 ? "통과" : "실패")}");
+            Verdict.Say(Tag, $"두 씬 합계 빈 참조 {total}건", total == 0);
         }
 
         private static int Scan(string scenePath, OpenSceneMode mode)

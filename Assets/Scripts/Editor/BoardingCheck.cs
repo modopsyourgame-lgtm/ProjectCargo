@@ -62,9 +62,10 @@ namespace ProjectCargo.VoyageEditor
 
             float oneDefender = fill - suppress;
             float twoDefenders = fill - suppress * 2f;
-            Debug.Log($"[승선검증] 설계 의도 확인 — 1명은 늦추기만({oneDefender:+0.0;-0.0}/초), " +
-                      $"2명은 저지({twoDefenders:+0.0;-0.0}/초) / " +
-                      $"{(oneDefender > 0f && twoDefenders < 0f ? "통과" : "실패")}");
+            Verdict.Say("승선검증",
+                $"설계 의도 확인 — 1명은 늦추기만({oneDefender:+0.0;-0.0}/초), " +
+                $"2명은 저지({twoDefenders:+0.0;-0.0}/초)",
+                oneDefender > 0f && twoDefenders < 0f);
         }
 
         /// <summary>보안관 이동 거리·소요 시간과, 그동안 사격이 실제로 멈추는지.</summary>
@@ -125,12 +126,15 @@ namespace ProjectCargo.VoyageEditor
             }
 
             float netDistance = Vector3.Distance(startLocal, responder.transform.localPosition);
-            Debug.Log($"[승선검증] 보안관 이동 — 실제 이동 거리 {pathLength:F1} m를 {travel:F1}초에 " +
-                      $"(설정 {responder.moveSpeed:F0} m/s라 {pathLength / responder.moveSpeed:F1}초 기대) / " +
-                      $"순변위 {netDistance:F1} m / " +
-                      $"{(Mathf.Abs(travel - pathLength / responder.moveSpeed) < 0.5f ? "통과" : "실패")}");
-            Debug.Log($"[승선검증] 이동 중 사격 — {shotsWhileMoving}발 / " +
-                      $"{(shotsWhileMoving == 0 ? "통과" : "실패")} (이동 전까지 {shotsAtStart}발 쏨)");
+            Verdict.Say("승선검증",
+                $"보안관 이동 — 실제 이동 거리 {pathLength:F1} m를 {travel:F1}초에 " +
+                $"(설정 {responder.moveSpeed:F0} m/s라 {pathLength / responder.moveSpeed:F1}초 기대) / " +
+                $"순변위 {netDistance:F1} m",
+                Mathf.Abs(travel - pathLength / responder.moveSpeed) < 0.5f);
+            Verdict.Say("승선검증",
+                $"이동 중 사격 — {shotsWhileMoving}발",
+                shotsWhileMoving == 0,
+                $"이동 전까지 {shotsAtStart}발 쏨");
         }
 
         /// <summary>
@@ -194,12 +198,9 @@ namespace ProjectCargo.VoyageEditor
             bool routedSlow = resolution.IsRouted;
 
             Debug.Log($"[승선검증] 사기 저하 기준 — 전체 {total}척의 {resolution.routFraction * 100f:F0}%는 {threshold}척");
-            Debug.Log($"[승선검증] 경계 ① {threshold}척을 20초 안에 → 도주 발동 {routedAtThreshold} / " +
-                      $"{(routedAtThreshold ? "통과" : "실패")}");
-            Debug.Log($"[승선검증] 경계 ② {threshold - 1}척만 → 도주 {routedBelow} / " +
-                      $"{(!routedBelow ? "통과" : "실패")}");
-            Debug.Log($"[승선검증] 경계 ③ {threshold}척이지만 20초를 넘겨서 → 도주 {routedSlow} / " +
-                      $"{(!routedSlow ? "통과" : "실패")}");
+            Verdict.Say("승선검증", $"경계 ① {threshold}척을 20초 안에 → 도주 발동 {routedAtThreshold}", routedAtThreshold);
+            Verdict.Say("승선검증", $"경계 ② {threshold - 1}척만 → 도주 {routedBelow}", !routedBelow);
+            Verdict.Say("승선검증", $"경계 ③ {threshold}척이지만 20초를 넘겨서 → 도주 {routedSlow}", !routedSlow);
         }
 
         /// <summary>손상 없는 보트를 수동으로 잡는 실측 시간.</summary>
@@ -245,9 +246,10 @@ namespace ProjectCargo.VoyageEditor
             }
 
             float expected = boat.disableDamage * aiming.fireInterval;
-            Debug.Log($"[승선검증] 손상 없는 보트를 수동으로 처리 — {elapsed:F1}초, {aiming.ShotsFired}발 " +
-                      $"(내구 {boat.disableDamage} × 간격 {aiming.fireInterval:F1}초 = {expected:F1}초 기대) / " +
-                      $"{(Mathf.Abs(elapsed - expected) < 1.5f ? "통과" : "실패")}");
+            Verdict.Say("승선검증",
+                $"손상 없는 보트를 수동으로 처리 — {elapsed:F1}초, {aiming.ShotsFired}발 " +
+                $"(내구 {boat.disableDamage} × 간격 {aiming.fireInterval:F1}초 = {expected:F1}초 기대)",
+                Mathf.Abs(elapsed - expected) < 1.5f);
             Debug.Log($"[승선검증] 게이지 100까지 {100f / boarding.fillPerSecond:F0}초 — " +
                       $"수동 처리 {elapsed:F1}초와의 여유 {100f / boarding.fillPerSecond - elapsed:F1}초");
 
@@ -475,8 +477,7 @@ namespace ProjectCargo.VoyageEditor
                 suppressedSum += resolution.SuppressedCount;
             }
 
-            Debug.Log($"[승선검증] 무개입 전투 {trials}판 — 스스로 종료 {finished}판 / " +
-                      $"{(finished == trials ? "통과" : "실패")}");
+            Verdict.Say("승선검증", $"무개입 전투 {trials}판 — 스스로 종료 {finished}판", finished == trials);
             Debug.Log(finished > 0
                 ? $"[승선검증] 평균 소요 {durationSum / finished:F1}초 (편차 {durationMin:F0}~{durationMax:F0}초)"
                 : "[승선검증] 스스로 끝난 판이 없어 소요 시간을 낼 수 없다");

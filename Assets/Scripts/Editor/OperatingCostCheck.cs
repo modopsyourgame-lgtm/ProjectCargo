@@ -45,6 +45,8 @@ namespace ProjectCargo.VoyageEditor
         /// 균형 판정(의도해서 고를 수 있는 최악에서도 남는가)은 실제 항로를 최적화로 찾아야
         /// 해서 느린 쪽(BalanceLeverSweep)에 있다. 여기서는 식만 본다.
         /// </summary>
+        /// <summary>로그 이름표. 판정 문구는 <see cref="Verdict.Say"/>가 맺는다.</summary>
+        private const string Tag = "운항비";
         private static void CheckWhatScalesWithWhat(ContractLedger ledger, VoyageRoute route)
         {
             float contractKm = route.ContractDistance;
@@ -63,8 +65,9 @@ namespace ProjectCargo.VoyageEditor
                       $"늘어난 몫 {ContractLedger.FormatAmount(-grew)} / " +
                       $"연료만 늘었다면 {ContractLedger.FormatAmount(-fuelOnly)}");
 
-            Debug.Log($"[운항비] 돌아가면 연료만 는다 — 연료는 항행 거리 · 인건비는 계약 거리 / " +
-                      $"{(Mathf.Abs(actual - expected) < 1f && Mathf.Abs(grew - fuelOnly) < 1f ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                "돌아가면 연료만 는다 — 연료는 항행 거리 · 인건비는 계약 거리",
+                Mathf.Abs(actual - expected) < 1f && Mathf.Abs(grew - fuelOnly) < 1f);
         }
 
         private const string VoyageScenePath = "Assets/Scenes/Voyage.unity";

@@ -20,6 +20,8 @@ namespace ProjectCargo.VoyageEditor
     /// </summary>
     public static class ContractCheck
     {
+        /// <summary>로그 이름표. 판정 문구는 <see cref="Verdict.Say"/>가 맺는다.</summary>
+        private const string Tag = "계약검증";
         private const float FixedStep = 1f / 60f;
         private const string CombatScenePath = "Assets/Scenes/Sea.unity";
         private const string VoyageScenePath = "Assets/Scenes/Voyage.unity";
@@ -405,16 +407,17 @@ namespace ProjectCargo.VoyageEditor
             // 문구를 "계약이 목표에 든다"로 적으면 <b>"계약을 짧게 만들어라"로 읽힌다.</b>
             // 근거 없는 목표를 상대로 계약을 고치면 잘못된 방향으로 손대게 된다.
             // 지금 실패는 계약이 아니라 <b>목표</b>를 가리켜야 한다.
-            Debug.Log($"[계약검증] 계약 길이 목표값에 근거가 있다 — " +
-                      $"실측 총 {Format(total)} / 전투 {Format(combat)} / 이동 {Format(sail)} " +
-                      $"(목표 9~11분 / 4~5분 / 5~6분) / " +
-                      $"{(totalOk && combatOk && sailOk ? "통과" : "실패")} " +
-                      "(목표값은 2026-08-20 e01e415에서 근거 없이 들어왔다. " +
-                      "전투 4~5분은 <b>처음부터</b> 벗어나 있었다 — 5분 11초. " +
-                      "목표를 정할 때 실제를 한 번도 안 재 봤다는 뜻이다. " +
-                      "5-8에서 정할 것: 한 판이 몇 분이어야 하는가를 " +
-                      "<b>플레이어가 지루해지는 지점</b>에서 재고, 전투 몫은 " +
-                      "약탈 분포가 흔들리지 않는 최소 판수에서 역산할 것)");
+            Verdict.Say(Tag,
+                "계약 길이 목표값에 근거가 있다 — " +
+                $"실측 총 {Format(total)} / 전투 {Format(combat)} / 이동 {Format(sail)} " +
+                "(목표 9~11분 / 4~5분 / 5~6분)",
+                totalOk && combatOk && sailOk,
+                "목표값은 2026-08-20 e01e415에서 근거 없이 들어왔다. " +
+                "전투 4~5분은 <b>처음부터</b> 벗어나 있었다 — 5분 11초. " +
+                "목표를 정할 때 실제를 한 번도 안 재 봤다는 뜻이다. " +
+                "5-8에서 정할 것: 한 판이 몇 분이어야 하는가를 " +
+                "<b>플레이어가 지루해지는 지점</b>에서 재고, 전투 몫은 " +
+                "약탈 분포가 흔들리지 않는 최소 판수에서 역산할 것");
         }
 
         /// <summary>

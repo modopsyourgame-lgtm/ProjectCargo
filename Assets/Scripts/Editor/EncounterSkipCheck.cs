@@ -16,6 +16,8 @@ namespace ProjectCargo.VoyageEditor
     /// </summary>
     public static class EncounterSkipCheck
     {
+        /// <summary>로그 이름표. 판정 문구는 <see cref="Verdict.Say"/>가 맺는다.</summary>
+        private const string Tag = "건너뛰기";
         private const string VoyageScenePath = "Assets/Scenes/Voyage.unity";
 
         [MenuItem("Tools/Voyage/Run Encounter Skip Check")]
@@ -61,8 +63,10 @@ namespace ProjectCargo.VoyageEditor
                 }
             }
 
-            Debug.Log($"[건너뛰기] 등록된 조우 원천 {found.Count}개 — {string.Join(", ", found)} / " +
-                      $"{(found.Count >= 2 ? "통과 (해적과 폭풍이 모두 들어 있다)" : "실패")}");
+            Verdict.Say(Tag,
+                $"등록된 조우 원천 {found.Count}개 — {string.Join(", ", found)}",
+                found.Count >= 2,
+                found.Count >= 2 ? "해적과 폭풍이 모두 들어 있다" : null);
         }
 
         /// <summary>
@@ -85,8 +89,7 @@ namespace ProjectCargo.VoyageEditor
 
             bool ok = order.Count >= 3 && order[0].Contains("해적")
                       && order[1].Contains("폭풍") && order[2].Contains("해적");
-            Debug.Log($"[건너뛰기] 직진 순서 — {string.Join(" → ", order)} / " +
-                      $"{(ok ? "통과 (폭풍이 먼저다)" : "실패")}");
+            Verdict.Say(Tag, $"직진 순서 — {string.Join(" → ", order)}", ok, ok ? "폭풍이 먼저다" : null);
         }
 
         /// <summary>폭풍 우회: 해적 세 번이 열려야 한다.</summary>
@@ -119,13 +122,14 @@ namespace ProjectCargo.VoyageEditor
                 }
             }
 
-            Debug.Log($"[건너뛰기] 우회 순서 — {order.Count}회 / {string.Join(" → ", order)} / " +
-                      $"{(ok ? "통과 (전부 해적)" : "실패")}");
+            Verdict.Say(Tag,
+                $"우회 순서 — {order.Count}회 / {string.Join(" → ", order)}",
+                ok,
+                ok ? "전부 해적" : null);
 
             // 조우를 다 쓴 뒤에는 목적지로 가야 한다.
             bool more = TryNext(out _, out string label);
-            Debug.Log($"[건너뛰기] 조우를 다 쓴 뒤 — 남은 조우 {(more ? label : "없음")} / " +
-                      $"{(!more ? "통과 (F9와 같아진다)" : "실패")}");
+            Verdict.Say(Tag, $"조우를 다 쓴 뒤 — 남은 조우 {(more ? label : "없음")}", !more, !more ? "F9와 같아진다" : null);
         }
 
         /// <summary>조우 지점을 차례로 열어 본다. 실제로 발동시키지 않고 목록만 만든다.</summary>

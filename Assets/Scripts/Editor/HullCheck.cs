@@ -15,6 +15,8 @@ namespace ProjectCargo.VoyageEditor
     /// </summary>
     public static class HullCheck
     {
+        /// <summary>로그 이름표. 판정 문구는 <see cref="Verdict.Say"/>가 맺는다.</summary>
+        private const string Tag = "선체검증";
         private const string VoyageScenePath = "Assets/Scenes/Voyage.unity";
 
         [MenuItem("Tools/Voyage/Run Hull Check")]
@@ -66,13 +68,16 @@ namespace ProjectCargo.VoyageEditor
             summary.Advance(0.1f);
             stage.EndCombat();
 
-            Debug.Log($"[선체검증] 계약 시작 {start:F0} / 전투 시작 직후 {afterReset:F0} / " +
-                      $"15 맞은 뒤 {afterFirst:F0} / 둘째 전투 시작 직후 {afterSecondStart:F0} / " +
-                      $"{(Mathf.Approximately(afterSecondStart, afterFirst) ? "통과" : "실패 (되돌아갔다)")}");
+            Verdict.Say(Tag,
+                $"계약 시작 {start:F0} / 전투 시작 직후 {afterReset:F0} / " +
+                $"15 맞은 뒤 {afterFirst:F0} / 둘째 전투 시작 직후 {afterSecondStart:F0}",
+                Mathf.Approximately(afterSecondStart, afterFirst),
+                Mathf.Approximately(afterSecondStart, afterFirst) ? null : "되돌아갔다");
 
-            Debug.Log($"[선체검증] 최종 선체 {helm.HullIntegrity:F0} (기대 75) / " +
-                      $"누적 손상 {summary.TotalHullDamage:F0} (기대 25) / " +
-                      $"{(Mathf.Abs(summary.TotalHullDamage - 25f) < 0.01f ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"최종 선체 {helm.HullIntegrity:F0} (기대 75) / " +
+                $"누적 손상 {summary.TotalHullDamage:F0} (기대 25)",
+                Mathf.Abs(summary.TotalHullDamage - 25f) < 0.01f);
         }
 
         /// <summary>수리비가 실제로 찍히는지. 지금까지 늘 $0이었다.</summary>
@@ -80,18 +85,20 @@ namespace ProjectCargo.VoyageEditor
             ContractSummary summary, ContractLedger ledger, CombatShipController helm, SeaStage stage)
         {
             float expected = summary.TotalHullDamage * ledger.repairPerHullDamage;
-            Debug.Log($"[선체검증] 수리비 — 손상 {summary.TotalHullDamage:F0} × " +
-                      $"${ledger.repairPerHullDamage:F0} = {ContractLedger.FormatAmount(-ledger.Repair)} / " +
-                      $"{(Mathf.Abs(ledger.Repair - expected) < 0.01f && ledger.Repair > 0f ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"수리비 — 손상 {summary.TotalHullDamage:F0} × " +
+                $"${ledger.repairPerHullDamage:F0} = {ContractLedger.FormatAmount(-ledger.Repair)}",
+                Mathf.Abs(ledger.Repair - expected) < 0.01f && ledger.Repair > 0f);
 
             // 전투 밖에서 입은 손상은 따로 셈해 둔다. 폭풍이 여기로 들어온다.
             summary.ResetContract();
             helm.TakeHullDamage(8f);
             summary.Advance(0.1f);
 
-            Debug.Log($"[선체검증] 전투 밖 손상 — 누적 {summary.TotalHullDamage:F0} / " +
-                      $"그중 전투 밖 {summary.StormHullDamage:F0} (기대 8) / " +
-                      $"{(Mathf.Abs(summary.StormHullDamage - 8f) < 0.01f ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"전투 밖 손상 — 누적 {summary.TotalHullDamage:F0} / " +
+                $"그중 전투 밖 {summary.StormHullDamage:F0} (기대 8)",
+                Mathf.Abs(summary.StormHullDamage - 8f) < 0.01f);
         }
 
         /// <summary>선체가 0이 되면 이미 있는 파손 경로를 탄다.</summary>
@@ -108,15 +115,17 @@ namespace ProjectCargo.VoyageEditor
             helm.TakeHullDamage(helm.maxHullIntegrity);
             resolution.Advance(0.1f);
 
-            Debug.Log($"[선체검증] 선체 0 — 내구도 {helm.HullIntegrity:F0} / " +
-                      $"파손 판정 {resolution.HullBreached} / 결말 \"{resolution.Outcome}\" / " +
-                      $"{(resolution.HullBreached && resolution.IsFinished ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"선체 0 — 내구도 {helm.HullIntegrity:F0} / " +
+                $"파손 판정 {resolution.HullBreached} / 결말 \"{resolution.Outcome}\"",
+                resolution.HullBreached && resolution.IsFinished);
 
             stage.EndCombat();
             summary.ResetContract();
 
-            Debug.Log($"[선체검증] 계약 재시작 — 선체 {helm.HullIntegrity:F0} (기대 100) / " +
-                      $"{(Mathf.Approximately(helm.HullIntegrity, helm.maxHullIntegrity) ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"계약 재시작 — 선체 {helm.HullIntegrity:F0} (기대 100)",
+                Mathf.Approximately(helm.HullIntegrity, helm.maxHullIntegrity));
         }
     }
 }

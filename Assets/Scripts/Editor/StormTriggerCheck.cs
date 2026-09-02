@@ -18,6 +18,8 @@ namespace ProjectCargo.VoyageEditor
     /// </summary>
     public static class StormTriggerCheck
     {
+        /// <summary>로그 이름표. 판정 문구는 <see cref="Verdict.Say"/>가 맺는다.</summary>
+        private const string Tag = "폭풍발동";
         private const string VoyageScenePath = "Assets/Scenes/Voyage.unity";
 
         [MenuItem("Tools/Voyage/Run Storm Trigger Check")]
@@ -53,10 +55,11 @@ namespace ProjectCargo.VoyageEditor
             float straightInside = storm.InsideDistance;
             float straightCrossing = trigger.CrossingForCurrentRoute();
 
-            Debug.Log($"[폭풍발동] 직진 — 구역 통과 {straightInside:F0} km / " +
-                      $"바다 무대 통과 거리 {straightCrossing:F0} m " +
-                      $"(기준 {trigger.referenceCrossing:F0} m) / " +
-                      $"{(Mathf.Abs(straightCrossing - trigger.referenceCrossing) < 20f ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"직진 — 구역 통과 {straightInside:F0} km / " +
+                $"바다 무대 통과 거리 {straightCrossing:F0} m " +
+                $"(기준 {trigger.referenceCrossing:F0} m)",
+                Mathf.Abs(straightCrossing - trigger.referenceCrossing) < 20f);
 
             // V자로 얕게 스치는 항로. 예전에는 폭풍이 통째로 사라지던 조작이다.
             DangerZone.Circle circle = storm.circles[0];
@@ -79,9 +82,11 @@ namespace ProjectCargo.VoyageEditor
                       $"({ContractLedger.FormatAmount(-detourCost)})");
 
             bool shorter = clipInside > 0.5f && clipCrossing < straightCrossing * 0.8f;
-            Debug.Log($"[폭풍발동] 얕게 스치면 폭풍도 짧다 — " +
-                      $"{straightCrossing:F0} m → {clipCrossing:F0} m / " +
-                      $"{(shorter ? "통과 (사라지지 않고 짧아진다)" : "실패")}");
+            Verdict.Say(Tag,
+                "얕게 스치면 폭풍도 짧다 — " +
+                $"{straightCrossing:F0} m → {clipCrossing:F0} m",
+                shorter,
+                shorter ? "사라지지 않고 짧아진다" : null);
 
             route.ClearWaypoints();
         }
@@ -105,9 +110,11 @@ namespace ProjectCargo.VoyageEditor
             bool consumed = scheduler.ConsumeOneTrigger();
             int remaining = scheduler.RemainingPirates();
 
-            Debug.Log($"[폭풍발동] 폭풍이 하나 가져감 — {consumed} / 남은 해적 {remaining}회 / " +
-                      $"폭풍 1 + 해적 {remaining} = {remaining + 1}회 / " +
-                      $"{(consumed && remaining + 1 == planned ? "통과 (정원 유지)" : "실패")}");
+            Verdict.Say(Tag,
+                $"폭풍이 하나 가져감 — {consumed} / 남은 해적 {remaining}회 / " +
+                $"폭풍 1 + 해적 {remaining} = {remaining + 1}회",
+                consumed && remaining + 1 == planned,
+                consumed && remaining + 1 == planned ? "정원 유지" : null);
 
             // 구역을 완전히 비켜 가면 폭풍이 없고 전부 해적이다.
             route.ClearWaypoints();
@@ -124,9 +131,11 @@ namespace ProjectCargo.VoyageEditor
             route.SetWaypoints(new List<Vector3> { new Vector3(dodge.x, 0f, dodge.z) });
             scheduler.Evaluate();
 
-            Debug.Log($"[폭풍발동] 완전 회피 — 구역 통과 {storm.InsideDistance:F0} km / " +
-                      $"폭풍 {scheduler.PlannedStorms()} · 해적 {scheduler.PlannedPirates()} / " +
-                      $"{(storm.Avoided && scheduler.PlannedStorms() == 0 ? "통과 (전부 해적)" : "실패")}");
+            Verdict.Say(Tag,
+                $"완전 회피 — 구역 통과 {storm.InsideDistance:F0} km / " +
+                $"폭풍 {scheduler.PlannedStorms()} · 해적 {scheduler.PlannedPirates()}",
+                storm.Avoided && scheduler.PlannedStorms() == 0,
+                storm.Avoided && scheduler.PlannedStorms() == 0 ? "전부 해적" : null);
             Debug.Log($"[폭풍발동] 완전 회피 문구 — {editor.BuildReadout()}");
 
             route.ClearWaypoints();

@@ -15,6 +15,8 @@ namespace ProjectCargo.VoyageEditor
     /// </summary>
     public static class HookSteeringCheck
     {
+        /// <summary>로그 이름표. 판정 문구는 <see cref="Verdict.Say"/>가 맺는다.</summary>
+        private const string Tag = "조타검증";
         private const float FixedStep = 1f / 60f;
 
         [MenuItem("Tools/Voyage/Run Hook Steering Check")]
@@ -134,9 +136,10 @@ namespace ProjectCargo.VoyageEditor
 
             float gaugeSeconds = 100f / boarding.fillPerSecond;
             Debug.Log($"[조타검증] 반대로 틀어 끊기 — {detail}");
-            Debug.Log($"[조타검증] {tornOff}/{trials}회 성공 / 평균 {(tornOff == 0 ? 0f : tearTimeSum / tornOff):F1}초 " +
-                      $"(최대 {tearTimeMax:F1}초) / 방어 없을 때 게이지 100까지 {gaugeSeconds:F0}초 / " +
-                      $"{(tornOff == trials && tearTimeMax < gaugeSeconds ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"{tornOff}/{trials}회 성공 / 평균 {(tornOff == 0 ? 0f : tearTimeSum / tornOff):F1}초 " +
+                $"(최대 {tearTimeMax:F1}초) / 방어 없을 때 게이지 100까지 {gaugeSeconds:F0}초",
+                tornOff == trials && tearTimeMax < gaugeSeconds);
         }
 
         /// <summary>세 번 끊기면 단념하고 물러나는지, 그리고 그게 약탈로 새지 않는지.</summary>
@@ -186,14 +189,16 @@ namespace ProjectCargo.VoyageEditor
             var times = new System.Text.StringBuilder();
             foreach (float t in attemptTimes) { times.Append($"{t:F0}초  "); }
 
-            Debug.Log($"[조타검증] 단념 — 끊긴 시각 {times}/ 사유 \"{boat.LeaveReason}\" / " +
-                      $"{boarding.hookGiveUpAttempts}회에 물러남 " +
-                      $"{(attemptTimes.Count == boarding.hookGiveUpAttempts && boat.LeaveReason == "단념" ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"단념 — 끊긴 시각 {times}/ 사유 \"{boat.LeaveReason}\" / " +
+                $"{boarding.hookGiveUpAttempts}회에 물러남 ",
+                attemptTimes.Count == boarding.hookGiveUpAttempts && boat.LeaveReason == "단념");
 
             // 집계가 약탈로 새지 않는지. 이게 틀리면 결과 화면이 통째로 거짓말이 된다.
-            Debug.Log($"[조타검증] 단념 집계 — 단념 {resolution.GaveUpCount}척 / 약탈 {resolution.RaidedCount}척 / " +
-                      $"저지 {resolution.SuppressedCount}척 / 도주 {resolution.FledCount}척 / " +
-                      $"{(resolution.GaveUpCount == 1 && resolution.RaidedCount == 0 ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"단념 집계 — 단념 {resolution.GaveUpCount}척 / 약탈 {resolution.RaidedCount}척 / " +
+                $"저지 {resolution.SuppressedCount}척 / 도주 {resolution.FledCount}척",
+                resolution.GaveUpCount == 1 && resolution.RaidedCount == 0);
 
             for (int i = 1; i < squad.ActiveCount; i++)
             {
@@ -261,11 +266,14 @@ namespace ProjectCargo.VoyageEditor
                 samples.Append($"{target:F0}m→{width:F0}px(기대 {expected:F0})  ");
             }
 
-            Debug.Log($"[조타검증] 거리 바 — {samples}(폭 {bar.width:F0} px, " +
-                      $"가득 참 = 한계 {boarding.hookMaxDistance:F0} m) / {(allMatch ? "통과" : "실패")}");
-            Debug.Log($"[조타검증] 갈고리 없는 밀착 보트에도 표시 — 걸린 갈고리 {boarding.ActiveHookCount}개인데 " +
-                      $"거리 바 활성 {bar.root.gameObject.activeSelf} / " +
-                      $"{(boarding.ActiveHookCount == 0 && bar.root.gameObject.activeSelf ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"거리 바 — {samples}(폭 {bar.width:F0} px, " +
+                $"가득 참 = 한계 {boarding.hookMaxDistance:F0} m)",
+                allMatch);
+            Verdict.Say(Tag,
+                $"갈고리 없는 밀착 보트에도 표시 — 걸린 갈고리 {boarding.ActiveHookCount}개인데 " +
+                $"거리 바 활성 {bar.root.gameObject.activeSelf}",
+                boarding.ActiveHookCount == 0 && bar.root.gameObject.activeSelf);
 
             for (int i = 1; i < squad.ActiveCount; i++)
             {
@@ -296,8 +304,10 @@ namespace ProjectCargo.VoyageEditor
 
             // 4단계에서 켰다. 선체가 계약 단위 자원이 되어 폭풍과 전투 손상이 함께 쌓이고,
             // 정박 때 수리비로 청구된다 — 더는 100에 고정된 숫자가 아니다.
-            Debug.Log($"[조타검증] 내구도 표시 — 켜짐 {hull.showIndicator} / 화면에 있음 {!hidden} / " +
-                      $"{(hull.showIndicator && !hidden ? "통과 (표시)" : "실패")}");
+            Verdict.Say(Tag,
+                $"내구도 표시 — 켜짐 {hull.showIndicator} / 화면에 있음 {!hidden}",
+                hull.showIndicator && !hidden,
+                hull.showIndicator && !hidden ? "표시" : null);
 
             // 전투 한 판을 돌려도 값이 그대로여야 한다. 깎는 쪽을 전부 지웠기 때문이다.
             Prepare(helm, squad, team, boarding, seed: 0);
@@ -314,8 +324,10 @@ namespace ProjectCargo.VoyageEditor
                 elapsed += FixedStep;
             }
 
-            Debug.Log($"[조타검증] 전투 한 판 뒤 선체 {helm.HullIntegrity:F0}/{helm.maxHullIntegrity:F0} / " +
-                      $"{(Mathf.Approximately(helm.HullIntegrity, helm.maxHullIntegrity) ? "통과 (깎이지 않음)" : "실패")}");
+            Verdict.Say(Tag,
+                $"전투 한 판 뒤 선체 {helm.HullIntegrity:F0}/{helm.maxHullIntegrity:F0}",
+                Mathf.Approximately(helm.HullIntegrity, helm.maxHullIntegrity),
+                Mathf.Approximately(helm.HullIntegrity, helm.maxHullIntegrity) ? "깎이지 않음" : null);
 
             // 0 처리는 살아 있어야 한다. 폭풍이 붙으면 이 경로가 다시 쓰인다.
             Prepare(helm, squad, team, boarding, seed: 0);
@@ -334,10 +346,11 @@ namespace ProjectCargo.VoyageEditor
             helm.TakeHullDamage(helm.maxHullIntegrity * 2f);
             resolution.Advance(FixedStep);
 
-            Debug.Log($"[조타검증] 선체 0 처리 — 0에서 멈춤 {helm.HullIntegrity:F0} / " +
-                      $"직전 진행 중 {runningBefore} / 한 스텝 뒤 종료 {resolution.IsFinished} / " +
-                      $"판정 \"{resolution.Outcome}\" 사유 \"{resolution.EndReason}\" / " +
-                      $"{(runningBefore && resolution.IsFinished && resolution.HullBreached ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"선체 0 처리 — 0에서 멈춤 {helm.HullIntegrity:F0} / " +
+                $"직전 진행 중 {runningBefore} / 한 스텝 뒤 종료 {resolution.IsFinished} / " +
+                $"판정 \"{resolution.Outcome}\" 사유 \"{resolution.EndReason}\"",
+                runningBefore && resolution.IsFinished && resolution.HullBreached);
         }
 
         /// <summary>전투 한 판을 어떻게 몰고 갈지. 조타가 실제로 무엇을 바꾸는지 보려고 나눈다.</summary>

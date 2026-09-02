@@ -16,6 +16,9 @@ namespace ProjectCargo.VoyageEditor
     /// </summary>
     public static class SeaHudCheck
     {
+        /// <summary>로그 이름표. 판정 문구는 <see cref="Verdict.Say"/>가 맺는다.</summary>
+        private const string Tag = "화면검증";
+
         [MenuItem("Tools/Voyage/Run Sea Hud Check")]
         public static void Run()
         {
@@ -38,9 +41,10 @@ namespace ProjectCargo.VoyageEditor
             bool combatOk = stage.combatHud != null;
             bool shipOk = stage.shipHud != null;
 
-            Debug.Log($"[화면검증] 연결 — combatHud {(combatOk ? stage.combatHud.name : "비어 있음")} / " +
-                      $"shipHud {(shipOk ? stage.shipHud.name : "비어 있음")} / " +
-                      $"{(combatOk && shipOk ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"연결 — combatHud {(combatOk ? stage.combatHud.name : "비어 있음")} / " +
+                $"shipHud {(shipOk ? stage.shipHud.name : "비어 있음")}",
+                combatOk && shipOk);
 
             if (combatOk)
             {
@@ -59,8 +63,7 @@ namespace ProjectCargo.VoyageEditor
             // 씬을 연 직후 상태 그대로를 먼저 본다. 재생하면 Awake의 ApplyMode가 꺼 주지만,
             // 저장된 상태 자체가 꺼져 있어야 씬을 열어 본 화면과 실제가 어긋나지 않는다.
             bool savedHidden = !stage.combatHud.activeSelf;
-            Debug.Log($"[화면검증] 저장된 상태 — 전투 UI 꺼짐 {savedHidden} / " +
-                      $"{(savedHidden ? "통과" : "실패")}");
+            Verdict.Say(Tag, $"저장된 상태 — 전투 UI 꺼짐 {savedHidden}", savedHidden);
 
             // EndCombat은 이미 항해 중이면 즉시 반환한다. 실제 경로를 타려면 전투부터 들어가야 한다.
             stage.BeginCombat();
@@ -69,15 +72,19 @@ namespace ProjectCargo.VoyageEditor
             int sailingAlive = CountActive(stage.combatHud);
             bool sailingHidden = !stage.combatHud.activeSelf && sailingAlive == 0;
 
-            Debug.Log($"[화면검증] 전투 뒤 항해 복귀 — 묶음 활성 {stage.combatHud.activeSelf} / " +
-                      $"화면에 살아 있는 자식 {sailingAlive}개 / {(sailingHidden ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"전투 뒤 항해 복귀 — 묶음 활성 {stage.combatHud.activeSelf} / " +
+                $"화면에 살아 있는 자식 {sailingAlive}개",
+                sailingHidden);
 
             stage.BeginCombat();
             int combatAlive = CountActive(stage.combatHud);
             bool combatShown = stage.combatHud.activeSelf && combatAlive > 0;
 
-            Debug.Log($"[화면검증] 전투 중 전투 UI — 묶음 활성 {stage.combatHud.activeSelf} / " +
-                      $"살아 있는 자식 {combatAlive}개 / {(combatShown ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"전투 중 전투 UI — 묶음 활성 {stage.combatHud.activeSelf} / " +
+                $"살아 있는 자식 {combatAlive}개",
+                combatShown);
 
             stage.EndCombat();
         }
@@ -91,14 +98,12 @@ namespace ProjectCargo.VoyageEditor
             stage.SetShipHudVisible(true);
             bool shown = stage.shipHud.activeSelf;
 
-            Debug.Log($"[화면검증] 조타 표시 — 지도에서 숨김 {hidden} / 3인칭에서 표시 {shown} / " +
-                      $"{(hidden && shown ? "통과" : "실패")}");
+            Verdict.Say(Tag, $"조타 표시 — 지도에서 숨김 {hidden} / 3인칭에서 표시 {shown}", hidden && shown);
 
             // 전투에 들어가도 조타 표시는 남아야 한다. 타각은 전투 조작 그 자체다.
             stage.BeginCombat();
             bool survivesCombat = stage.shipHud.activeSelf;
-            Debug.Log($"[화면검증] 전투 중 조타 표시 유지 — {survivesCombat} / " +
-                      $"{(survivesCombat ? "통과" : "실패")}");
+            Verdict.Say(Tag, $"전투 중 조타 표시 유지 — {survivesCombat}", survivesCombat);
             stage.EndCombat();
         }
 

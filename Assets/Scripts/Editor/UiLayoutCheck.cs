@@ -16,6 +16,8 @@ namespace ProjectCargo.VoyageEditor
     /// </summary>
     public static class UiLayoutCheck
     {
+        /// <summary>로그 이름표. 판정 문구는 <see cref="Verdict.Say"/>가 맺는다.</summary>
+        private const string Tag = "배치검증";
         private static readonly Vector2[] Resolutions =
         {
             new Vector2(1920f, 1080f),
@@ -98,8 +100,10 @@ namespace ProjectCargo.VoyageEditor
                               $"y {box.yMin:F0}~{box.yMax:F0} (화면 0~{size.y:F0})");
                 }
 
-                Debug.Log($"[배치검증] {size.x:F0}×{size.y:F0} — 요소 {boxes.Count}개 / " +
-                          $"화면 밖 {clipped}개 / {(clipped == 0 ? "통과" : "실패")}");
+                Verdict.Say(Tag,
+                    $"{size.x:F0}×{size.y:F0} — 요소 {boxes.Count}개 / " +
+                    $"화면 밖 {clipped}개",
+                    clipped == 0);
 
                 ReportOverlaps(boxes, size);
             }

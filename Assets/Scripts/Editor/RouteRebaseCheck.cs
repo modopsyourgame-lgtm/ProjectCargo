@@ -18,6 +18,8 @@ namespace ProjectCargo.VoyageEditor
     /// </summary>
     public static class RouteRebaseCheck
     {
+        /// <summary>로그 이름표. 판정 문구는 <see cref="Verdict.Say"/>가 맺는다.</summary>
+        private const string Tag = "재기준검증";
         private const string VoyageScenePath = "Assets/Scenes/Voyage.unity";
         private static readonly float[] Fractions = { 0.10f, 0.50f, 0.90f };
 
@@ -81,13 +83,13 @@ namespace ProjectCargo.VoyageEditor
                           $"남은 시간 {seconds / 60f:F1}분");
             }
 
-            Debug.Log($"[재기준검증] 배속과 무관하게 선속 고정 — {(speedHeld ? "통과" : "실패")}");
-            Debug.Log($"[재기준검증] 배속이 오르면 남은 시간 감소 — {(timeShrinks ? "통과" : "실패")}");
+            Verdict.Say(Tag, "배속과 무관하게 선속 고정 — ", speedHeld);
+            Verdict.Say(Tag, "배속이 오르면 남은 시간 감소 — ", timeShrinks);
 
             string body = hud.BuildBody();
             bool showsCruise = body.Contains($"현재 속도   {ship.baseSpeed:F1} unit/s");
             Debug.Log($"[재기준검증] 8x HUD 본문 — {body.Replace("\n", " | ")}");
-            Debug.Log($"[재기준검증] HUD가 선속을 적는가 — {(showsCruise ? "통과" : "실패")}");
+            Verdict.Say(Tag, "HUD가 선속을 적는가 — ", showsCruise);
 
             accelerator.SelectStep(0);
         }
@@ -108,21 +110,25 @@ namespace ProjectCargo.VoyageEditor
                 float moved = Vector3.Distance(before, after);
                 float progressAfter = ship.Progress;
 
-                Debug.Log($"[재기준검증] 자동 {fraction * 100:F0}% — " +
-                          $"경유점 찍기 전 ({before.x:F1}, {before.z:F1}) / " +
-                          $"찍은 뒤 ({after.x:F1}, {after.z:F1}) / " +
-                          $"이동 {moved:F4} unit / {(moved < 0.001f ? "통과" : "실패")}");
-                Debug.Log($"[재기준검증] 자동 {fraction * 100:F0}% 진행도 — " +
-                          $"{progressBefore:F4} → {progressAfter:F4} / " +
-                          $"{(Mathf.Abs(progressBefore - progressAfter) < 0.0001f ? "통과" : "실패")}");
+                Verdict.Say(Tag,
+                    $"자동 {fraction * 100:F0}% — " +
+                    $"경유점 찍기 전 ({before.x:F1}, {before.z:F1}) / " +
+                    $"찍은 뒤 ({after.x:F1}, {after.z:F1}) / " +
+                    $"이동 {moved:F4} unit",
+                    moved < 0.001f);
+                Verdict.Say(Tag,
+                    $"자동 {fraction * 100:F0}% 진행도 — " +
+                    $"{progressBefore:F4} → {progressAfter:F4}",
+                    Mathf.Abs(progressBefore - progressAfter) < 0.0001f);
 
                 // 찍은 뒤에도 계속 나아가야 한다. 얼어붙으면 그것도 버그다.
                 Vector3 beforeStep = ship.transform.position;
                 ship.Advance(1f);
                 float advanced = Vector3.Distance(beforeStep, ship.transform.position);
-                Debug.Log($"[재기준검증] 자동 {fraction * 100:F0}% 재개 — 1초에 {advanced:F3} unit " +
-                          $"(기대 {ship.baseSpeed:F1}) / " +
-                          $"{(Mathf.Abs(advanced - ship.baseSpeed) < 0.01f ? "통과" : "실패")}");
+                Verdict.Say(Tag,
+                    $"자동 {fraction * 100:F0}% 재개 — 1초에 {advanced:F3} unit " +
+                    $"(기대 {ship.baseSpeed:F1})",
+                    Mathf.Abs(advanced - ship.baseSpeed) < 0.01f);
             }
         }
 
@@ -140,10 +146,11 @@ namespace ProjectCargo.VoyageEditor
 
                 float moved = Vector3.Distance(before, ship.transform.position);
 
-                Debug.Log($"[재기준검증] 수동 {fraction * 100:F0}% — " +
-                          $"이동 {moved:F4} unit / 수동 해제 {!ship.IsManual} / " +
-                          $"진행도 {progressBefore:F4} → {ship.Progress:F4} / " +
-                          $"{(moved < 0.001f && !ship.IsManual ? "통과" : "실패")}");
+                Verdict.Say(Tag,
+                    $"수동 {fraction * 100:F0}% — " +
+                    $"이동 {moved:F4} unit / 수동 해제 {!ship.IsManual} / " +
+                    $"진행도 {progressBefore:F4} → {ship.Progress:F4}",
+                    moved < 0.001f && !ship.IsManual);
             }
         }
 
@@ -200,10 +207,11 @@ namespace ProjectCargo.VoyageEditor
 
             Debug.Log($"[재기준검증] 지나온 경유점 — 배 뒤에 남은 점 {behind}개 / " +
                       $"경유점 총 {route.waypoints.Count}개 / 배 이동 {moved:F4} unit");
-            Debug.Log($"[재기준검증] 정리 알림 — \"{notice}\" / " +
-                      $"색 #{ColorUtility.ToHtmlStringRGB(tint)} (정보색 " +
-                      $"#{(sailing != null ? ColorUtility.ToHtmlStringRGB(sailing.infoColor) : "?")}) / " +
-                      $"{(noticed && infoColored ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"정리 알림 — \"{notice}\" / " +
+                $"색 #{ColorUtility.ToHtmlStringRGB(tint)} (정보색 " +
+                $"#{(sailing != null ? ColorUtility.ToHtmlStringRGB(sailing.infoColor) : "?")})",
+                noticed && infoColored);
 
             // 경고가 떠 있으면 정보 알림이 덮어쓰지 않아야 한다.
             if (sailing != null)
@@ -211,8 +219,10 @@ namespace ProjectCargo.VoyageEditor
                 sailing.ShowNotice("수동 조종 — 항로 취소됨", sailing.noticeColor, warning: true);
                 sailing.ShowInfo("지나온 경유점 1개 정리됨");
                 bool warningHeld = sailing.ActiveNotice.Contains("수동 조종");
-                Debug.Log($"[재기준검증] 경고가 정보에 밀리지 않는가 — " +
-                          $"\"{sailing.ActiveNotice}\" / {(warningHeld ? "통과" : "실패")}");
+                Verdict.Say(Tag,
+                    "경고가 정보에 밀리지 않는가 — " +
+                    $"\"{sailing.ActiveNotice}\"",
+                    warningHeld);
             }
             Debug.Log($"[재기준검증] 새 항로 첫 구간 방향 — 목적지와의 내적 {alignment:F3} " +
                       $"({(alignment < 0f ? "뒤로 돌아간다" : "앞으로 간다")})");
