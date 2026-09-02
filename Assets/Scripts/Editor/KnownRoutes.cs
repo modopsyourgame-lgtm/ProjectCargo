@@ -245,6 +245,34 @@ namespace ProjectCargo.VoyageEditor
         }
 
         /// <summary>이 쌍·이 목표의 알려진 최선. 없으면 null.</summary>
+        /// <summary>
+        /// 머리에 적힌 지도 지문. <b>적혀만 있고 아무도 안 읽던 칸이었다.</b>
+        ///
+        /// 예전에는 씬 파일 SHA1이 적혀 있었는데 읽는 자리가 없었다.
+        /// 그래서 육지가 들어온 뒤에도 자료가 어느 지도의 것인지 물을 수 없었다.
+        /// 지금은 Tools/landprobe --verify 가 값으로 확인하고 찍고,
+        /// RouteOptimizerCheck 가 지금 지도와 같은지 판정한다.
+        /// </summary>
+        public static string MapPrint
+        {
+            get
+            {
+                _ = All;   // 머리를 읽어 두게 한다
+                if (header == null) { return null; }
+
+                foreach (string line in header)
+                {
+                    string tidy = line.Trim();
+                    if (tidy.StartsWith("# 지도 "))
+                    {
+                        return tidy.Substring("# 지도 ".Length).Trim();
+                    }
+                }
+
+                return null;
+            }
+        }
+
         public static Entry Find(string a, string b, int events)
         {
             foreach (Entry entry in All)

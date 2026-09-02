@@ -281,10 +281,47 @@ namespace ProjectCargo.VoyageEditor
                    "다르면 도장의 결론은 다른 세계의 것이니 Tools/landprobe --recover 를 다시 돌릴 것)",
                    fresh);
 
+            // 세부 줄은 <b>찍고 끝내지 않는다.</b> 자료 파일의 칸이 그렇듯, 로그에 흘려 보내는
+            // 값도 아무도 안 보면 적혀 있기만 한 것이다. 여기서 두 가지를 판정으로 세운다.
+            //
+            //   자료보다 나은 것 — 0이 아니면 <b>자료가 낡았다.</b> 탐색이 기록보다 짧은 길을
+            //        찾았다는 뜻이고, 그러면 균형값이 서 있는 바닥이 실제 바닥이 아니다.
+            //   다른 골짜기 — 얕게 못 미친 것(허용치 안)과 달리, 아예 다른 답을 찾은 것이다.
+            //        얕음은 자를 조금 더 돌리면 닿지만, 다른 골짜기는 자가 그 골짜기를 모른다.
+            int better = -1;
+            var otherValleys = new List<string>();
+
             foreach (string line in lines)
             {
                 Debug.Log($"[탐색검증] 도장 — {line}");
+
+                if (line.StartsWith("자료보다 나은 것 "))
+                {
+                    int.TryParse(line.Substring("자료보다 나은 것 ".Length).Trim(), out better);
+                }
+                else if (line.Contains("다른골짜기 "))
+                {
+                    int at = line.IndexOf("다른골짜기 ", System.StringComparison.Ordinal);
+                    string tail = line.Substring(at + "다른골짜기 ".Length).Trim();
+                    if (int.TryParse(tail, out int count) && count > 0)
+                    {
+                        otherValleys.Add($"{line.Split(' ')[0]} {count}개");
+                    }
+                }
             }
+
+            Report($"도장에 자료보다 나은 것이 없다 — {(better < 0 ? "줄을 못 찾았다" : better + "개")} " +
+                   "(0이 아니면 자료가 낡았다. 탐색이 기록보다 짧은 길을 찾았다는 뜻이고, " +
+                   "그러면 균형값이 서 있는 바닥이 실제 바닥이 아니다. " +
+                   "Tools/landprobe --known 을 다시 돌려 기록할 것)",
+                   better == 0);
+
+            Report($"도장에 다른 골짜기가 없다 — {otherValleys.Count}종류 " +
+                   $"[{string.Join(", ", otherValleys)}] " +
+                   "(얕게 못 미친 것은 자를 더 돌리면 닿지만, 다른 골짜기는 자가 그 골짜기를 모른다. " +
+                   "지금 남은 하나는 Singapore–Colombo 완전 우회 +513 km — " +
+                   "열거 형식 결함이라 알고 남긴 것이다)",
+                   otherValleys.Count == 0);
 
             // 얕음 경계가 이 실행에서 역산한 값과 같은지. 다르면 두 쪽이 다른 자로 잰 것이다.
             if (stampTolerance != null

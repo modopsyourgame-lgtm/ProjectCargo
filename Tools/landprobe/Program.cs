@@ -114,6 +114,7 @@ namespace LandProbeHarness
                 "pierce" => Pierce(),
                 "fingerprint" => Fingerprint(),
                 "taut" => Taut(),
+                "verify" => VerifyKnown(),
                 "exact" => Exact(),
                 "budget" => Budget(),
                 _ => Unknown(mode),
@@ -2122,6 +2123,125 @@ namespace LandProbeHarness
         /// 출처를 함께 적는다. "이 값이 어디서 나왔나"를 못 되짚으면 나중에 값만 남고
         /// 근거가 사라진다 — 이 저장소에서 여러 번 겪은 모양이다.
         /// </summary>
+        /// <summary>
+        /// <b>기록된 항로가 지금 지도의 것인지 값으로 확인하고, 맞으면 머리에 지도 지문을 찍는다.</b>
+        ///
+        /// ── 왜 필요한가 ─────────────────────────────────────────────
+        ///
+        /// KnownRoutes.txt 머리에는 씬 파일 SHA1이 적혀 있었는데 <b>아무도 안 읽었다.</b>
+        /// 적혀 있으니 확인된 것처럼 보이지만 확인하는 자리가 없었다.
+        /// 게다가 그 자료는 육지가 들어오기 <b>전</b>(2026-08-28)에 기록된 것이다.
+        ///
+        /// 다시 찾는 것(--known, 재시작 12800)은 몇 시간이 든다. 그런데 여기서 필요한 건
+        /// "다시 찾기"가 아니라 <b>"지금도 유효한가"</b>이고, 그건 다시 <b>재기만</b> 하면 된다.
+        /// 30줄을 지금 지도에 대고 다시 재서 적힌 값과 같으면, 그 값은 이 지도의 값이다.
+        /// 그때 지문을 찍는 것은 거짓이 아니다.
+        ///
+        /// 찍고 나면 양쪽이 그걸 읽는다 — 하네스는 여기서, Unity는 RouteOptimizerCheck 에서.
+        /// 그래야 <b>적혀 있는 것이 곧 확인되는 것</b>이 된다.
+        /// </summary>
+        private static int VerifyKnown()
+        {
+            Console.WriteLine("══ 기록된 항로를 지금 지도에 대고 다시 잰다 ══");
+            Console.WriteLine();
+
+            string path = System.IO.Path.Combine(repoRoot, "Assets", "Editor", "KnownRoutes.txt");
+            if (!System.IO.File.Exists(path))
+            {
+                Console.WriteLine("  자료 파일이 없다 / 실패");
+                return 1;
+            }
+
+            LandMass land = world.BuildLand();
+            var lines = new List<string>(System.IO.File.ReadAllLines(path));
+
+            int rows = 0;
+            int drifted = 0;
+            int illegal = 0;
+            var complaints = new List<string>();
+
+            foreach (string raw in lines)
+            {
+                string line = raw.Trim();
+                if (line.Length == 0 || line[0] == 35) { continue; }
+
+                string[] parts = line.Split('|');
+                if (parts.Length < 7) { continue; }
+
+                rows++;
+
+                var route = new VoyageRoute();
+                PortRegistry ports = world.BuildPorts();
+                route.origin = ports.Find(parts[0]);
+                route.destination = ports.Find(parts[1]);
+
+                var points = new List<Vector3>();
+                foreach (string pair in parts[6].Split(';'))
+                {
+                    if (pair.Length == 0) { continue; }
+                    string[] xz = pair.Split(',');
+                    points.Add(new Vector3(
+                        float.Parse(xz[0], System.Globalization.CultureInfo.InvariantCulture), 0f,
+                        float.Parse(xz[1], System.Globalization.CultureInfo.InvariantCulture)));
+                }
+
+                route.SetWaypoints(points);
+
+                float recordedKm = float.Parse(parts[3], System.Globalization.CultureInfo.InvariantCulture);
+                float recordedInside = float.Parse(parts[4], System.Globalization.CultureInfo.InvariantCulture);
+
+                float nowKm = route.Distance;
+                DangerZone zone = world.BuildZone(route);
+                float nowInside = zone.MeasureInside(route.Points);
+                float onLand = land.MeasureInside(route.Points);
+
+                if (onLand > 0.001f)
+                {
+                    illegal++;
+                    complaints.Add($"{parts[0]}-{parts[1]} 조우{parts[2]} 육지 {onLand:F1} km");
+                    continue;
+                }
+
+                if (Mathf.Abs(nowKm - recordedKm) > 0.5f || Mathf.Abs(nowInside - recordedInside) > 0.5f)
+                {
+                    drifted++;
+                    complaints.Add($"{parts[0]}-{parts[1]} 조우{parts[2]} " +
+                                   $"항행 {recordedKm:F1}→{nowKm:F1} / 구역 {recordedInside:F1}→{nowInside:F1}");
+                }
+            }
+
+            Console.WriteLine($"  자료 {rows}줄을 다시 쟀다");
+            Console.WriteLine($"  육지를 지나는 줄 {illegal}개 / {(illegal == 0 ? "통과" : "실패")}");
+            Console.WriteLine($"  값이 달라진 줄 {drifted}개 / {(drifted == 0 ? "통과" : "실패")}");
+            foreach (string c in complaints) { Console.WriteLine($"     {c}"); }
+
+            if (illegal > 0 || drifted > 0)
+            {
+                Console.WriteLine();
+                Console.WriteLine("  지문을 안 찍는다 — 값이 이 지도의 것이 아니다.");
+                return 1;
+            }
+
+            // ── 머리에 지도 지문을 찍는다 ──
+            string want = $"# 지도 {MapFingerprint()}";
+            int at = lines.FindIndex(l => l.StartsWith("# 씬 ") || l.StartsWith("# 지도 "));
+
+            if (at >= 0 && lines[at] == want)
+            {
+                Console.WriteLine($"  머리의 지도 지문이 지금 지도와 같다 — {MapFingerprint()} / 통과");
+                return 0;
+            }
+
+            if (at >= 0) { lines[at] = want; }
+            else { lines.Insert(0, want); }
+
+            System.IO.File.WriteAllText(path, string.Join("\n", lines) + "\n",
+                                        new System.Text.UTF8Encoding(false));
+            Console.WriteLine($"  머리에 지도 지문을 새로 찍었다 — {MapFingerprint()} / 실패");
+            Console.WriteLine("     적는 판은 판정이 아니다. 다음 판에서 확인할 것.");
+            return 1;
+        }
+
         private static int RecordKnown()
         {
             const int Depth = 12800;
@@ -2138,7 +2258,7 @@ namespace LandProbeHarness
             text.Append("#         \"지금까지 발견된 것은 전부 되찾는다\"이고, 그 목록이 여기다.\n");
             text.Append("#\n");
             text.Append("# 형식: 출발|도착|목표조우|항행km|구역km|출처|경유점 x,z;x,z;...\n");
-            text.Append($"# 씬 {world.ScenePath} ({world.SceneHash})\n");
+            text.Append($"# 지도 {MapFingerprint()}\n");
             text.Append("\n");
 
             PortRegistry ports = world.BuildPorts();

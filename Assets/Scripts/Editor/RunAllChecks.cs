@@ -60,6 +60,7 @@ namespace ProjectCargo.VoyageEditor
             ("UiRenderCheck", UiRenderCheck.Run),
             ("PlayCheckStampCheck", PlayCheckStampCheck.Run),
             ("WorldRuleCheck", WorldRuleCheck.Run),
+            ("DataFileCheck", DataFileCheck.Run),
         };
 
         /// <summary>일부만 돌았는지. 요약이 이걸 크게 적는다.</summary>
