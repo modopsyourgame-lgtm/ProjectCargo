@@ -179,7 +179,19 @@ namespace ProjectCargo.VoyageEditor
 
             var seeds = new List<List<Vector3>>();
 
-            // 알려진 최선이 있으면 <b>먼저</b> 넣는다. 이게 오늘 탐색이 그 골짜기를 다시
+            // <b>기하가 낸 모양을 맨 앞에 넣는다.</b> 무작위 재시작이 못 넘던 자리를 넘는다 —
+            // Singapore–Colombo 완전 우회에서 씨앗 없이 4,167 km, 이 모양에서 출발하면 3,656 km 다.
+            // 이건 자료를 베낀 것이 아니라 기하로 따로 계산한 것이라,
+            // "탐색이 알려진 최선을 되찾는가"라는 물음이 그대로 살아 있다.
+            SeedShapes.Entry shape =
+                SeedShapes.Find(route.origin.portName, route.destination.portName, events);
+
+            if (shape != null && shape.Waypoints.Count > 0)
+            {
+                seeds.Add(shape.Waypoints);
+            }
+
+            // 알려진 최선이 있으면 그다음에 넣는다. 이게 오늘 탐색이 그 골짜기를 다시
             // 찾아내는지와 무관하게 균형이 아는 최선 위에 서게 하는 자리다.
             KnownRoutes.Entry known =
                 KnownRoutes.Find(route.origin.portName, route.destination.portName, events);

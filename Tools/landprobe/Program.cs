@@ -2172,6 +2172,8 @@ namespace LandProbeHarness
             Console.WriteLine();
             Console.WriteLine("   λ는 예산을 정확히 쓰는 경로를 못 집는다(쌍대 간극).");
             Console.WriteLine("   자원을 상태에 넣으면 간극이 없다 — 근사가 아니라 계산이다.");
+            Console.WriteLine("   [다시 볼 것] 격자를 촘촘히 하면 어디까지 감당되는가.");
+            Console.WriteLine("               감당되면 완전 우회에서도 씨앗·절벽·되찾기가 통째로 사라진다.");
             Console.WriteLine();
 
             LandMass land = world.BuildLand();
@@ -2212,12 +2214,121 @@ namespace LandProbeHarness
                 }
             }
 
-            SeaGridStepKm = 0f;
             SeaGridOffsetKm = 0f;
-            ExposureStepKm = 4f;
             gatheredSeeds.Clear();
 
+            // ── 모든 쌍의 모양을 자료로 남긴다 ──
+            failures += WriteSeedShapes(land);
+
+            SeaGridStepKm = 0f;
+            ExposureStepKm = 4f;
+
             return failures;
+        }
+
+        /// <summary>
+        /// <b>탐색이 출발점으로 쓸 모양을 자료로 남긴다.</b>
+        ///
+        /// 자원제약 최단이 낸 "경유점 한도 안의 답"은 마디 자리에 묶여 있어 그대로는 최선이 아니다.
+        /// 하지만 <b>모양</b>은 맞다 — 어느 목을 지나고 어느 원을 뚫는지가 거기 있다.
+        /// 그 모양에서 출발하면 무작위 재시작이 몇 천 번 걸려 겨우 닿던 골짜기에 바로 닿는다.
+        ///
+        /// Singapore-Colombo 완전 우회에서 값으로 봤다 — 씨앗 없이 4,167 km,
+        /// 이 모양에서 출발하면 3,656 km (자료 3,653.7 에서 +2.4).
+        ///
+        /// <b>자료의 답을 씨앗으로 쓰는 것과 다르다.</b> 이건 기하로 따로 계산한 것이라,
+        /// "탐색이 알려진 최선을 되찾는가"라는 물음이 그대로 살아 있다.
+        /// </summary>
+        private static int WriteSeedShapes(LandMass land)
+        {
+            Console.WriteLine("══ 탐색이 출발점으로 쓸 모양을 자료로 남긴다 ══");
+            Console.WriteLine();
+
+            var rows = new List<string>();
+            var clock = Stopwatch.StartNew();
+
+            foreach ((string from, string to) in AllPairs())
+            {
+                foreach (int events in new[] { 1, 0 })
+                {
+                    List<Vector3> shape = SeedShape(land, from, to, events);
+                    if (shape == null || shape.Count == 0) { continue; }
+
+                    var points = new List<string>();
+                    foreach (Vector3 p in shape)
+                    {
+                        points.Add($"{p.x.ToString("R", System.Globalization.CultureInfo.InvariantCulture)}," +
+                                   $"{p.z.ToString("R", System.Globalization.CultureInfo.InvariantCulture)}");
+                    }
+
+                    rows.Add($"{from}|{to}|{events}|{string.Join(";", points)}");
+                }
+            }
+
+            clock.Stop();
+            Console.WriteLine($"  {rows.Count}줄 / {clock.Elapsed.TotalMinutes:F1}분");
+
+            var text = new System.Text.StringBuilder();
+            text.Append("# 탐색이 출발점으로 쓸 모양. landprobe --rcsp 가 만든다. 손으로 고치지 말 것.\n");
+            text.Append($"# 지도 {MapFingerprint()}\n");
+            text.Append("#\n");
+            text.Append("# 자원제약 최단(노출·경유점 수를 상태에 넣고 푼 것)이 낸 모양이다.\n");
+            text.Append("# 마디 자리에 묶여 있어 그대로는 최선이 아니지만, 어느 목을 지나고\n");
+            text.Append("# 어느 원을 뚫는지가 여기 있다. 거기서 출발하면 탐색이 바로 그 골짜기에 닿는다.\n");
+            text.Append("#\n");
+            text.Append("# 자료의 답을 씨앗으로 쓰는 것과 다르다 — 이건 기하로 따로 계산한 것이라\n");
+            text.Append("# \"탐색이 알려진 최선을 되찾는가\"라는 물음이 그대로 살아 있다.\n");
+            text.Append("#\n");
+            text.Append("# 형식: 출발|도착|목표조우|경유점 x,z;x,z;...\n");
+            text.Append("\n");
+            foreach (string row in rows) { text.Append(row).Append('\n'); }
+
+            string path = System.IO.Path.Combine(repoRoot, "Assets", "Editor", "SeedShapes.txt");
+            string next = text.ToString();
+            string before = System.IO.File.Exists(path) ? System.IO.File.ReadAllText(path) : null;
+
+            if (before == next)
+            {
+                Console.WriteLine("  모양 자료 — 이미 같다 / 통과");
+                Console.WriteLine();
+                return 0;
+            }
+
+            System.IO.File.WriteAllText(path, next, new System.Text.UTF8Encoding(false));
+            Console.WriteLine($"  모양 자료를 새로 적었다 ({path}) / 실패");
+            Console.WriteLine("     적는 판은 판정이 아니다. 다음 판에서 확인할 것.");
+            Console.WriteLine();
+            return 1;
+        }
+
+        /// <summary>한 쌍의 모양 하나. 자원제약 최단을 경유점 한도 안에서 푼 것이다.</summary>
+        private static List<Vector3> SeedShape(LandMass land, string from, string to, int events)
+        {
+            var route = new VoyageRoute();
+            PortRegistry ports = world.BuildPorts();
+            route.origin = ports.Find(from);
+            route.destination = ports.Find(to);
+            DangerZone zone = world.BuildZone(route);
+
+            float budget = events <= 0 ? 0f : EventLimit(events) - 0.5f;
+            int buckets = Mathf.Max(1, Mathf.CeilToInt(budget / ExposureStepKm)) + 1;
+
+            List<Vector3> usable = BuildNodes(land, zone, route);
+            int n = usable.Count;
+
+            var edgeLength = new float[n, n];
+            var edgeExposure = new float[n, n];
+            MeasureEdges(usable, route, land, edgeLength, edgeExposure);
+
+            List<Vector3> capped = Shortest(usable, edgeLength, edgeExposure, buckets,
+                                            world.MaxWaypoints + 1, out float km);
+
+            if (capped == null) { return null; }
+
+            capped.RemoveAt(capped.Count - 1);
+            capped.RemoveAt(0);
+            Console.WriteLine($"  {from,-10}-{to,-10} 조우 {events} — {km,9:N1} km / 경유점 {capped.Count}개");
+            return capped;
         }
 
         /// <summary>원 하나를 몇 점으로 나눌지. --exact 의 180보다 낮다 — 상태가 칸 수만큼 곱해진다.</summary>
@@ -2246,60 +2357,7 @@ namespace LandProbeHarness
             float budget = events <= 0 ? 0f : EventLimit(events) - 0.5f;
             int buckets = Mathf.Max(1, Mathf.CeilToInt(budget / ExposureStepKm)) + 1;
 
-            // ── 마디 ──
-            var nodes = new List<Vector3> { route.StartPoint };
-
-            foreach (LandMass.Polygon poly in land.polygons)
-            {
-                Vector3 centre = Vector3.zero;
-                foreach (Vector3 v in poly.vertices) { centre += v; }
-                centre /= Mathf.Max(1, poly.vertices.Count);
-
-                foreach (Vector3 v in poly.vertices)
-                {
-                    Vector3 outward = (v - centre).normalized;
-                    nodes.Add(new Vector3(v.x + outward.x * 2f, 0f, v.z + outward.z * 2f));
-                }
-            }
-
-            foreach (DangerZone.Circle c in zone.circles)
-            {
-                for (int k = 0; k < RcspAround; k++)
-                {
-                    double angle = k * Math.PI * 2.0 / RcspAround;
-                    float r = c.radius + 1.5f;
-                    nodes.Add(new Vector3(c.center.x + (float)Math.Cos(angle) * r, 0f,
-                                          c.center.z + (float)Math.Sin(angle) * r));
-                }
-            }
-
-            // ── 바다에도 마디를 깐다 ──
-            //
-            // <b>답의 경유점이 장애물 위에 없다는 의심</b>을 값으로 확인하려면 필요하다.
-            // 장애물 둘레에만 마디를 두면 "둘레 위 다섯 점"이 낼 수 있는 최선까지만 나온다.
-            // 예산 문제의 답은 원을 <b>뚫고</b> 지나므로 꺾이는 자리가 열린 바다에 있을 수 있다.
-            if (SeaGridStepKm > 0f)
-            {
-                float half = 2096f;
-                for (float x = -half + SeaGridOffsetKm; x <= half; x += SeaGridStepKm)
-                {
-                    for (float z = -half + SeaGridOffsetKm; z <= half; z += SeaGridStepKm)
-                    {
-                        nodes.Add(new Vector3(x, 0f, z));
-                    }
-                }
-            }
-
-            nodes.Add(route.EndPoint);
-
-            // 육지 안에 든 마디는 뺀다. 원 안은 <b>안 뺀다</b> — 예산 문제라 지나도 된다.
-            var usable = new List<Vector3> { nodes[0] };
-            for (int i = 1; i < nodes.Count - 1; i++)
-            {
-                if (!land.Contains(nodes[i])) { usable.Add(nodes[i]); }
-            }
-
-            usable.Add(nodes[^1]);
+            List<Vector3> usable = BuildNodes(land, zone, route);
             int n = usable.Count;
 
             Console.WriteLine($"  {from}-{to} / 목표 조우 {events}회 / 노출 예산 {budget:F1} km");
@@ -2308,39 +2366,9 @@ namespace LandProbeHarness
 
             var clock = Stopwatch.StartNew();
 
-            // ── 변: 길이와 노출. 육지를 지나면 없는 변이다 ──
             var edgeLength = new float[n, n];
             var edgeExposure = new float[n, n];
-
-            // <b>MeasureInside 는 여러 갈래에서 같이 못 쓴다</b> — 안에 공용 임시 목록이 있다.
-            // 처음엔 그냥 나눠 돌렸다가 열다섯 갈래가 한꺼번에 터졌다.
-            // 갈래마다 자기 지도를 들고 돈다.
-            Parallel.For(
-                0, n,
-                () => (Land: world.BuildLand(), Zone: world.BuildZone(route),
-                       Seg: new List<Vector3> { default, default }),
-                (i, _, local) =>
-                {
-                    for (int j = 0; j < n; j++)
-                    {
-                        if (i == j) { edgeLength[i, j] = -1f; continue; }
-
-                        local.Seg[0] = usable[i];
-                        local.Seg[1] = usable[j];
-
-                        if (local.Land.MeasureInside(local.Seg) > 0.001f)
-                        {
-                            edgeLength[i, j] = -1f;
-                            continue;
-                        }
-
-                        edgeLength[i, j] = Vector3.Distance(usable[i], usable[j]);
-                        edgeExposure[i, j] = local.Zone.MeasureInside(local.Seg);
-                    }
-
-                    return local;
-                },
-                _ => { });
+            MeasureEdges(usable, route, land, edgeLength, edgeExposure);
 
             Console.WriteLine($"    변 재기 {clock.Elapsed.TotalSeconds:F0}초");
 
@@ -2530,6 +2558,136 @@ namespace LandProbeHarness
 
             Console.WriteLine("    고칠 줄을 못 찾았다 / 실패");
             return 1;
+        }
+
+        /// <summary>모양 자료를 읽는다. 없으면 빈 것 — 없다는 사실은 부르는 쪽이 판정한다.</summary>
+        private static Dictionary<string, List<Vector3>> LoadSeedShapes()
+        {
+            var result = new Dictionary<string, List<Vector3>>();
+            string path = System.IO.Path.Combine(repoRoot, "Assets", "Editor", "SeedShapes.txt");
+            if (!System.IO.File.Exists(path)) { return result; }
+
+            foreach (string raw in System.IO.File.ReadAllLines(path))
+            {
+                string line = raw.Trim();
+                if (line.Length == 0 || line[0] == 35) { continue; }
+
+                string[] parts = line.Split('|');
+                if (parts.Length < 4) { continue; }
+
+                var points = new List<Vector3>();
+                foreach (string pair in parts[3].Split(';'))
+                {
+                    if (pair.Length == 0) { continue; }
+                    string[] xz = pair.Split(',');
+                    points.Add(new Vector3(
+                        float.Parse(xz[0], System.Globalization.CultureInfo.InvariantCulture), 0f,
+                        float.Parse(xz[1], System.Globalization.CultureInfo.InvariantCulture)));
+                }
+
+                if (points.Count > 0)
+                {
+                    result[Key(parts[0], parts[1],
+                               int.Parse(parts[2], System.Globalization.CultureInfo.InvariantCulture))] = points;
+                }
+            }
+
+            return result;
+        }
+
+        /// <summary>마디를 만든다 — 육지 꼭짓점, 원 둘레, 그리고 (켜져 있으면) 바다 격자.</summary>
+        private static List<Vector3> BuildNodes(LandMass land, DangerZone zone, VoyageRoute route)
+        {
+            var nodes = new List<Vector3> { route.StartPoint };
+
+            foreach (LandMass.Polygon poly in land.polygons)
+            {
+                Vector3 centre = Vector3.zero;
+                foreach (Vector3 v in poly.vertices) { centre += v; }
+                centre /= Mathf.Max(1, poly.vertices.Count);
+
+                foreach (Vector3 v in poly.vertices)
+                {
+                    Vector3 outward = (v - centre).normalized;
+                    nodes.Add(new Vector3(v.x + outward.x * 2f, 0f, v.z + outward.z * 2f));
+                }
+            }
+
+            foreach (DangerZone.Circle c in zone.circles)
+            {
+                for (int k = 0; k < RcspAround; k++)
+                {
+                    double angle = k * Math.PI * 2.0 / RcspAround;
+                    float r = c.radius + 1.5f;
+                    nodes.Add(new Vector3(c.center.x + (float)Math.Cos(angle) * r, 0f,
+                                          c.center.z + (float)Math.Sin(angle) * r));
+                }
+            }
+
+            // <b>바다에도 깐다.</b> 답의 경유점이 장애물 둘레 위에 없기 때문이다 —
+            // 둘레에만 두면 Singapore-Colombo 완전 우회가 4,171 km 에서 멈춘다(자료는 3,653.7).
+            if (SeaGridStepKm > 0f)
+            {
+                float half = 2096f;
+                for (float x = -half + SeaGridOffsetKm; x <= half; x += SeaGridStepKm)
+                {
+                    for (float z = -half + SeaGridOffsetKm; z <= half; z += SeaGridStepKm)
+                    {
+                        nodes.Add(new Vector3(x, 0f, z));
+                    }
+                }
+            }
+
+            nodes.Add(route.EndPoint);
+
+            // 육지 안에 든 마디는 뺀다. 원 안은 <b>안 뺀다</b> — 예산 문제라 지나도 된다.
+            var usable = new List<Vector3> { nodes[0] };
+            for (int i = 1; i < nodes.Count - 1; i++)
+            {
+                if (!land.Contains(nodes[i])) { usable.Add(nodes[i]); }
+            }
+
+            usable.Add(nodes[^1]);
+            return usable;
+        }
+
+        /// <summary>
+        /// 변마다 길이와 노출을 잰다. 육지를 지나는 변은 -1로 두어 없는 것으로 친다.
+        ///
+        /// <b>MeasureInside 는 여러 갈래에서 같이 못 쓴다</b> — 안에 공용 임시 목록이 있다.
+        /// 그냥 나눠 돌렸다가 열다섯 갈래가 한꺼번에 터졌다. 갈래마다 자기 지도를 들고 돈다.
+        /// </summary>
+        private static void MeasureEdges(
+            List<Vector3> usable, VoyageRoute route, LandMass land,
+            float[,] edgeLength, float[,] edgeExposure)
+        {
+            int n = usable.Count;
+            Parallel.For(
+                0, n,
+                () => (Land: world.BuildLand(), Zone: world.BuildZone(route),
+                       Seg: new List<Vector3> { default, default }),
+                (i, _, local) =>
+                {
+                    for (int j = 0; j < n; j++)
+                    {
+                        if (i == j) { edgeLength[i, j] = -1f; continue; }
+
+                        local.Seg[0] = usable[i];
+                        local.Seg[1] = usable[j];
+
+                        if (local.Land.MeasureInside(local.Seg) > 0.001f)
+                        {
+                            edgeLength[i, j] = -1f;
+                            continue;
+                        }
+
+                        edgeLength[i, j] = Vector3.Distance(usable[i], usable[j]);
+                        edgeExposure[i, j] = local.Zone.MeasureInside(local.Seg);
+                    }
+
+                    return local;
+                },
+                _ => { });
         }
 
         /// <summary>
@@ -3121,6 +3279,10 @@ namespace LandProbeHarness
                 into[events] = seen + 1;
             }
 
+            Dictionary<string, List<Vector3>> shapes = LoadSeedShapes();
+            Console.WriteLine($"  기하가 낸 모양 {shapes.Count}줄을 씨앗으로 쓴다 " +
+                              "(Assets/Editor/SeedShapes.txt — landprobe --rcsp 가 만든다)");
+
             foreach ((string from, string to, int events, float km) in known)
             {
                 Bump(total, events);
@@ -3128,10 +3290,16 @@ namespace LandProbeHarness
                 Setup t = Build(from, to, useLand: true);
                 var clock = Stopwatch.StartNew();
 
+                // <b>기하가 낸 모양에서 출발한다.</b> 무작위 재시작만으로는 못 넘던 골짜기가 있다 —
+                // Singapore–Colombo 완전 우회가 4,167 km 에서 멈췄고 자료는 3,653.7 이었다.
+                // 자료를 씨앗으로 쓰면 이 판정이 없어지지만, 이 모양은 기하로 따로 계산한 것이라
+                // "되찾는가"라는 물음이 그대로 살아 있다.
+                shapes.TryGetValue(Key(from, to, events), out List<Vector3> shape);
                 List<Vector3> found = RouteOptimizer.Minimise(
                     t.Route, () => t.Zone.InsideDistance + LandPenalty(t),
                     events == 0 ? 1f : EventLimit(events),
-                    world.MaxWaypoints, restarts: restarts, seed: seed);
+                    world.MaxWaypoints, restarts: restarts, seed: seed,
+                    seeds: shape == null ? null : new List<List<Vector3>> { shape });
 
                 clock.Stop();
 
@@ -3181,7 +3349,8 @@ namespace LandProbeHarness
             var stamp = new System.Text.StringBuilder();
             stamp.Append("# 탐색 충분성 도장. Tools/landprobe --recover 가 만든다.\n");
             stamp.Append("# Unity 쪽 RecoverStampCheck 가 이걸 읽고 판정한다 —\n");
-            stamp.Append("# 같은 판정을 저기서 돌리면 90분, 여기서는 8분이다.\n");
+            stamp.Append("# 같은 판정을 저기서 돌리면 90분, 여기서는 4분이다.\n");
+            stamp.Append("# (기하가 낸 모양을 씨앗으로 쓴 뒤로 8분에서 줄었다 — SeedShapes.txt)\n");
             // 파일 해시가 아니라 <b>지도 알맹이 지문</b>으로 대조한다. 이유는 MapFingerprint 주석에.
             stamp.Append($"지도 {MapFingerprint()}\n");
             stamp.Append($"씬파일 {world.SceneHash}  (참고용. 대조에는 안 쓴다)\n");
@@ -3551,7 +3720,13 @@ namespace LandProbeHarness
         ///
         /// 이 값은 <b>노출 0</b> 항로의 정확한 답이다. 완전 우회(조우 1회)는 다르다 —
         /// 그건 원을 <b>지나도 되는</b> 문제라서 이 방법으로 안 풀린다. 이유는 Budget 안 주석에.
-        /// 그쪽은 <see cref="Rcsp"/>가 자원을 상태에 넣어 푼다.
+        ///
+        /// <b>[다시 볼 것] 이 결론은 <see cref="Rcsp"/>가 나온 뒤로 반쯤 낡았다.</b>
+        /// RCSP는 예산 문제도 풀고 경유점 수까지 좌표로 넣어 <b>게임이 낼 수 있는 답</b>을 낸다.
+        /// 지금 완전 우회에서 +2.4 km 가 남은 것은 바다 격자가 150 km 로 성겨서지
+        /// 방법의 한계가 아니다. 격자를 촘촘히 했을 때 상태가 얼마나 커지고 어디까지
+        /// 감당되는지를 값으로 재야 한다. 감당되면 완전 우회에서도
+        /// <b>씨앗·절벽·되찾기가 통째로 사라진다</b> — 찾는 문제가 아니라 계산이 되기 때문이다.
         ///
         /// ── 회귀 자료에 엮는다 ──────────────────────────────────────
         ///
@@ -3855,6 +4030,14 @@ namespace LandProbeHarness
             text.Append("#\n");
             text.Append("# 이 값은 하한이 아니다. 원 둘레를 180점으로 나누고 1.5 km 밀어냈으니 참값보다 조금 크다.\n");
             text.Append("# 그래서 \"기록 >= 기하\"를 단언하면 안 된다. 둘 다 위쪽 어림이다.\n");
+            text.Append("#\n");
+            text.Append("#\n");
+            text.Append("# [다시 볼 것] 이 파일은 \"기하는 노출 0만 푼다\"를 전제로 만들어졌다.\n");
+            text.Append("# --rcsp 가 나온 뒤로 그 전제는 반쯤 낡았다 — 예산 문제(완전 우회)도 풀린다.\n");
+            text.Append("# 그리고 이제 다른 자가 둘이다: --exact 와 --rcsp 가 Yangon-Chennai 에서\n");
+            text.Append("# 같은 값(1,941.9 km)을 냈다. 회귀 자료 전체를 두 방법으로 대조하면\n");
+            text.Append("# 쌍마다 \"탐색이 최적인가\"를 물을 수 있고, 되찾기 판정을 대체할지\n");
+            text.Append("# 나란히 둘지가 그때 정해진다.\n");
             text.Append("#\n");
             text.Append("# 형식: 출발|도착|기하km|꺾인수|경유점한도안에드는가(1/0)\n");
             text.Append("\n");
