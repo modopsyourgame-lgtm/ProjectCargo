@@ -2855,7 +2855,37 @@ namespace LandProbeHarness
         /// 점 개수를 늘리면 오차가 반경 x (pi/N)^2 / 2 로 줄어든다(N=180이면 325 km 원에서 0.05 km).
         ///
         /// 이 값은 <b>노출 0</b> 항로의 정확한 답이다. 완전 우회(조우 1회)는 다르다 —
-        /// 그건 원을 <b>지나도 되는</b> 문제라서 이 방법으로 안 풀린다. 이유는 Exact 안 주석에.
+        /// 그건 원을 <b>지나도 되는</b> 문제라서 이 방법으로 안 풀린다. 이유는 Budget 안 주석에.
+        ///
+        /// ── 회귀 자료에 엮는다 ──────────────────────────────────────
+        ///
+        /// 노출 0 회귀 자료 15줄은 <b>무작위 재시작 12800</b>이 찾은 값이다.
+        /// 그 값이 맞는지 물으려면 다른 자가 필요한데, 재시작을 더 돌리는 것은
+        /// 같은 자를 두 번 대는 것이다. 기하는 다른 자다 — 탐색이 아니라 계산이다.
+        ///
+        /// 그래서 15쌍 전부를 기하로 풀어 <c>Assets/Editor/ZeroFloor.txt</c>에 적고,
+        /// 회귀 자료와 나란히 놓는다. 두 값의 관계는 <b>꺾인 수</b>가 가른다.
+        ///
+        ///   꺾인 수 &lt;= 경유점 한도 — 기하 항로를 게임에서도 그릴 수 있다.
+        ///        그러면 기하가 곧 답이고, <b>기록이 그것과 같아야 한다.</b> 판정이 된다.
+        ///
+        ///   꺾인 수 &gt; 경유점 한도 — 기하 항로는 못 그리는 답이다.
+        ///        기록과의 차이는 틀림이 아니라 <b>경유점 한도가 무는 값</b>이다. 값으로 남긴다.
+        ///
+        /// ── 엮자마자 나온 것 ────────────────────────────────────────
+        ///
+        /// <b>노출 0이라고 적힌 줄 하나가 노출 0이 아니었다.</b>
+        /// Yangon-Chennai 가 0.43 km 노출된다. 기록될 때부터 그랬다 —
+        /// KnownRoutes.txt 의 구역km 칸에 0.42884642 라고 적혀 있는데 아무도 안 봤다.
+        /// 눈금으로는 안 아프다(<c>EventsFor</c>는 0 km 와 0.43 km 를 똑같이 조우 1회로 친다).
+        /// 그래도 <b>이름이 값과 다르다.</b> 허용치를 늘려 덮지 않고 실패로 남긴다.
+        /// 기하는 같은 쌍에서 1.2 km 더 짧은 진짜 노출 0을 찾는다 — 다만 꺾인 자리가 9개라
+        /// 경유점 5개로는 못 그린다. 그래서 지금은 고칠 값이 없다. 열거 개선이 닿을 자리다.
+        ///
+        /// <b>기하값은 하한이 아니다.</b> 원 둘레를 180점으로 나누고 경계에서 1.5 km 밀어냈으니,
+        /// 나온 값은 참값보다 <b>조금 크다</b>. 그래서 "기록 &gt;= 기하"를 단언하면 안 된다 —
+        /// 실제로 Chennai-Colombo 에서 기록이 0.1 km 더 짧게 나온다. 둘 다 위쪽 어림이다.
+        /// 판정은 <b>같은가</b>로 세우고 허용치를 그 이산화 오차보다 크게 잡는다.
         /// </summary>
         private static int Exact()
         {
@@ -2925,8 +2955,19 @@ namespace LandProbeHarness
             var known = LoadKnown();
             var clock = Stopwatch.StartNew();
 
-            foreach ((string from, string to) in new[]
-                     { ("Singapore", "Colombo"), ("Singapore", "Kolkata"), ("Chennai", "Colombo") })
+            // 이산화 오차보다 넉넉히 크게. 반경 x (pi/180)^2 / 2 는 325 km 원에서 0.05 km 이고,
+            // 밀어내기 1.5 km 가 꺾이는 자리마다 얼마씩 더한다. 20군데면 그만큼 쌓인다.
+            const float Tolerance = 2f;
+
+            var floors = new List<string>();
+            int mismatched = 0;
+            int capped = 0;
+            float cappedCost = 0f;
+
+            Console.WriteLine($"  {"쌍",-22} {"기하",9} {"기록(무작위)",12} {"차이",8} {"꺾인수",6} {"한도 안",7}");
+            Console.WriteLine($"  {new string('-', 70)}");
+
+            foreach ((string from, string to) in AllPairs())
             {
                 var route = new VoyageRoute();
                 PortRegistry p2 = world.BuildPorts();
@@ -3001,25 +3042,140 @@ namespace LandProbeHarness
                 known.TryGetValue(Key(from, to, 0), out KnownRow zero);
                 float recorded = zero != null ? zero.Km : float.NaN;
                 float exact = best[n - 1];
+                int bends = path.Count - 2;
+                bool drawable = bends <= world.MaxWaypoints;
 
-                Console.WriteLine();
-                Console.WriteLine($"  {from}-{to}");
-                Console.WriteLine($"    기하 정확 {exact,10:F1} km / 꺾이는 자리 {path.Count - 2}개 / " +
-                                  $"{pairClock.Elapsed.TotalSeconds:F1}초");
-                Console.WriteLine($"    무작위 12800 {(float.IsNaN(recorded) ? "  없음" : $"{recorded,7:F1}")} km" +
-                                  (float.IsNaN(recorded) ? "" :
-                                   $" / 차이 {exact - recorded,+8:F1} km" +
-                                   (exact < recorded - 0.5f ? "   <- 기하가 더 짧다"
-                                    : exact > recorded + 0.5f ? "   <- 기하가 더 길다 (이산화 오차)"
-                                    : "   == 같다")));
-                Console.WriteLine($"    경유점 한도 {world.MaxWaypoints}개 안에 드는가 — " +
-                                  $"{(path.Count - 2 <= world.MaxWaypoints ? "든다" : "안 든다")}");
+                string note;
+                if (float.IsNaN(recorded))
+                {
+                    note = "기록 없음";
+                }
+                else if (drawable)
+                {
+                    // 그릴 수 있는 답이다. 기록이 이것과 같아야 한다.
+                    bool same = Mathf.Abs(exact - recorded) <= Tolerance;
+                    if (!same) { mismatched++; }
+                    note = same ? "같다" : "어긋난다";
+                }
+                else
+                {
+                    // 못 그리는 답이다. 차이는 틀림이 아니라 경유점 한도가 무는 값이다.
+                    capped++;
+                    cappedCost += recorded - exact;
+                    note = $"한도값 +{recorded - exact:F0}";
+                }
+
+                Console.WriteLine($"  {from + "-" + to,-22} {exact,9:F1} " +
+                                  $"{(float.IsNaN(recorded) ? "없음" : recorded.ToString("F1")),12} " +
+                                  $"{(float.IsNaN(recorded) ? 0f : recorded - exact),8:F1} " +
+                                  $"{bends,6} {(drawable ? "든다" : "안 든다"),7}  {note}");
+
+                floors.Add($"{from}|{to}|{exact.ToString("R", System.Globalization.CultureInfo.InvariantCulture)}|" +
+                           $"{bends}|{(drawable ? 1 : 0)}");
             }
 
             clock.Stop();
             Console.WriteLine();
             Console.WriteLine($"  총 {clock.Elapsed.TotalMinutes:F1}분");
-            return 0;
+            Console.WriteLine();
+
+            int failures = 0;
+
+            // ── 회귀 자료가 지금 지도의 값인가 ──
+            //
+            // 노출 0 자료는 2026-08-28 에 기록됐고 육지는 그 뒤에 들어왔다.
+            // 머리에 적힌 것은 씬 파일 SHA1 인데 아무도 안 본다.
+            // 그러니 "같은 지도의 값인가"를 지문으로 묻지 못한다 — 대신 <b>값으로</b> 묻는다.
+            // 기록된 항로를 지금 지도에 대고 다시 재서, 여전히 육지를 안 지나고 노출이 0인가.
+            var illegalPairs = new List<string>();
+            var exposedPairs = new List<string>();
+            int illegal = 0;
+            int exposed = 0;
+            foreach ((string from, string to) in AllPairs())
+            {
+                if (!known.TryGetValue(Key(from, to, 0), out KnownRow row)) { continue; }
+
+                var check = new VoyageRoute();
+                PortRegistry p3 = world.BuildPorts();
+                check.origin = p3.Find(from);
+                check.destination = p3.Find(to);
+                check.SetWaypoints(row.Points);
+
+                if (land.MeasureInside(check.Points) > 0.001f)
+                {
+                    illegal++;
+                    illegalPairs.Add($"{from}-{to}");
+                }
+
+                DangerZone zoneHere = world.BuildZone(check);
+                float inside = zoneHere.MeasureInside(check.Points);
+                if (inside > 0.001f)
+                {
+                    exposed++;
+                    exposedPairs.Add($"{from}-{to} {inside:F2} km");
+                }
+            }
+
+            Console.WriteLine($"  기록된 노출 0 항로가 지금 지도에서도 육지를 안 지난다 — " +
+                              $"지나는 것 {illegal}개 [{string.Join(", ", illegalPairs)}] / " +
+                              $"{(illegal == 0 ? "통과" : "실패")}");
+            if (illegal > 0) { failures++; }
+
+            Console.WriteLine($"  기록된 노출 0 항로가 지금 지도에서도 노출 0이다 — " +
+                              $"노출된 것 {exposed}개 [{string.Join(", ", exposedPairs)}] / " +
+                              $"{(exposed == 0 ? "통과" : "실패")}");
+            if (exposed > 0) { failures++; }
+
+            Console.WriteLine($"  그릴 수 있는 답에서 기록이 기하와 같다 — 어긋난 것 {mismatched}개 " +
+                              $"(허용치 {Tolerance:F0} km) / {(mismatched == 0 ? "통과" : "실패")}");
+            if (mismatched > 0) { failures++; }
+
+            Console.WriteLine($"  못 그리는 답 {capped}쌍 — 경유점 한도가 무는 값 합계 {cappedCost:F0} km " +
+                              $"(쌍당 평균 {(capped > 0 ? cappedCost / capped : 0f):F0} km). " +
+                              "이건 실패가 아니라 한도의 값이다");
+
+            failures += WriteZeroFloor(floors);
+            return failures;
+        }
+
+        /// <summary>
+        /// 기하 바닥을 회귀 자료 옆에 적는다.
+        ///
+        /// <b>적는 판은 실패로 남긴다.</b> KnownRoutes 와 같은 규칙이다 —
+        /// 방금 적은 값으로 방금 판정하면 언제나 통과다. 다음 판에서 확인해야 한다.
+        /// </summary>
+        private static int WriteZeroFloor(List<string> rows)
+        {
+            string path = System.IO.Path.Combine(repoRoot, "Assets", "Editor", "ZeroFloor.txt");
+
+            var text = new System.Text.StringBuilder();
+            text.Append("# 노출 0 항로의 기하 바닥. landprobe --exact 가 만든다. 손으로 고치지 말 것.\n");
+            text.Append($"# 지도 {MapFingerprint()}\n");
+            text.Append("#\n");
+            text.Append("# 회귀 자료(KnownRoutes.txt)의 노출 0 값은 무작위 재시작이 찾은 것이다.\n");
+            text.Append("# 그 값이 맞는지 물으려면 다른 자가 필요하고, 기하가 그 자다 — 탐색이 아니라 계산이다.\n");
+            text.Append("#\n");
+            text.Append("# 이 값은 하한이 아니다. 원 둘레를 180점으로 나누고 1.5 km 밀어냈으니 참값보다 조금 크다.\n");
+            text.Append("# 그래서 \"기록 >= 기하\"를 단언하면 안 된다. 둘 다 위쪽 어림이다.\n");
+            text.Append("#\n");
+            text.Append("# 형식: 출발|도착|기하km|꺾인수|경유점한도안에드는가(1/0)\n");
+            text.Append("\n");
+
+            foreach (string row in rows) { text.Append(row).Append('\n'); }
+
+            string next = text.ToString();
+            string before = System.IO.File.Exists(path) ? System.IO.File.ReadAllText(path) : null;
+
+            if (before == next)
+            {
+                Console.WriteLine($"  기하 바닥 {rows.Count}줄 — 자료와 같다 / 통과");
+                return 0;
+            }
+
+            System.IO.File.WriteAllText(path, next, new System.Text.UTF8Encoding(false));
+            Console.WriteLine($"  기하 바닥 {rows.Count}줄을 새로 적었다 ({path}) / 실패");
+            Console.WriteLine("     적는 판은 판정이 아니다. 다음 판에서 확인할 것.");
+            return 1;
         }
 
         /// <summary>
