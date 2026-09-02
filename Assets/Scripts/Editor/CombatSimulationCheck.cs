@@ -46,9 +46,10 @@ namespace ProjectCargo.VoyageEditor
         private static void CheckStartState(CombatShipController helm)
         {
             ResetShip(helm);
-            Debug.Log($"[조타검증] 시작 상태 — 속도 {helm.CurrentSpeed:F2} m/s (최고 {helm.maxSpeed:F1}) / " +
-                      $"단계 {helm.SpeedStage} / 타 {helm.CurrentRudder:F2} / " +
-                      $"{(Mathf.Approximately(helm.CurrentSpeed, helm.maxSpeed) && helm.CurrentRudder == 0f ? "통과" : "실패")}");
+            Verdict.Say("조타검증",
+                $"시작 상태 — 속도 {helm.CurrentSpeed:F2} m/s (최고 {helm.maxSpeed:F1}) / " +
+                $"단계 {helm.SpeedStage} / 타 {helm.CurrentRudder:F2}",
+                Mathf.Approximately(helm.CurrentSpeed, helm.maxSpeed) && helm.CurrentRudder == 0f);
         }
 
         /// <summary>최대 타각으로 180도 돌 때의 시간과 선회 반경.</summary>
@@ -100,15 +101,17 @@ namespace ProjectCargo.VoyageEditor
 
             float analyticRadius = helm.maxSpeed / (helm.maxTurnRate * Mathf.Deg2Rad);
 
-            Debug.Log($"[조타검증] 타 최대 도달 {rudderFullAt:F2}초 (설정 {helm.rudderTravelSeconds:F1}초) / " +
-                      $"{(Mathf.Abs(rudderFullAt - helm.rudderTravelSeconds) < 0.05f ? "통과" : "실패")}");
+            Verdict.Say("조타검증",
+                $"타 최대 도달 {rudderFullAt:F2}초 (설정 {helm.rudderTravelSeconds:F1}초)",
+                Mathf.Abs(rudderFullAt - helm.rudderTravelSeconds) < 0.05f);
             Debug.Log($"[조타검증] 90도 선회 {quarterAt:F1}초 / 180도 선회 {elapsed:F1}초");
             Debug.Log($"[조타검증] 선회 반경 — 측정 {diameter / 2f:F1} m (180도 이동거리 {diameter:F1} m의 절반) / " +
                       $"이론값 {analyticRadius:F1} m / 선체 길이 260 m 대비 {diameter / 2f / 260f:F2}배");
-            Debug.Log($"[조타검증] 카메라 추종 — 배 {shipHeading:F1}° / 카메라 {cameraYaw:F1}° / " +
-                      $"차이 {Mathf.Abs(Mathf.DeltaAngle(shipHeading, cameraYaw)):F3}° / " +
-                      $"{(Mathf.Abs(Mathf.DeltaAngle(shipHeading, cameraYaw)) < 0.01f ? "통과" : "실패")} " +
-                      $"(시작 시 카메라 {startCameraYaw:F1}°)");
+            Verdict.Say("조타검증",
+                $"카메라 추종 — 배 {shipHeading:F1}° / 카메라 {cameraYaw:F1}° / " +
+                $"차이 {Mathf.Abs(Mathf.DeltaAngle(shipHeading, cameraYaw)):F3}°",
+                Mathf.Abs(Mathf.DeltaAngle(shipHeading, cameraYaw)) < 0.01f,
+                $"시작 시 카메라 {startCameraYaw:F1}°");
         }
 
         /// <summary>
@@ -176,9 +179,10 @@ namespace ProjectCargo.VoyageEditor
                 }
             }
 
-            Debug.Log($"[조타검증] 타 중앙 복귀 {returnElapsed:F2}초 (절반까지 {halfAt:F2}초) / " +
-                      $"최종 타각 {helm.CurrentRudder:F4} / 선회 각속도 {helm.TurnRate:F4}°/s / " +
-                      $"{(Mathf.Abs(returnElapsed - helm.rudderTravelSeconds) < 0.05f ? "통과" : "실패")}");
+            Verdict.Say("조타검증",
+                $"타 중앙 복귀 {returnElapsed:F2}초 (절반까지 {halfAt:F2}초) / " +
+                $"최종 타각 {helm.CurrentRudder:F4} / 선회 각속도 {helm.TurnRate:F4}°/s",
+                Mathf.Abs(returnElapsed - helm.rudderTravelSeconds) < 0.05f);
 
             // 좌현 최대에서 우현 최대까지는 중앙을 지나므로 두 배가 걸린다.
             helm.SetRudderInput(-1f);
@@ -197,9 +201,10 @@ namespace ProjectCargo.VoyageEditor
                 portToStarboard += FixedStep;
             }
 
-            Debug.Log($"[조타검증] 좌현 최대 → 우현 최대 {portToStarboard:F2}초 " +
-                      $"(중앙 왕복이라 {helm.rudderTravelSeconds * 2f:F1}초 기대) / " +
-                      $"{(Mathf.Abs(portToStarboard - helm.rudderTravelSeconds * 2f) < 0.05f ? "통과" : "실패")}");
+            Verdict.Say("조타검증",
+                $"좌현 최대 → 우현 최대 {portToStarboard:F2}초 " +
+                $"(중앙 왕복이라 {helm.rudderTravelSeconds * 2f:F1}초 기대)",
+                Mathf.Abs(portToStarboard - helm.rudderTravelSeconds * 2f) < 0.05f);
         }
 
         /// <summary>속도 단계를 바꿨을 때 실제 속도가 따라가는 곡선.</summary>
@@ -222,8 +227,9 @@ namespace ProjectCargo.VoyageEditor
                     nextSample += 15;
                 }
             }
-            Debug.Log($"[조타검증] 최고→정지 {elapsed:F1}초 / {samples}최종 {helm.CurrentSpeed:F2} m/s / " +
-                      $"{(Mathf.Abs(elapsed - helm.secondsToMaxSpeed) < 0.1f ? "통과" : "실패")}");
+            Verdict.Say("조타검증",
+                $"최고→정지 {elapsed:F1}초 / {samples}최종 {helm.CurrentSpeed:F2} m/s",
+                Mathf.Abs(elapsed - helm.secondsToMaxSpeed) < 0.1f);
 
             // 정지 → 최고
             helm.ChangeSpeedStage(4);
@@ -233,8 +239,9 @@ namespace ProjectCargo.VoyageEditor
                 helm.Advance(FixedStep);
                 elapsed += FixedStep;
             }
-            Debug.Log($"[조타검증] 정지→최고 {elapsed:F1}초 (명세 {helm.secondsToMaxSpeed:F0}초) / " +
-                      $"{(Mathf.Abs(elapsed - helm.secondsToMaxSpeed) < 0.1f ? "통과" : "실패")}");
+            Verdict.Say("조타검증",
+                $"정지→최고 {elapsed:F1}초 (명세 {helm.secondsToMaxSpeed:F0}초)",
+                Mathf.Abs(elapsed - helm.secondsToMaxSpeed) < 0.1f);
 
             // 한 단계(25%)만 내렸을 때
             ResetShip(helm);
@@ -265,12 +272,15 @@ namespace ProjectCargo.VoyageEditor
             int firstWaveActive = 0;
             foreach (PirateBoat boat in squad.AliveBoats) { firstWaveActive++; }
 
-            Debug.Log($"[해적검증] {squad.WaveCount}파 × {squad.boatsPerWave}척 = {squad.ActiveCount}척 / " +
-                      $"첫 파 즉시 출현 {firstWaveActive}척 / " +
-                      $"{(squad.ActiveCount == 6 && firstWaveActive == squad.boatsPerWave ? "통과" : "실패")}");
-            Debug.Log($"[해적검증] 방향 순서 {squad.SectorName(squad.SectorOrder[0])} → " +
-                      $"{squad.SectorName(squad.SectorOrder[1])} → {squad.SectorName(squad.SectorOrder[2])} / " +
-                      $"세 방향 모두 사용: {(squad.SectorOrder[0] != squad.SectorOrder[1] && squad.SectorOrder[1] != squad.SectorOrder[2] && squad.SectorOrder[0] != squad.SectorOrder[2] ? "통과" : "실패")}");
+            Verdict.Say("해적검증",
+                $"{squad.WaveCount}파 × {squad.boatsPerWave}척 = {squad.ActiveCount}척 / " +
+                $"첫 파 즉시 출현 {firstWaveActive}척",
+                squad.ActiveCount == 6 && firstWaveActive == squad.boatsPerWave);
+            Verdict.Say("해적검증",
+                $"방향 순서 {squad.SectorName(squad.SectorOrder[0])} → " +
+                $"{squad.SectorName(squad.SectorOrder[1])} → {squad.SectorName(squad.SectorOrder[2])} / " +
+                "세 방향 모두 사용: ",
+                squad.SectorOrder[0] != squad.SectorOrder[1] && squad.SectorOrder[1] != squad.SectorOrder[2] && squad.SectorOrder[0] != squad.SectorOrder[2]);
 
             // 파마다 스폰 거리와 방향을 잰다.
             // 선미는 순수 추격이라 실효 접근속도가 절반으로 떨어져 거리를 따로 준다.
@@ -307,10 +317,11 @@ namespace ProjectCargo.VoyageEditor
             bool sternOk = Mathf.Abs(sternMin - squad.sternSpawnDistance) < 1f
                            && Mathf.Abs(sternMax - squad.sternSpawnDistance) < 1f;
 
-            Debug.Log($"[해적검증] 스폰 거리 — 좌우 {sideMin:F0}~{sideMax:F0} m " +
-                      $"(설정 {squad.spawnDistanceMin:F0}~{squad.spawnDistanceMax:F0}) / " +
-                      $"선미 {sternMin:F0}~{sternMax:F0} m (설정 {squad.sternSpawnDistance:F0}) / " +
-                      $"{(sideOk && sternOk ? "통과" : "실패")}");
+            Verdict.Say("해적검증",
+                $"스폰 거리 — 좌우 {sideMin:F0}~{sideMax:F0} m " +
+                $"(설정 {squad.spawnDistanceMin:F0}~{squad.spawnDistanceMax:F0}) / " +
+                $"선미 {sternMin:F0}~{sternMax:F0} m (설정 {squad.sternSpawnDistance:F0})",
+                sideOk && sternOk);
 
             squad.Spawn();
             float slotGap = float.PositiveInfinity;
@@ -321,8 +332,7 @@ namespace ProjectCargo.VoyageEditor
                     slotGap = Mathf.Min(slotGap, Vector3.Distance(squad.boats[i].slotLocal, squad.boats[j].slotLocal));
                 }
             }
-            Debug.Log($"[해적검증] 붙을 자리 간 최소 거리 {slotGap:F1} m (최소 간격 12 m 요구) / " +
-                      $"{(slotGap >= 12f ? "통과" : "실패")}");
+            Verdict.Say("해적검증", $"붙을 자리 간 최소 거리 {slotGap:F1} m (최소 간격 12 m 요구)", slotGap >= 12f);
         }
 
         /// <summary>예측 추적이 배를 따라잡는지. 직진일 때와 선회 중일 때를 각각 본다.</summary>
@@ -408,8 +418,10 @@ namespace ProjectCargo.VoyageEditor
                 if (squad.boats[i].IsAlongside) { attachedCount++; }
             }
 
-            Debug.Log($"[해적검증] {label} — 결판 {arrived}/{squad.ActiveCount}척 (밀착 {attachedCount}), " +
-                      $"전체 {elapsed:F1}초 / {(arrived == squad.ActiveCount ? "통과" : "실패")}");
+            Verdict.Say("해적검증",
+                $"{label} — 결판 {arrived}/{squad.ActiveCount}척 (밀착 {attachedCount}), " +
+                $"전체 {elapsed:F1}초",
+                arrived == squad.ActiveCount);
 
             for (int w = 0; w < squad.WaveCount; w++)
             {
@@ -452,10 +464,13 @@ namespace ProjectCargo.VoyageEditor
             float limit = straightLine
                 ? 0.5f
                 : squad.boats[0].detachDistance + helm.maxSpeed * FixedStep;
-            Debug.Log($"[해적검증] {label} — 정착 5초 뒤 55초간 슬롯 이탈 최대 {maxDrift:F3} m " +
-                      $"(허용 {limit:F1} m) / {(maxDrift <= limit ? "통과" : "실패")}");
-            Debug.Log($"[해적검증] {label} — 전 구간 보트 간 최소 간격 {minPairDistance:F1} m (요구 12 m) / " +
-                      $"{(minPairDistance >= 12f ? "통과" : "실패")}");
+            Verdict.Say("해적검증",
+                $"{label} — 정착 5초 뒤 55초간 슬롯 이탈 최대 {maxDrift:F3} m " +
+                $"(허용 {limit:F1} m)",
+                maxDrift <= limit);
+            Verdict.Say("해적검증",
+                $"{label} — 전 구간 보트 간 최소 간격 {minPairDistance:F1} m (요구 12 m)",
+                minPairDistance >= 12f);
         }
 
         /// <summary>표적 선택·사거리 경계·명중률 곡선을 정지 상태에서 확인한다.</summary>
@@ -486,11 +501,12 @@ namespace ProjectCargo.VoyageEditor
                           && Mathf.Approximately(guard.HitChance(far), guard.accuracyAtMaxRange)
                           && Mathf.Abs(guard.HitChance(middle) - (1f + guard.accuracyAtMaxRange) * 0.5f) < 0.001f;
 
-            Debug.Log($"[사격검증] 명중률 — {near:F0} m {guard.HitChance(near) * 100f:F0}% / " +
-                      $"{middle:F0} m {guard.HitChance(middle) * 100f:F0}% / " +
-                      $"{far:F0} m {guard.HitChance(far) * 100f:F0}% / " +
-                      $"100 m {guard.HitChance(100f) * 100f:F0}% · 200 m {guard.HitChance(200f) * 100f:F0}% / " +
-                      $"{(linear ? "통과" : "실패")}");
+            Verdict.Say("사격검증",
+                $"명중률 — {near:F0} m {guard.HitChance(near) * 100f:F0}% / " +
+                $"{middle:F0} m {guard.HitChance(middle) * 100f:F0}% / " +
+                $"{far:F0} m {guard.HitChance(far) * 100f:F0}% / " +
+                $"100 m {guard.HitChance(100f) * 100f:F0}% · 200 m {guard.HitChance(200f) * 100f:F0}%",
+                linear);
 
             // 표적 선택: 모든 보트를 켜 두고 각 보안관이 실제로 최근접을 골랐는지 대조한다.
             foreach (PirateBoat boat in squad.boats) { boat.gameObject.SetActive(true); }
@@ -515,8 +531,9 @@ namespace ProjectCargo.VoyageEditor
 
                 if (chosen != expected) { mismatches++; }
             }
-            Debug.Log($"[사격검증] 표적 선택 — 보안관 {team.guards.Count}명 중 최근접과 다른 선택 {mismatches}건 / " +
-                      $"{(mismatches == 0 ? "통과" : "실패")}");
+            Verdict.Say("사격검증",
+                $"표적 선택 — 보안관 {team.guards.Count}명 중 최근접과 다른 선택 {mismatches}건",
+                mismatches == 0);
 
             // 사거리 경계: 보트 하나만 남기고 399 m와 401 m에 놓아 본다.
             foreach (PirateBoat boat in squad.boats) { boat.gameObject.SetActive(false); }
@@ -530,8 +547,9 @@ namespace ProjectCargo.VoyageEditor
             probe.transform.position = muzzle + guard.transform.forward * 401f;
             bool outOfRange = guard.FindNearest(squad) == null;
 
-            Debug.Log($"[사격검증] 사거리 경계 — 399 m 조준 {inRange} / 401 m 조준 {!outOfRange} / " +
-                      $"{(inRange && outOfRange ? "통과" : "실패")}");
+            Verdict.Say("사격검증",
+                $"사거리 경계 — 399 m 조준 {inRange} / 401 m 조준 {!outOfRange}",
+                inRange && outOfRange);
 
             // 발사 간격: 표적을 사거리 안에 고정해 두고 10초 돌린다.
             probe.transform.position = muzzle + guard.transform.forward * 150f;
@@ -547,8 +565,10 @@ namespace ProjectCargo.VoyageEditor
             }
 
             float expectedShots = Mathf.Floor(10f / guard.fireInterval) + 1f;
-            Debug.Log($"[사격검증] 발사 간격 — 10초간 {guard.ShotsFired}발 (간격 {guard.fireInterval:F1}초라 " +
-                      $"{expectedShots:F0}발 기대) / {(Mathf.Abs(guard.ShotsFired - expectedShots) <= 1f ? "통과" : "실패")}");
+            Verdict.Say("사격검증",
+                $"발사 간격 — 10초간 {guard.ShotsFired}발 (간격 {guard.fireInterval:F1}초라 " +
+                $"{expectedShots:F0}발 기대)",
+                Mathf.Abs(guard.ShotsFired - expectedShots) <= 1f);
 
             // 검증용으로 부풀린 내구를 원래 값으로 되돌린다. 안 되돌리면 뒤 검증이 엉뚱한 값을 쓴다.
             probe.disableDamage = originalDamage;
@@ -847,12 +867,13 @@ namespace ProjectCargo.VoyageEditor
                 if (everBeyondLimit[i]) { beyondLimit++; }
             }
 
-            Debug.Log($"[선회검증] 우현 최대 타각 60초 — 한 번이라도 밀착이 풀린 보트 " +
-                      $"{detached}/{squad.ActiveCount}척 / 갈고리 한계 {limit:F0} m를 넘긴 보트 " +
-                      $"{beyondLimit}/{squad.ActiveCount}척 " +
-                      $"(좌현 슬롯 {portBefore}척 · 우현 슬롯 {starboardBefore}척) / " +
-                      $"선체까지 최대 {maxHullDistance:F0} m / " +
-                      $"{(beyondLimit > 0 ? "통과" : "실패")}");
+            Verdict.Say("선회검증",
+                "우현 최대 타각 60초 — 한 번이라도 밀착이 풀린 보트 " +
+                $"{detached}/{squad.ActiveCount}척 / 갈고리 한계 {limit:F0} m를 넘긴 보트 " +
+                $"{beyondLimit}/{squad.ActiveCount}척 " +
+                $"(좌현 슬롯 {portBefore}척 · 우현 슬롯 {starboardBefore}척) / " +
+                $"선체까지 최대 {maxHullDistance:F0} m",
+                beyondLimit > 0);
             Debug.Log($"[선회검증] 첫 이탈 {firstDetachAt:F1}초 / " +
                       $"그때까지 선회한 각도 {firstDetachHeading:F1}°");
         }
@@ -879,10 +900,11 @@ namespace ProjectCargo.VoyageEditor
                 }
             }
 
-            Debug.Log($"[선회검증] 최대 타각 감속 — {samples}바닥 {helm.CurrentSpeed:F2} m/s " +
-                      $"(최고의 {helm.CurrentSpeed / helm.maxSpeed * 100f:F0}%) 도달 {elapsed:F1}초 / " +
-                      $"그때 선회 {helm.TurnRate:F2}°/s / " +
-                      $"{(Mathf.Abs(helm.CurrentSpeed - floor) < 0.05f ? "통과" : "실패")}");
+            Verdict.Say("선회검증",
+                $"최대 타각 감속 — {samples}바닥 {helm.CurrentSpeed:F2} m/s " +
+                $"(최고의 {helm.CurrentSpeed / helm.maxSpeed * 100f:F0}%) 도달 {elapsed:F1}초 / " +
+                $"그때 선회 {helm.TurnRate:F2}°/s",
+                Mathf.Abs(helm.CurrentSpeed - floor) < 0.05f);
 
             helm.SetRudderInput(0f);
             float recover = 0f;
@@ -932,9 +954,10 @@ namespace ProjectCargo.VoyageEditor
             }
             float rudderWhenFree = helm.CurrentRudder;
 
-            Debug.Log($"[수동검증] 조종 잠금 — 수동 중 5초 조타 후 타각 {rudderWhileLocked:F2} / " +
-                      $"수동 해제 후 5초 조타 타각 {rudderWhenFree:F2} / " +
-                      $"{(Mathf.Abs(rudderWhileLocked) < 0.01f && rudderWhenFree > 0.9f ? "통과" : "실패")}");
+            Verdict.Say("수동검증",
+                $"조종 잠금 — 수동 중 5초 조타 후 타각 {rudderWhileLocked:F2} / " +
+                $"수동 해제 후 5초 조타 타각 {rudderWhenFree:F2}",
+                Mathf.Abs(rudderWhileLocked) < 0.01f && rudderWhenFree > 0.9f);
 
             // 효율 비교: 같은 90초 동안 수동 사격만 했을 때 몇 척을 잡는지.
             ResetShip(helm);

@@ -15,6 +15,8 @@ namespace ProjectCargo.VoyageEditor
     /// </summary>
     public static class RouteCheck
     {
+        /// <summary>로그 이름표. 판정 문구는 <see cref="Verdict.Say"/>가 맺는다.</summary>
+        private const string Tag = "항로검증";
         private const string VoyageScenePath = "Assets/Scenes/Voyage.unity";
 
         [MenuItem("Tools/Voyage/Run Route Check")]
@@ -59,11 +61,11 @@ namespace ProjectCargo.VoyageEditor
             bool directionOk = Vector3.Distance(route.Direction, straightDirection) < 0.0001f;
             bool segmentOk = route.SegmentCount == 1;
 
-            Debug.Log($"[항로검증] 직선 회귀 — 거리 {route.Distance:F3} (직선 {straight:F3}) / " +
-                      $"계약 거리 {route.ContractDistance:F3} / 구간 {route.SegmentCount}개 / " +
-                      $"{(distanceOk && contractOk && segmentOk ? "통과" : "실패")}");
-            Debug.Log($"[항로검증] 직선 회귀 방향 — {route.Direction} (기대 {straightDirection}) / " +
-                      $"{(directionOk ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"직선 회귀 — 거리 {route.Distance:F3} (직선 {straight:F3}) / " +
+                $"계약 거리 {route.ContractDistance:F3} / 구간 {route.SegmentCount}개",
+                distanceOk && contractOk && segmentOk);
+            Verdict.Say(Tag, $"직선 회귀 방향 — {route.Direction} (기대 {straightDirection})", directionOk);
 
             // 예전 PointAtDistance는 start + direction * clamp(d)였다. 그대로인지 대조한다.
             float worst = 0f;
@@ -76,14 +78,12 @@ namespace ProjectCargo.VoyageEditor
                 if (error > worst) { worst = error; worstAt = d; }
             }
 
-            Debug.Log($"[항로검증] 직선 회귀 위치 — 101개 지점 최대 오차 {worst:F6} unit ({worstAt:F0} 지점) / " +
-                      $"{(worst < 0.001f ? "통과" : "실패")}");
+            Verdict.Say(Tag, $"직선 회귀 위치 — 101개 지점 최대 오차 {worst:F6} unit ({worstAt:F0} 지점)", worst < 0.001f);
 
             // 경계도 예전과 같아야 한다.
             bool clampOk = Vector3.Distance(route.PointAtDistance(-100f), start) < 0.001f
                            && Vector3.Distance(route.PointAtDistance(straight + 100f), end) < 0.001f;
-            Debug.Log($"[항로검증] 직선 회귀 경계 — 음수는 출발지, 초과는 도착지 / " +
-                      $"{(clampOk ? "통과" : "실패")}");
+            Verdict.Say(Tag, "직선 회귀 경계 — 음수는 출발지, 초과는 도착지", clampOk);
         }
 
         /// <summary>경유점을 1~3개 넣었을 때 거리 계산이 맞는지.</summary>
@@ -126,10 +126,11 @@ namespace ProjectCargo.VoyageEditor
                 expected += Vector3.Distance(previous, end);
 
                 bool ok = Mathf.Abs(route.Distance - expected) < 0.01f;
-                Debug.Log($"[항로검증] 경유점 {testCase.Label} — 항행 {route.Distance:F1} " +
-                          $"(직접 계산 {expected:F1}) / 계약 {route.ContractDistance:F1} / " +
-                          $"우회 +{route.DetourDistance:F1} / 구간 {route.SegmentCount}개 / " +
-                          $"{(ok ? "통과" : "실패")}");
+                Verdict.Say(Tag,
+                    $"경유점 {testCase.Label} — 항행 {route.Distance:F1} " +
+                    $"(직접 계산 {expected:F1}) / 계약 {route.ContractDistance:F1} / " +
+                    $"우회 +{route.DetourDistance:F1} / 구간 {route.SegmentCount}개",
+                    ok);
             }
         }
 
@@ -168,8 +169,7 @@ namespace ProjectCargo.VoyageEditor
                 detail.Append($"꼭짓점 {i} 틈 {gap:F4} · 꼭짓점 오차 {toVertex:F4}  ");
             }
 
-            Debug.Log($"[항로검증] 꺾임 지점 연속성 — {detail}/ " +
-                      $"{(worstGap < 0.05f ? "통과" : "실패")}");
+            Verdict.Say(Tag, $"꺾임 지점 연속성 — {detail}", worstGap < 0.05f);
 
             // 방향은 구간마다 바뀌는 게 정상이다. 각 구간 안에서는 일정해야 한다.
             bool steady = true;
@@ -183,10 +183,11 @@ namespace ProjectCargo.VoyageEditor
                 }
             }
 
-            Debug.Log($"[항로검증] 구간 내 방향 일정 — {(steady ? "통과" : "실패")} / " +
-                      $"구간별 방향 {route.DirectionAtDistance(0f)} → " +
-                      $"{route.DirectionAtDistance(route.Distance * 0.5f)} → " +
-                      $"{route.DirectionAtDistance(route.Distance)}");
+            Verdict.Say(Tag,
+                $"구간 내 방향 일정 — 구간별 방향 {route.DirectionAtDistance(0f)} → " +
+                $"{route.DirectionAtDistance(route.Distance * 0.5f)} → " +
+                $"{route.DirectionAtDistance(route.Distance)}",
+                steady);
         }
 
         /// <summary>
@@ -224,15 +225,17 @@ namespace ProjectCargo.VoyageEditor
             int expectedStraight = Mathf.CeilToInt(straightLength / period);
             int expectedBent = Mathf.CeilToInt(route.Distance / period);
 
-            Debug.Log($"[항로검증] 점선 직선 — 대시 {straightDashes}개 (기대 {expectedStraight}) / " +
-                      $"{(straightDashes == expectedStraight ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"점선 직선 — 대시 {straightDashes}개 (기대 {expectedStraight})",
+                straightDashes == expectedStraight);
 
             // 꺾인 경로에서는 코너를 지나는 대시가 둘로 쪼개져 사각형이 하나 더 생긴다.
             // 그래서 사각형 수는 대시 수 이상이고, 꼭짓점 수만큼만 더 많아야 한다.
             int extra = bentQuads - expectedBent;
-            Debug.Log($"[항로검증] 점선 폴리라인 — 사각형 {bentQuads}개 / 대시 기대 {expectedBent}개 / " +
-                      $"코너에서 쪼개진 것 {extra}개 (꼭짓점 {route.Points.Count - 2}개 이하여야) / " +
-                      $"{(extra >= 0 && extra <= route.Points.Count - 2 ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"점선 폴리라인 — 사각형 {bentQuads}개 / 대시 기대 {expectedBent}개 / " +
+                $"코너에서 쪼개진 것 {extra}개 (꼭짓점 {route.Points.Count - 2}개 이하여야)",
+                extra >= 0 && extra <= route.Points.Count - 2);
         }
 
         /// <summary>
@@ -254,7 +257,7 @@ namespace ProjectCargo.VoyageEditor
             // ① 빈 항로에서는 어디를 찍어도 유일한 구간 0에 들어간다.
             route.ClearWaypoints();
             bool firstOk = editor.FindNearestSegment(Vector3.Lerp(start, end, 0.8f)) == 0;
-            Debug.Log($"[항로검증] 자동 삽입 — 경유점 0개일 때 구간 0 / {(firstOk ? "통과" : "실패")}");
+            Verdict.Say(Tag, "자동 삽입 — 경유점 0개일 때 구간 0", firstOk);
 
             // ② 경유점이 하나 있으면 구간이 둘로 갈린다.
             //    출발지 쪽을 찍으면 앞 구간, 도착지 쪽을 찍으면 뒤 구간에 들어가야 한다.
@@ -263,9 +266,10 @@ namespace ProjectCargo.VoyageEditor
             int nearStart = editor.FindNearestSegment(Vector3.Lerp(start, end, 0.15f));
             int nearEnd = editor.FindNearestSegment(Vector3.Lerp(start, end, 0.85f));
 
-            Debug.Log($"[항로검증] 자동 삽입 — 출발지 쪽 찍으면 구간 {nearStart} (기대 0) / " +
-                      $"도착지 쪽 찍으면 구간 {nearEnd} (기대 1) / " +
-                      $"{(nearStart == 0 && nearEnd == 1 ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"자동 삽입 — 출발지 쪽 찍으면 구간 {nearStart} (기대 0) / " +
+                $"도착지 쪽 찍으면 구간 {nearEnd} (기대 1)",
+                nearStart == 0 && nearEnd == 1);
 
             // ③ 실제로 삽입해 보고 순서가 항로를 따라 유지되는지 본다.
             route.ClearWaypoints();
@@ -286,8 +290,10 @@ namespace ProjectCargo.VoyageEditor
                 previous = t;
             }
 
-            Debug.Log($"[항로검증] 자동 삽입 순서 — 0.8 → 0.2 → 0.5 순으로 찍었을 때 결과 {order}/ " +
-                      $"항로 순서 유지 {(ordered ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"자동 삽입 순서 — 0.8 → 0.2 → 0.5 순으로 찍었을 때 결과 {order}/ " +
+                "항로 순서 유지 ",
+                ordered);
 
             // ④ 상한에서 막히는지
             //
@@ -318,9 +324,10 @@ namespace ProjectCargo.VoyageEditor
                 }
             }
 
-            Debug.Log($"[항로검증] 상한 — {before}개에서 {tries}번 찍음 → {route.waypoints.Count}개 " +
-                      $"(상한 {editor.maxWaypoints}) / " +
-                      $"{(route.waypoints.Count == editor.maxWaypoints ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"상한 — {before}개에서 {tries}번 찍음 → {route.waypoints.Count}개 " +
+                $"(상한 {editor.maxWaypoints})",
+                route.waypoints.Count == editor.maxWaypoints);
 
             // ④-2 지도 밖은 경계에서 멈추는지
             route.ClearWaypoints();
@@ -336,10 +343,11 @@ namespace ProjectCargo.VoyageEditor
             bool onEdge = Mathf.Abs(Mathf.Abs(placed.x) - half) < 0.01f
                           || Mathf.Abs(Mathf.Abs(placed.z) - half) < 0.01f;
 
-            Debug.Log($"[항로검증] 지도 밖 경유점 — ({outside.x:F0}, {outside.z:F0}) 찍음 → " +
-                      $"({placed.x:F0}, {placed.z:F0}) / 경계 ±{half:F0} / " +
-                      $"읽기값 \"{editor.BuildReadout()}\" / " +
-                      $"{(clamped && onEdge ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"지도 밖 경유점 — ({outside.x:F0}, {outside.z:F0}) 찍음 → " +
+                $"({placed.x:F0}, {placed.z:F0}) / 경계 ±{half:F0} / " +
+                $"읽기값 \"{editor.BuildReadout()}\"",
+                clamped && onEdge);
 
             route.ClearWaypoints();
             editor.AddWaypoint(Vector3.Lerp(start, end, 0.5f) + new Vector3(0f, 0f, 400f));
@@ -349,10 +357,11 @@ namespace ProjectCargo.VoyageEditor
             bool extraOk = Mathf.Abs(editor.ExtraCost() - expectedExtra) < 0.01f;
 
             Debug.Log($"[항로검증] 읽기값 — \"{editor.BuildReadout()}\"");
-            Debug.Log($"[항로검증] 추가 비용 — {ContractLedger.FormatAmount(-editor.ExtraCost())} " +
-                      $"(우회 {route.DetourDistance:F0} km × 연료 {editor.ledger.fuelPerKm:0.##} — " +
-                      $"인건은 계약 고정이라 붙지 않는다) / " +
-                      $"{(extraOk ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"추가 비용 — {ContractLedger.FormatAmount(-editor.ExtraCost())} " +
+                $"(우회 {route.DetourDistance:F0} km × 연료 {editor.ledger.fuelPerKm:0.##} — " +
+                "인건은 계약 고정이라 붙지 않는다)",
+                extraOk);
 
             // 추가 비용이 순수익 감소분과 같아야 한다. 다르면 어느 한쪽이 거짓말을 하는 것이다.
             float netWithDetour = editor.ledger.Net;
@@ -360,9 +369,10 @@ namespace ProjectCargo.VoyageEditor
             float netStraight = editor.ledger.Net;
             float drop = netStraight - netWithDetour;
 
-            Debug.Log($"[항로검증] 읽기값과 실제 대조 — 순수익 감소 {ContractLedger.FormatAmount(-drop)} / " +
-                      $"화면에 적은 추가 비용 {ContractLedger.FormatAmount(-expectedExtra)} / " +
-                      $"{(Mathf.Abs(drop - expectedExtra) < 1f ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"읽기값과 실제 대조 — 순수익 감소 {ContractLedger.FormatAmount(-drop)} / " +
+                $"화면에 적은 추가 비용 {ContractLedger.FormatAmount(-expectedExtra)}",
+                Mathf.Abs(drop - expectedExtra) < 1f);
         }
 
         /// <summary>우회하면 이송비는 그대로이고 연료비·인건비만 느는지.</summary>
@@ -398,9 +408,10 @@ namespace ProjectCargo.VoyageEditor
                       $"인건 {ContractLedger.FormatAmount(-ledger.Crew)} / " +
                       $"순수익 {ContractLedger.FormatAmount(ledger.Net)}");
 
-            Debug.Log($"[항로검증] 우회 규칙 — 이송비 고정 {shippingFixed} / 연료비 증가 {fuelGrew} / " +
-                      $"인건비 고정 {crewFixed} / 순수익 감소 {netDropped} / " +
-                      $"{(shippingFixed && fuelGrew && crewFixed && netDropped ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"우회 규칙 — 이송비 고정 {shippingFixed} / 연료비 증가 {fuelGrew} / " +
+                $"인건비 고정 {crewFixed} / 순수익 감소 {netDropped}",
+                shippingFixed && fuelGrew && crewFixed && netDropped);
 
             Debug.Log($"[항로검증] 우회 대가 — 순수익 {ContractLedger.FormatAmount(baseNet)} → " +
                       $"{ContractLedger.FormatAmount(ledger.Net)} " +
