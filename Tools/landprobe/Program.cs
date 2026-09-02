@@ -115,6 +115,7 @@ namespace LandProbeHarness
                 "fingerprint" => Fingerprint(),
                 "taut" => Taut(),
                 "verify" => VerifyKnown(),
+                "rcsp" => Rcsp(),
                 "exact" => Exact(),
                 "budget" => Budget(),
                 _ => Unknown(mode),
@@ -2140,6 +2141,580 @@ namespace LandProbeHarness
         /// 찍고 나면 양쪽이 그걸 읽는다 — 하네스는 여기서, Unity는 RouteOptimizerCheck 에서.
         /// 그래야 <b>적혀 있는 것이 곧 확인되는 것</b>이 된다.
         /// </summary>
+        /// <summary>
+        /// <b>노출을 예산으로 두고 최단을 정확히 푼다.</b> 라그랑주가 못 넘던 자리다.
+        ///
+        /// ── 왜 λ로는 안 됐나 ────────────────────────────────────────
+        ///
+        /// <c>--budget</c>이 값으로 보였다. λ를 훑으면 노출이 716 km(λ=2)에서 348 km(λ=4)로
+        /// <b>건너뛴다.</b> 예산 547.5를 정확히 쓰는 경로는 어느 λ에서도 최적이 아니다 —
+        /// 그게 라그랑주 쌍대 간극이다. 하한 3,435.5 / 상한 4,226.5 / 아는 답 3,653.7이
+        /// 그 사이에 끼어 있었다.
+        ///
+        /// ── 그래서 자원을 상태에 넣는다 ─────────────────────────────
+        ///
+        /// 마디를 (자리, 지금까지 쓴 노출)로 늘린다. 그러면 예산이 <b>제약</b>이 아니라
+        /// <b>좌표</b>가 되고, 늘어난 그래프 위의 평범한 최단경로가 곧 답이다.
+        /// 간극이 없다 — 근사가 아니라 계산이다.
+        ///
+        /// 노출은 <see cref="ExposureStepKm"/> 칸으로 끊어 담는다. 올림으로 담으므로
+        /// 나온 경로의 <b>진짜 노출은 담긴 값보다 작거나 같다</b> — 예산을 넘지 않는다.
+        ///
+        /// ── 크기 ────────────────────────────────────────────────────
+        ///
+        /// 마디 약 950개 x 칸 138개 = 상태 13만. 변은 마디쌍마다 하나라 90만.
+        /// 상태마다 변을 훑으므로 1억 남짓이고, 쌍 하나에 1~2분이다.
+        /// 원 둘레를 <see cref="RcspAround"/>점으로 낮춰 잡은 이유가 그것이다.
+        /// </summary>
+        private static int Rcsp()
+        {
+            Console.WriteLine("══ 노출을 예산으로 두고 최단을 정확히 (자원제약 최단경로) ══");
+            Console.WriteLine();
+            Console.WriteLine("   λ는 예산을 정확히 쓰는 경로를 못 집는다(쌍대 간극).");
+            Console.WriteLine("   자원을 상태에 넣으면 간극이 없다 — 근사가 아니라 계산이다.");
+            Console.WriteLine();
+
+            LandMass land = world.BuildLand();
+            PortRegistry ports = world.BuildPorts();
+
+            var pairs = new List<(string From, string To, int Events)>
+            {
+                ("Singapore", "Colombo", 1),
+                ("Yangon", "Chennai", 0),
+            };
+
+            int failures = 0;
+            foreach ((string from, string to, int events) in pairs)
+            {
+                failures += RcspPair(land, from, to, events);
+            }
+
+            // ── 바다 격자를 깔고 다시 ──
+            //
+            // 둘레에만 마디를 두었을 때 경유점 5개로는 4,171 km 가 한계였는데,
+            // 자료에는 3,653.7 이 있다. <b>답의 경유점이 둘레 위에 없다는 뜻이다.</b>
+            // 열린 바다에도 마디를 깔고 다시 풀어 그 의심을 확인한다.
+            Console.WriteLine("══ 바다에도 마디를 깔고 다시 ══");
+            Console.WriteLine("   둘레 위 다섯 점으로는 4,171 km 가 한계였다. 자료에는 3,653.7 이 있다.");
+            Console.WriteLine("   답의 꺾이는 자리가 열린 바다에 있다는 의심을 값으로 확인한다.");
+            Console.WriteLine();
+
+            SeaGridStepKm = 150f;
+            ExposureStepKm = 16f;
+
+            // 격자를 반 칸씩 밀어 네 번 푼다. 성긴 격자가 놓치는 자리를 서로 메운다.
+            foreach (float offset in new[] { 0f, 75f })
+            {
+                foreach (float other in new[] { 0f, 75f })
+                {
+                    SeaGridOffsetKm = offset + other * 0.5f;
+                    failures += RcspPair(land, "Singapore", "Colombo", 1);
+                }
+            }
+
+            SeaGridStepKm = 0f;
+            SeaGridOffsetKm = 0f;
+            ExposureStepKm = 4f;
+            gatheredSeeds.Clear();
+
+            return failures;
+        }
+
+        /// <summary>원 하나를 몇 점으로 나눌지. --exact 의 180보다 낮다 — 상태가 칸 수만큼 곱해진다.</summary>
+        private const int RcspAround = 72;
+
+        /// <summary>노출을 담는 칸 폭 (km). 올림으로 담으므로 진짜 노출은 담긴 값 이하다.</summary>
+        private static float ExposureStepKm = 4f;
+
+        /// <summary>바다 격자 간격 (km). 0이면 안 깐다.</summary>
+        private static float SeaGridStepKm;
+
+        /// <summary>격자를 얼마나 밀어 놓을지 (km). 반 칸씩 밀어 여러 번 풀면 성긴 몫이 메워진다.</summary>
+        private static float SeaGridOffsetKm;
+
+        /// <summary>여러 번 푼 답을 여기 모아 씨앗으로 함께 넘긴다.</summary>
+        private static readonly List<List<Vector3>> gatheredSeeds = new List<List<Vector3>>();
+
+        private static int RcspPair(LandMass land, string from, string to, int events)
+        {
+            var route = new VoyageRoute();
+            PortRegistry ports = world.BuildPorts();
+            route.origin = ports.Find(from);
+            route.destination = ports.Find(to);
+            DangerZone zone = world.BuildZone(route);
+
+            float budget = events <= 0 ? 0f : EventLimit(events) - 0.5f;
+            int buckets = Mathf.Max(1, Mathf.CeilToInt(budget / ExposureStepKm)) + 1;
+
+            // ── 마디 ──
+            var nodes = new List<Vector3> { route.StartPoint };
+
+            foreach (LandMass.Polygon poly in land.polygons)
+            {
+                Vector3 centre = Vector3.zero;
+                foreach (Vector3 v in poly.vertices) { centre += v; }
+                centre /= Mathf.Max(1, poly.vertices.Count);
+
+                foreach (Vector3 v in poly.vertices)
+                {
+                    Vector3 outward = (v - centre).normalized;
+                    nodes.Add(new Vector3(v.x + outward.x * 2f, 0f, v.z + outward.z * 2f));
+                }
+            }
+
+            foreach (DangerZone.Circle c in zone.circles)
+            {
+                for (int k = 0; k < RcspAround; k++)
+                {
+                    double angle = k * Math.PI * 2.0 / RcspAround;
+                    float r = c.radius + 1.5f;
+                    nodes.Add(new Vector3(c.center.x + (float)Math.Cos(angle) * r, 0f,
+                                          c.center.z + (float)Math.Sin(angle) * r));
+                }
+            }
+
+            // ── 바다에도 마디를 깐다 ──
+            //
+            // <b>답의 경유점이 장애물 위에 없다는 의심</b>을 값으로 확인하려면 필요하다.
+            // 장애물 둘레에만 마디를 두면 "둘레 위 다섯 점"이 낼 수 있는 최선까지만 나온다.
+            // 예산 문제의 답은 원을 <b>뚫고</b> 지나므로 꺾이는 자리가 열린 바다에 있을 수 있다.
+            if (SeaGridStepKm > 0f)
+            {
+                float half = 2096f;
+                for (float x = -half + SeaGridOffsetKm; x <= half; x += SeaGridStepKm)
+                {
+                    for (float z = -half + SeaGridOffsetKm; z <= half; z += SeaGridStepKm)
+                    {
+                        nodes.Add(new Vector3(x, 0f, z));
+                    }
+                }
+            }
+
+            nodes.Add(route.EndPoint);
+
+            // 육지 안에 든 마디는 뺀다. 원 안은 <b>안 뺀다</b> — 예산 문제라 지나도 된다.
+            var usable = new List<Vector3> { nodes[0] };
+            for (int i = 1; i < nodes.Count - 1; i++)
+            {
+                if (!land.Contains(nodes[i])) { usable.Add(nodes[i]); }
+            }
+
+            usable.Add(nodes[^1]);
+            int n = usable.Count;
+
+            Console.WriteLine($"  {from}-{to} / 목표 조우 {events}회 / 노출 예산 {budget:F1} km");
+            Console.WriteLine($"    마디 {n}개 / 노출 칸 {buckets}개 (칸 폭 {ExposureStepKm:F0} km) / " +
+                              $"상태 {(long)n * buckets:N0}");
+
+            var clock = Stopwatch.StartNew();
+
+            // ── 변: 길이와 노출. 육지를 지나면 없는 변이다 ──
+            var edgeLength = new float[n, n];
+            var edgeExposure = new float[n, n];
+
+            // <b>MeasureInside 는 여러 갈래에서 같이 못 쓴다</b> — 안에 공용 임시 목록이 있다.
+            // 처음엔 그냥 나눠 돌렸다가 열다섯 갈래가 한꺼번에 터졌다.
+            // 갈래마다 자기 지도를 들고 돈다.
+            Parallel.For(
+                0, n,
+                () => (Land: world.BuildLand(), Zone: world.BuildZone(route),
+                       Seg: new List<Vector3> { default, default }),
+                (i, _, local) =>
+                {
+                    for (int j = 0; j < n; j++)
+                    {
+                        if (i == j) { edgeLength[i, j] = -1f; continue; }
+
+                        local.Seg[0] = usable[i];
+                        local.Seg[1] = usable[j];
+
+                        if (local.Land.MeasureInside(local.Seg) > 0.001f)
+                        {
+                            edgeLength[i, j] = -1f;
+                            continue;
+                        }
+
+                        edgeLength[i, j] = Vector3.Distance(usable[i], usable[j]);
+                        edgeExposure[i, j] = local.Zone.MeasureInside(local.Seg);
+                    }
+
+                    return local;
+                },
+                _ => { });
+
+            Console.WriteLine($"    변 재기 {clock.Elapsed.TotalSeconds:F0}초");
+
+            // ── 늘어난 그래프 위의 최단경로 ──
+            List<Vector3> path = Shortest(usable, edgeLength, edgeExposure, buckets, 0, out float exactKm);
+            clock.Stop();
+
+            if (path == null)
+            {
+                Console.WriteLine($"    예산 안에서 닿는 길이 없다 / 실패 ({clock.Elapsed.TotalSeconds:F0}초)");
+                return 1;
+            }
+
+            Console.WriteLine($"    꺾임 무제한 — {exactKm:N1} km / 꺾이는 자리 {path.Count - 2}개 / " +
+                              $"{clock.Elapsed.TotalSeconds:F0}초");
+
+            // ── 경유점 수도 자원으로 넣는다 ──
+            //
+            // 게임은 경유점을 <see cref="Snapshot.MaxWaypoints"/>개까지만 허락한다.
+            // 그러면 "꺾임 무제한 최단"은 <b>낼 수 없는 답</b>이다.
+            // 다리 수를 세 번째 좌표로 넣으면 <b>낼 수 있는 답</b>을 직접 푼다.
+            //
+            // 다만 이 답은 마디 자리에 묶여 있다 — 꼭짓점과 원 둘레 위에만 점을 놓는다.
+            // 그래서 진짜 최적의 <b>위쪽 어림</b>이다. 아래로는 안 넘는다.
+            var hopClock = Stopwatch.StartNew();
+            List<Vector3> capped = Shortest(usable, edgeLength, edgeExposure, buckets,
+                                            world.MaxWaypoints + 1, out float cappedKm);
+            hopClock.Stop();
+
+            Console.WriteLine(capped == null
+                ? $"    경유점 {world.MaxWaypoints}개 안에서는 예산을 지키는 길이 없다 " +
+                  $"({hopClock.Elapsed.TotalSeconds:F0}초)"
+                : $"    경유점 {world.MaxWaypoints}개 안 — {cappedKm:N1} km / " +
+                  $"쓴 경유점 {capped.Count - 2}개 / {hopClock.Elapsed.TotalSeconds:F0}초");
+
+            if (capped != null && SeaGridStepKm > 0f)
+            {
+                var keep = new List<Vector3>(capped);
+                keep.RemoveAt(keep.Count - 1);
+                keep.RemoveAt(0);
+                gatheredSeeds.Add(keep);
+            }
+
+            // ── 경유점 한도로 줄여 본다 ──
+            //
+            // <b>빼기만으로는 안 된다.</b> 팽팽한 경로에서 꺾임 하나를 빼면 그 자리가
+            // 곧바로 육지나 원을 자른다. 실제로 두 쌍 다 "못 줄인다"가 나왔다.
+            // 그래서 줄이기는 <b>모양을 알려 주는 데</b>만 쓰고, 자리는 탐색이 다시 잡게 한다.
+            List<Vector3> trimmed = Simplify(path, land, zone, budget, world.MaxWaypoints);
+            Console.WriteLine(trimmed == null
+                ? $"    빼기만으로는 경유점 {world.MaxWaypoints}개로 못 줄인다 " +
+                  "(팽팽한 경로라 꺾임을 빼면 그 자리가 육지나 원을 자른다)"
+                : $"    빼기만으로 경유점 {trimmed.Count}개까지 줄었다");
+
+            // ── 모양을 씨앗으로 넘긴다 ──
+            //
+            // 길이를 따라 고르게 뽑은 점들, 그리고 가장 많이 꺾이는 자리들.
+            // 씨앗이 그대로 합법일 필요는 없다 — 탐색이 고쳐 쓴다.
+            var seeds = new List<List<Vector3>>();
+            if (trimmed != null) { seeds.Add(trimmed); }
+
+            if (capped != null)
+            {
+                // <b>가장 좋은 씨앗.</b> 마디 자리에 묶였을 뿐 경유점 한도를 이미 지킨다.
+                var inner = new List<Vector3>(capped);
+                inner.RemoveAt(inner.Count - 1);
+                inner.RemoveAt(0);
+                seeds.Insert(0, inner);
+            }
+
+            // 앞선 격자 밀기에서 나온 답들도 함께 넘긴다.
+            foreach (List<Vector3> gathered in gatheredSeeds) { seeds.Add(gathered); }
+
+            seeds.Add(EvenlySpaced(path, world.MaxWaypoints));
+            seeds.Add(SharpestTurns(path, world.MaxWaypoints));
+            for (int fewer = world.MaxWaypoints - 1; fewer >= 2; fewer--)
+            {
+                seeds.Add(EvenlySpaced(path, fewer));
+                seeds.Add(SharpestTurns(path, fewer));
+            }
+
+            Setup setup = Build(from, to, useLand: true);
+            var seedClock = Stopwatch.StartNew();
+            List<Vector3> found = RouteOptimizer.Minimise(
+                setup.Route, () => setup.Zone.InsideDistance + LandPenalty(setup),
+                events <= 0 ? 0.001f : EventLimit(events),
+                world.MaxWaypoints, restarts: restarts, seed: seed, seeds: seeds);
+            seedClock.Stop();
+
+            var check = new VoyageRoute();
+            check.origin = route.origin;
+            check.destination = route.destination;
+
+            float seededKm = float.NaN;
+            if (found == null)
+            {
+                Console.WriteLine($"    씨앗 {seeds.Count}개로 돌린 탐색이 답을 못 냈다 " +
+                                  $"({seedClock.Elapsed.TotalSeconds:F0}초)");
+            }
+            else
+            {
+                check.SetWaypoints(found);
+                seededKm = check.Distance;
+                float inside = zone.MeasureInside(check.Points);
+                Console.WriteLine($"    씨앗 {seeds.Count}개로 돌린 탐색 {seededKm:N1} km / " +
+                                  $"노출 {inside:F1} km / 조우 {zone.EventsFor(inside)}회 / " +
+                                  $"경유점 {found.Count}개 ({seedClock.Elapsed.TotalSeconds:F0}초)");
+            }
+
+            var known = LoadKnown();
+            known.TryGetValue(Key(from, to, events), out KnownRow row);
+            if (row != null)
+            {
+                Console.WriteLine($"    자료의 값 {row.Km:N1} km / 노출 {row.InsideKm:F1} km");
+                Console.WriteLine($"    경유점 한도가 무는 값 (자료 - 기하) {row.Km - exactKm:N1} km");
+
+                if (!float.IsNaN(seededKm))
+                {
+                    float gap = seededKm - row.Km;
+                    Console.WriteLine($"    씨앗 탐색 - 자료 {gap:+0.0;-0.0;0.0} km " +
+                                      (gap < -0.5f ? "  <- 자료보다 짧다. 자료를 다시 기록할 것"
+                                       : gap > 0.5f ? "  <- 자료보다 길다. 아직 못 되찾는다"
+                                       : "  == 되찾았다"));
+
+                    // <b>이름이 값과 다른 줄을 고친다.</b>
+                    //
+                    // "노출 0"이라 적힌 줄이 실제로는 0.43 km 노출돼 있었다 (Yangon-Chennai).
+                    // 눈금으로는 안 아프지만(0 km 와 0.43 km 는 둘 다 조우 1회) 이름이 거짓이다.
+                    // 여기서는 <b>더 짧은 것</b>이 아니라 <b>이름대로인 것</b>으로 바꾼다 —
+                    // 그래서 0.2 km 더 길어도 바꾼다.
+                    float foundInside = zone.MeasureInside(check.Points);
+                    if (events == 0 && row.InsideKm > 0.001f && foundInside <= 0.001f)
+                    {
+                        Console.WriteLine($"    자료의 줄이 이름과 다르다 — 노출 {row.InsideKm:F2} km 인데 " +
+                                          "\"노출 0\"이라 적혀 있다.");
+                        Console.WriteLine($"    진짜 노출 0인 항로를 찾았다 ({check.Distance:N1} km, " +
+                                          $"자료보다 {check.Distance - row.Km:+0.0;-0.0;0.0} km). 자료를 고친다.");
+                        return ReplaceKnownRow(from, to, events, check, found, zone);
+                    }
+                }
+            }
+
+            Console.WriteLine();
+            return 0;
+        }
+
+        /// <summary>
+        /// 자료의 한 줄을 갈아 끼운다. <b>적는 판은 실패로 남긴다</b> — KnownRoutes 와 같은 규칙이다.
+        /// 방금 적은 값으로 방금 판정하면 언제나 통과다.
+        /// </summary>
+        private static int ReplaceKnownRow(
+            string from, string to, int events, VoyageRoute route,
+            List<Vector3> waypoints, DangerZone zone)
+        {
+            string path = System.IO.Path.Combine(repoRoot, "Assets", "Editor", "KnownRoutes.txt");
+            var lines = new List<string>(System.IO.File.ReadAllLines(path));
+
+            var points = new List<string>();
+            foreach (Vector3 p in waypoints)
+            {
+                points.Add($"{p.x.ToString("R", System.Globalization.CultureInfo.InvariantCulture)}," +
+                           $"{p.z.ToString("R", System.Globalization.CultureInfo.InvariantCulture)}");
+            }
+
+            float inside = zone.MeasureInside(route.Points);
+            string replacement =
+                $"{from}|{to}|{events}|" +
+                $"{route.Distance.ToString("R", System.Globalization.CultureInfo.InvariantCulture)}|" +
+                $"{inside.ToString("R", System.Globalization.CultureInfo.InvariantCulture)}|" +
+                $"landprobe --rcsp 자원제약 최단을 씨앗으로 (2026-09-02, 이름이 값과 달라 고침)|" +
+                string.Join(";", points);
+
+            for (int i = 0; i < lines.Count; i++)
+            {
+                string[] parts = lines[i].Split('|');
+                if (parts.Length < 7) { continue; }
+                if (parts[0] != from || parts[1] != to) { continue; }
+                if (parts[2] != events.ToString()) { continue; }
+
+                lines[i] = replacement;
+                System.IO.File.WriteAllText(path, string.Join("\n", lines) + "\n",
+                                            new System.Text.UTF8Encoding(false));
+                Console.WriteLine("    자료를 고쳤다 / 실패 — 적는 판은 판정이 아니다. 다음 판에서 확인할 것.");
+                Console.WriteLine("    머리의 지도 지문도 다시 찍을 것 (landprobe --verify).");
+                return 1;
+            }
+
+            Console.WriteLine("    고칠 줄을 못 찾았다 / 실패");
+            return 1;
+        }
+
+        /// <summary>
+        /// 늘어난 그래프 위의 최단경로. <paramref name="hopLimit"/>이 0이면 다리 수를 안 센다.
+        ///
+        /// 상태는 (마디, 쓴 노출 칸, 지나온 다리 수)다. 다리 수를 넣으면 상태가 그만큼 곱해지지만,
+        /// 그래야 <b>게임이 낼 수 있는 답</b>을 푼다.
+        /// </summary>
+        private static List<Vector3> Shortest(
+            List<Vector3> nodes, float[,] edgeLength, float[,] edgeExposure,
+            int buckets, int hopLimit, out float cost)
+        {
+            int n = nodes.Count;
+            int hops = hopLimit > 0 ? hopLimit + 1 : 1;
+            int span = buckets * hops;
+
+            var best = new float[n * span];
+            var prev = new int[n * span];
+            var done = new bool[n * span];
+            for (int i = 0; i < best.Length; i++) { best[i] = float.PositiveInfinity; prev[i] = -1; }
+            best[0] = 0f;
+
+            var queue = new PriorityQueue<int, float>();
+            queue.Enqueue(0, 0f);
+
+            int endBest = -1;
+            cost = float.PositiveInfinity;
+
+            while (queue.TryDequeue(out int state, out float sofar))
+            {
+                if (done[state]) { continue; }
+
+                done[state] = true;
+                int at = state / span;
+                int rest = state % span;
+                int used = rest / hops;
+                int hop = rest % hops;
+
+                if (at == n - 1)
+                {
+                    endBest = state;
+                    cost = sofar;
+                    break;
+                }
+
+                if (hopLimit > 0 && hop >= hopLimit) { continue; }
+
+                for (int j = 0; j < n; j++)
+                {
+                    float length = edgeLength[at, j];
+                    if (length < 0f) { continue; }
+
+                    int spend = Mathf.CeilToInt(edgeExposure[at, j] / ExposureStepKm);
+                    int next = used + spend;
+                    if (next >= buckets) { continue; }
+
+                    int target = j * span + next * hops + (hopLimit > 0 ? hop + 1 : 0);
+                    if (done[target]) { continue; }
+
+                    float candidate = sofar + length;
+                    if (candidate >= best[target]) { continue; }
+
+                    best[target] = candidate;
+                    prev[target] = state;
+                    queue.Enqueue(target, candidate);
+                }
+            }
+
+            if (endBest < 0) { return null; }
+
+            var path = new List<Vector3>();
+            for (int state = endBest; state >= 0; state = prev[state])
+            {
+                path.Add(nodes[state / span]);
+                if (prev[state] < 0) { break; }
+            }
+
+            path.Reverse();
+            return path;
+        }
+
+        /// <summary>
+        /// 꺾이는 자리가 많은 경로를 경유점 한도 안으로 줄인다.
+        ///
+        /// <b>줄이면서 합법을 지킨다</b> — 육지를 안 지나고 노출 예산 안에 있어야 한다.
+        /// 가장 덜 아픈 자리(빼도 길이가 가장 조금 늘어나는 자리)부터 뺀다.
+        /// 그러다 합법이 깨지면 그 자리는 못 뺀다.
+        /// </summary>
+        private static List<Vector3> Simplify(
+            List<Vector3> path, LandMass land, DangerZone zone, float budget, int limit)
+        {
+            var points = new List<Vector3>(path);
+
+            while (points.Count - 2 > limit)
+            {
+                int drop = -1;
+                float cheapest = float.PositiveInfinity;
+
+                for (int i = 1; i < points.Count - 1; i++)
+                {
+                    var trial = new List<Vector3>(points);
+                    trial.RemoveAt(i);
+
+                    if (land.MeasureInside(trial) > 0.001f) { continue; }
+                    if (zone.MeasureInside(trial) > budget + 0.001f) { continue; }
+
+                    float grew = Length(trial) - Length(points);
+                    if (grew < cheapest) { cheapest = grew; drop = i; }
+                }
+
+                if (drop < 0) { return null; }
+
+                points.RemoveAt(drop);
+            }
+
+            points.RemoveAt(points.Count - 1);
+            points.RemoveAt(0);
+            return points;
+        }
+
+        /// <summary>경로를 길이 따라 고르게 나눈 자리들. 끝점은 뺀다.</summary>
+        private static List<Vector3> EvenlySpaced(List<Vector3> path, int count)
+        {
+            float total = Length(path);
+            var picked = new List<Vector3>();
+
+            for (int k = 1; k <= count; k++)
+            {
+                float want = total * k / (count + 1);
+                float walked = 0f;
+
+                for (int i = 1; i < path.Count; i++)
+                {
+                    float step = Vector3.Distance(path[i - 1], path[i]);
+                    if (walked + step >= want)
+                    {
+                        float t = step < 0.001f ? 0f : (want - walked) / step;
+                        picked.Add(Vector3.Lerp(path[i - 1], path[i], t));
+                        break;
+                    }
+
+                    walked += step;
+                }
+            }
+
+            return picked;
+        }
+
+        /// <summary>가장 크게 꺾이는 자리들. 모양을 정하는 것은 거기다.</summary>
+        private static List<Vector3> SharpestTurns(List<Vector3> path, int count)
+        {
+            var turns = new List<(float Angle, int At)>();
+            for (int i = 1; i < path.Count - 1; i++)
+            {
+                Vector3 a = (path[i] - path[i - 1]).normalized;
+                Vector3 b = (path[i + 1] - path[i]).normalized;
+                turns.Add((1f - Vector3.Dot(a, b), i));
+            }
+
+            turns.Sort((x, y) => y.Angle.CompareTo(x.Angle));
+
+            var keep = new List<int>();
+            for (int i = 0; i < turns.Count && keep.Count < count; i++)
+            {
+                keep.Add(turns[i].At);
+            }
+
+            keep.Sort();
+
+            var picked = new List<Vector3>();
+            foreach (int at in keep) { picked.Add(path[at]); }
+            return picked;
+        }
+
+        private static float Length(List<Vector3> points)
+        {
+            float total = 0f;
+            for (int i = 1; i < points.Count; i++)
+            {
+                total += Vector3.Distance(points[i - 1], points[i]);
+            }
+
+            return total;
+        }
+
         private static int VerifyKnown()
         {
             Console.WriteLine("══ 기록된 항로를 지금 지도에 대고 다시 잰다 ══");
@@ -2976,6 +3551,7 @@ namespace LandProbeHarness
         ///
         /// 이 값은 <b>노출 0</b> 항로의 정확한 답이다. 완전 우회(조우 1회)는 다르다 —
         /// 그건 원을 <b>지나도 되는</b> 문제라서 이 방법으로 안 풀린다. 이유는 Budget 안 주석에.
+        /// 그쪽은 <see cref="Rcsp"/>가 자원을 상태에 넣어 푼다.
         ///
         /// ── 회귀 자료에 엮는다 ──────────────────────────────────────
         ///
@@ -2992,15 +3568,17 @@ namespace LandProbeHarness
         ///   꺾인 수 &gt; 경유점 한도 — 기하 항로는 못 그리는 답이다.
         ///        기록과의 차이는 틀림이 아니라 <b>경유점 한도가 무는 값</b>이다. 값으로 남긴다.
         ///
-        /// ── 엮자마자 나온 것 ────────────────────────────────────────
+        /// ── 엮자마자 나온 것, 그리고 고친 것 ────────────────────────
         ///
         /// <b>노출 0이라고 적힌 줄 하나가 노출 0이 아니었다.</b>
-        /// Yangon-Chennai 가 0.43 km 노출된다. 기록될 때부터 그랬다 —
+        /// Yangon-Chennai 가 0.43 km 노출됐다. 기록될 때부터 그랬다 —
         /// KnownRoutes.txt 의 구역km 칸에 0.42884642 라고 적혀 있는데 아무도 안 봤다.
         /// 눈금으로는 안 아프다(<c>EventsFor</c>는 0 km 와 0.43 km 를 똑같이 조우 1회로 친다).
-        /// 그래도 <b>이름이 값과 다르다.</b> 허용치를 늘려 덮지 않고 실패로 남긴다.
-        /// 기하는 같은 쌍에서 1.2 km 더 짧은 진짜 노출 0을 찾는다 — 다만 꺾인 자리가 9개라
-        /// 경유점 5개로는 못 그린다. 그래서 지금은 고칠 값이 없다. 열거 개선이 닿을 자리다.
+        /// 그래도 <b>이름이 값과 다르다.</b>
+        ///
+        /// <c>--rcsp</c>가 고쳤다. 자원제약 최단을 씨앗으로 넘겨 <b>진짜 노출 0</b>인
+        /// 경유점 5개 항로를 찾았다 — 1,943.3 km 로 옛 줄보다 0.2 km 길다.
+        /// 여기서는 <b>더 짧은 것</b>이 아니라 <b>이름대로인 것</b>으로 바꾼다.
         ///
         /// <b>기하값은 하한이 아니다.</b> 원 둘레를 180점으로 나누고 경계에서 1.5 km 밀어냈으니,
         /// 나온 값은 참값보다 <b>조금 크다</b>. 그래서 "기록 &gt;= 기하"를 단언하면 안 된다 —

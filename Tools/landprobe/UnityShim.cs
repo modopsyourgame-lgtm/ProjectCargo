@@ -63,6 +63,7 @@ namespace UnityEngine
     public static class Mathf
     {
         public const float PI = 3.14159265358979f;
+        public static int CeilToInt(float f) => (int)Math.Ceiling(f);
         public static float Sqrt(float f) => (float)Math.Sqrt(f);
         public static float Cos(float f) => (float)Math.Cos(f);
         public static float Sin(float f) => (float)Math.Sin(f);
