@@ -21,6 +21,9 @@ namespace ProjectCargo.VoyageEditor
     {
         private const string VoyageScenePath = "Assets/Scenes/Voyage.unity";
 
+        /// <summary>로그 이름표. 판정 문구는 <see cref="Verdict.Say"/>가 맺는다.</summary>
+        private const string Tag = "위험구역";
+
         /// <summary>씬의 육지. 최저 우회를 재는 세 자리가 같은 자를 쓰게 한다.</summary>
         private static LandMass land;
 
@@ -127,7 +130,7 @@ namespace ProjectCargo.VoyageEditor
             var storm = Object.FindFirstObjectByType<StormZone>();
             if (registry == null)
             {
-                Debug.Log("[위험구역] 항구 여유 — 항구 목록을 찾지 못했다 / 실패");
+                Verdict.Say(Tag, "항구 여유 — 항구 목록을 찾지 못했다", false);
                 return;
             }
 
@@ -161,10 +164,12 @@ namespace ProjectCargo.VoyageEditor
                 }
             }
 
-            Debug.Log($"[위험구역] 항구가 구역 밖에 있다 (위험 {zone.circles.Count}개 + " +
-                      $"폭풍 {(storm != null ? storm.circles.Count : 0)}개) — " +
-                      $"가장 가까운 쌍 {worstPair} 여유 {worst:F0} km / " +
-                      $"구역 안 {inside}건 / {(inside == 0 ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"항구가 구역 밖에 있다 (위험 {zone.circles.Count}개 + " +
+                $"폭풍 {(storm != null ? storm.circles.Count : 0)}개) — " +
+                $"가장 가까운 쌍 {worstPair} 여유 {worst:F0} km / " +
+                $"구역 안 {inside}건",
+                inside == 0);
         }
 
         /// <summary>
@@ -182,7 +187,7 @@ namespace ProjectCargo.VoyageEditor
 
             if (contract == null || registry == null)
             {
-                Debug.Log("[위험구역] 절대 배치 — 계약이나 항구 목록을 찾지 못했다 / 실패");
+                Verdict.Say(Tag, "절대 배치 — 계약이나 항구 목록을 찾지 못했다", false);
                 return;
             }
 
@@ -220,9 +225,11 @@ namespace ProjectCargo.VoyageEditor
 
             Debug.Log($"[위험구역] 계약을 {yangon.portName}→{kolkata.portName}로 바꿈 — " +
                       $"항로 {route.ContractDistance:F0} km / 통과 {zone.InsideDistance:F0} km");
-            Debug.Log($"[위험구역] 구역이 계약을 따라가지 않는다 (위험 {zone.circles.Count}개 + " +
-                      $"폭풍 {(storm != null ? storm.circles.Count : 0)}개) — " +
-                      $"가장 많이 움직인 원 {moved:F4} km / {(moved < 0.0001f ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"구역이 계약을 따라가지 않는다 (위험 {zone.circles.Count}개 + " +
+                $"폭풍 {(storm != null ? storm.circles.Count : 0)}개) — " +
+                $"가장 많이 움직인 원 {moved:F4} km",
+                moved < 0.0001f);
 
             contract.current.origin = savedOrigin;
             contract.current.destination = savedDestination;
@@ -241,7 +248,7 @@ namespace ProjectCargo.VoyageEditor
             var registry = Object.FindFirstObjectByType<PortRegistry>();
             if (registry == null)
             {
-                Debug.Log("[위험구역] 덮개 — 항구 목록을 찾지 못했다 / 실패");
+                Verdict.Say(Tag, "덮개 — 항구 목록을 찾지 못했다", false);
                 return;
             }
 
@@ -269,8 +276,7 @@ namespace ProjectCargo.VoyageEditor
                 }
             }
 
-            Debug.Log($"[위험구역] 모든 항구 쌍이 구역에 닿는다 — 미배치 {missing}/{pairs}쌍 / " +
-                      $"{(missing == 0 ? "통과" : "실패")}");
+            Verdict.Say(Tag, $"모든 항구 쌍이 구역에 닿는다 — 미배치 {missing}/{pairs}쌍", missing == 0);
 
             float anchor = zone.MeasureInside(new[]
             {
@@ -278,8 +284,10 @@ namespace ProjectCargo.VoyageEditor
             });
 
             string exact = anchor.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
-            Debug.Log($"[위험구역] Singapore–Colombo 통과 거리가 그대로다 — {exact} " +
-                      $"(기준 {AnchorInsideKm}) / {(exact == AnchorInsideKm ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"Singapore–Colombo 통과 거리가 그대로다 — {exact} " +
+                $"(기준 {AnchorInsideKm})",
+                exact == AnchorInsideKm);
         }
 
         /// <summary>구역이 서로 겹치지 않는지, 항구를 삼키지 않는지.</summary>
@@ -329,9 +337,11 @@ namespace ProjectCargo.VoyageEditor
             // 그래서 "겹치면 반드시 작아야 한다"고 단언하면 안 된다 — 커지지만 않으면 된다.
             bool unionOk = union <= perCircle + 0.5f;
 
-            Debug.Log($"[위험구역] 통과 거리 — 합집합 {union:F0} km / 원별 합 {perCircle:F0} km / " +
-                      $"겹침 {(overlapping ? "있음" : "없음")} / " +
-                      $"{(unionOk ? "통과 (두 번 세지 않는다)" : "실패 (겹친 자리를 두 번 셌다)")}");
+            Verdict.Say(Tag,
+                $"통과 거리 — 합집합 {union:F0} km / 원별 합 {perCircle:F0} km / " +
+                $"겹침 {(overlapping ? "있음" : "없음")}",
+                unionOk,
+                "합집합이 원별 합보다 크면 겹친 자리를 두 번 센 것이다");
 
             // 직진 항로가 실제로 지나는 구역이 몇 개인지. 나머지는 우회로를 막는 벽으로만 쓰인다.
             int crossed = 0;
@@ -362,11 +372,10 @@ namespace ProjectCargo.VoyageEditor
 
             double sampled = SampleInside(zone, route.Points, 100000);
             bool matches = System.Math.Abs(sampled - total) < 0.5;
-            Debug.Log($"[위험구역] 직진 통과 거리 합 {total:F1} km / 표본 대조 {sampled:F1} km / " +
-                      $"{(matches ? "통과" : "실패")}");
+            Verdict.Say(Tag, $"직진 통과 거리 합 {total:F1} km / 표본 대조 {sampled:F1} km", matches);
 
             int events = zone.ExpectedEvents;
-            Debug.Log($"[위험구역] 직진 조우 — {events}회 (기대 3) / {(events == 3 ? "통과" : "실패")}");
+            Verdict.Say(Tag, $"직진 조우 — {events}회 (기대 3)", events == 3);
         }
 
         /// <summary>
@@ -455,7 +464,7 @@ namespace ProjectCargo.VoyageEditor
 
                 if (best == null)
                 {
-                    Debug.Log($"[위험구역] {name} — 경유점 {editor.maxWaypoints}개로 도달할 수 없다 / 실패");
+                    Verdict.Say(Tag, $"{name} — 경유점 {editor.maxWaypoints}개로 도달할 수 없다", false);
                     continue;
                 }
 
@@ -507,9 +516,10 @@ namespace ProjectCargo.VoyageEditor
                 countsOk = measured[i].Events == floorEvents - i;
             }
 
-            Debug.Log($"[위험구역] 사다리 {floorEvents}칸 조우 {string.Join("·", wanted)}회 — " +
-                      $"{string.Join("·", measured.ConvertAll(m => m.Events.ToString()))} / " +
-                      $"{(countsOk ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"사다리 {floorEvents}칸 조우 {string.Join("·", wanted)}회 — " +
+                $"{string.Join("·", measured.ConvertAll(m => m.Events.ToString()))}",
+                countsOk);
 
             if (!countsOk)
             {
@@ -603,9 +613,10 @@ namespace ProjectCargo.VoyageEditor
                                    $"부분→직진 {oldPartial / raid:F3}회 / " +
                                    $"완전→부분 {(oldFull - oldPartial) / raid:F3}회");
 
-            Debug.Log($"[위험구역] 의도한 갈림 — 무개입은 완전 우회 {(weakPicksFull ? "○" : "×")} / " +
-                      $"완벽 방어는 바닥 {(strongPicksFloor ? "○" : "×")} / " +
-                      $"{(weakPicksFull && strongPicksFloor ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"의도한 갈림 — 무개입은 완전 우회 {(weakPicksFull ? "○" : "×")} / " +
+                $"완벽 방어는 바닥 {(strongPicksFloor ? "○" : "×")}",
+                weakPicksFull && strongPicksFloor);
 
             BalanceFindings.Record("사다리 갈림",
                                    $"무개입=완전 우회 {(weakPicksFull ? "○" : "×")} / " +
@@ -654,7 +665,7 @@ namespace ProjectCargo.VoyageEditor
 
             if (ship == null || registry == null)
             {
-                Debug.Log("[위험구역] 반복 조작 x 조우 — 배나 항구 목록을 찾지 못했다 / 실패");
+                Verdict.Say(Tag, "반복 조작 x 조우 — 배나 항구 목록을 찾지 못했다", false);
                 return;
             }
 
@@ -731,9 +742,11 @@ namespace ProjectCargo.VoyageEditor
                     if (fired != planned)
                     {
                         mismatched++;
-                        Debug.Log($"[위험구역]   {route.origin.portName}–{route.destination.portName} — " +
-                                  $"정원 {planned}회인데 결판난 조우 {fired}회 " +
-                                  $"(재설정 {rebases}번) / 실패");
+                        Verdict.Say(Tag,
+                            $"  {route.origin.portName}–{route.destination.portName} — " +
+                            $"정원 {planned}회인데 결판난 조우 {fired}회 " +
+                            $"(재설정 {rebases}번)",
+                            false);
                     }
                 }
             }
@@ -751,14 +764,16 @@ namespace ProjectCargo.VoyageEditor
             Debug.Log($"[위험구역] 반복 조작 x 조우 — 쌍 {pairs}개 / 재설정 합계 {totalRebases}번 / " +
                       $"{clock.Elapsed.TotalSeconds:F1}초");
 
-            Debug.Log($"[위험구역] 재설정을 반복해도 조우 수가 정원과 같다 — " +
-                      $"어긋난 쌍 {mismatched}개 / {pairs}개 " +
-                      "(이월이 없으면 눈금이 0으로 돌아가 조우를 통째로 넘길 수 있다) / " +
-                      $"{(pairs > 0 && mismatched == 0 ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"재설정을 반복해도 조우 수가 정원과 같다 — " +
+                $"어긋난 쌍 {mismatched}개 / {pairs}개 " +
+                $"(이월이 없으면 눈금이 0으로 돌아가 조우를 통째로 넘길 수 있다)",
+                pairs > 0 && mismatched == 0);
 
-            Debug.Log($"[위험구역] 기하를 안 바꾸는 재설정에서 눈금이 이어진다 — " +
-                      $"최대 {worstJump:F6} ({worstPair}) / " +
-                      $"{(worstJump < 0.01f ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"기하를 안 바꾸는 재설정에서 눈금이 이어진다 — " +
+                $"최대 {worstJump:F6} ({worstPair})",
+                worstJump < 0.01f);
         }
 
         /// <summary>
@@ -778,7 +793,7 @@ namespace ProjectCargo.VoyageEditor
             var ship = Object.FindFirstObjectByType<ShipController>();
             if (storm == null || ship == null)
             {
-                Debug.Log("[위험구역] 폭풍 드나들기 — 폭풍 트리거나 배를 찾지 못했다 / 실패");
+                Verdict.Say(Tag, "폭풍 드나들기 — 폭풍 트리거나 배를 찾지 못했다", false);
                 return;
             }
 
@@ -805,10 +820,11 @@ namespace ProjectCargo.VoyageEditor
             Debug.Log($"[위험구역] 폭풍 드나들기 — 정원 {planned}회 / 폭풍 정원 {budget}회 / " +
                       $"{Weaves}번 드나든 뒤 폭풍이 가져간 조우 {consumed}회");
 
-            Debug.Log($"[위험구역] 폭풍 경계를 {Weaves}번 드나들어도 조우 자리를 정원만큼만 가져간다 — " +
-                      $"{consumed}회 / 상한 {budget}회 " +
-                      "(제한이 없으면 경계를 스치는 것만으로 해적을 전부 지울 수 있다) / " +
-                      $"{(consumed <= budget ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"폭풍 경계를 {Weaves}번 드나들어도 조우 자리를 정원만큼만 가져간다 — " +
+                $"{consumed}회 / 상한 {budget}회 " +
+                $"(제한이 없으면 경계를 스치는 것만으로 해적을 전부 지울 수 있다)",
+                consumed <= budget);
 
             route.ClearWaypoints();
             ship.ResetToStart();
@@ -838,7 +854,7 @@ namespace ProjectCargo.VoyageEditor
 
             if (clear == null)
             {
-                Debug.Log("[위험구역] 노출 0 — 구역을 통째로 피하는 항로를 못 찾아 확인하지 못했다 / 실패");
+                Verdict.Say(Tag, "노출 0 — 구역을 통째로 피하는 항로를 못 찾아 확인하지 못했다", false);
                 return;
             }
 
@@ -860,19 +876,22 @@ namespace ProjectCargo.VoyageEditor
                       $"눈금 출항 {atStart:F3} · 중간 {half:F3}");
 
             bool countOk = inside < 1f && planned == zone.baseEvents && triggers.Length == planned;
-            Debug.Log($"[위험구역] 노출 0에서도 조우 수가 그대로다 — 정원 {planned}회 / " +
-                      $"지점 {triggers.Length}개 (기저 {zone.baseEvents}회는 구역과 무관하게 나온다) / " +
-                      $"{(countOk ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"노출 0에서도 조우 수가 그대로다 — 정원 {planned}회 / " +
+                $"지점 {triggers.Length}개 (기저 {zone.baseEvents}회는 구역과 무관하게 나온다)",
+                countOk);
 
             bool firesAtStart = triggers.Length > 0 && atStart >= triggers[0];
-            Debug.Log($"[위험구역] 노출 0에서 출항 즉시 발동하지 않는다 — 출항 눈금 {atStart:F3} / " +
-                      $"첫 지점 {(triggers.Length > 0 ? triggers[0].ToString("F3") : "없음")} " +
-                      "(폴백이 없으면 임계값이 0이 되어 출항과 동시에 열린다) / " +
-                      $"{(triggers.Length > 0 && !firesAtStart ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"노출 0에서 출항 즉시 발동하지 않는다 — 출항 눈금 {atStart:F3} / " +
+                $"첫 지점 {(triggers.Length > 0 ? triggers[0].ToString("F3") : "없음")} " +
+                $"(폴백이 없으면 임계값이 0이 되어 출항과 동시에 열린다)",
+                triggers.Length > 0 && !firesAtStart);
 
-            Debug.Log($"[위험구역] 노출 0에서는 눈금이 항로 거리 몫이다 — " +
-                      $"중간 지점에서 {half:F3} (기대 0.500) / " +
-                      $"{(Mathf.Abs(half - 0.5f) < 0.01f ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"노출 0에서는 눈금이 항로 거리 몫이다 — " +
+                $"중간 지점에서 {half:F3} (기대 0.500)",
+                Mathf.Abs(half - 0.5f) < 0.01f);
 
             route.ClearWaypoints();
             scheduler.ResetTriggers();
@@ -892,9 +911,11 @@ namespace ProjectCargo.VoyageEditor
                       && Mathf.Abs(triggers[1] - 0.50f) < 0.001f
                       && Mathf.Abs(triggers[2] - 0.75f) < 0.001f;
 
-            Debug.Log($"[위험구역] 발동 지점 — " +
-                      $"[{string.Join(", ", System.Array.ConvertAll(triggers, t => t.ToString("F3")))}] " +
-                      $"(기대 0.250, 0.500, 0.750) / {(ok ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"발동 지점 — " +
+                $"[{string.Join(", ", System.Array.ConvertAll(triggers, t => t.ToString("F3")))}] " +
+                $"(기대 0.250, 0.500, 0.750)",
+                ok);
 
             // 우회 항로도 최저 비용으로 찾는다. 특정 구역을 감싸 도는 방식은
             // 그 구역이 애초에 항로에 걸리지 않으면 아무것도 바꾸지 못한다.
@@ -910,7 +931,7 @@ namespace ProjectCargo.VoyageEditor
 
                 if (best == null)
                 {
-                    Debug.Log($"[위험구역] {target}회 항로를 찾지 못했다 / 실패");
+                    Verdict.Say(Tag, $"{target}회 항로를 찾지 못했다", false);
                     continue;
                 }
 
@@ -919,8 +940,7 @@ namespace ProjectCargo.VoyageEditor
                 scheduler.Evaluate();
 
                 int laid = scheduler.triggerProgress.Length;
-                Debug.Log($"[위험구역] {target}회 항로에서 발동 지점 — {laid}개 (기대 {target}) / " +
-                          $"{(laid == target ? "통과" : "실패")}");
+                Verdict.Say(Tag, $"{target}회 항로에서 발동 지점 — {laid}개 (기대 {target})", laid == target);
             }
 
             route.ClearWaypoints();
@@ -944,7 +964,7 @@ namespace ProjectCargo.VoyageEditor
             var ship = Object.FindFirstObjectByType<ShipController>();
             if (ship == null)
             {
-                Debug.Log("[위험구역] 재배치 — 배를 찾지 못했다 / 실패");
+                Verdict.Say(Tag, "재배치 — 배를 찾지 못했다", false);
                 return;
             }
 
@@ -1024,10 +1044,11 @@ namespace ProjectCargo.VoyageEditor
             // 하나도 안 깔린다. 개수 규칙이 생기거나 눈금이 바뀌면 여기서 걸린다.
             bool countOk = points.Length == 0;
 
-            Debug.Log($"[위험구역] 재배치 도착 근처 — 남은 눈금 폭 {span * 100f:F4}% 에 " +
-                      $"지점 {points.Length}개가 깔렸다 (기대 0개) / " +
-                      $"{(countOk ? "통과" : "실패")} " +
-                      "— 5-5에서 몰림이 사라졌다. 대신 다시 그리면 조우를 덜 치른다 (6-4에서 재검토)");
+            Verdict.Say(Tag,
+                $"재배치 도착 근처 — 남은 눈금 폭 {span * 100f:F4}% 에 " +
+                $"지점 {points.Length}개가 깔렸다 (기대 0개)",
+                countOk,
+                "5-5에서 몰림이 사라졌다. 대신 다시 그리면 조우를 덜 치른다 (6-4에서 재검토)");
         }
 
         /// <summary>정원을 target으로 바꿔 다시 깔게 하고, 그 결과를 판정한다.</summary>
@@ -1046,7 +1067,7 @@ namespace ProjectCargo.VoyageEditor
                     route, SailableRoute.Measure(land, () => zone.InsideDistance), limit);
                 if (best == null)
                 {
-                    Debug.Log($"[위험구역] 재배치 {label} — {target}회 항로를 찾지 못했다 / 실패");
+                    Verdict.Say(Tag, $"재배치 {label} — {target}회 항로를 찾지 못했다", false);
                     return;
                 }
 
@@ -1082,10 +1103,14 @@ namespace ProjectCargo.VoyageEditor
             Debug.Log($"[위험구역] 재배치 {label} — 정원 {zone.ExpectedEvents}회 / " +
                       $"지점 {scheduler.triggerProgress.Length}개 " +
                       $"[{string.Join(", ", System.Array.ConvertAll(scheduler.triggerProgress, t => t.ToString("F4")))}]");
-            Debug.Log($"[위험구역] 재배치 {label} — 남은 지점이 전부 눈금(위험 {at * 100f:F2}%)보다 앞이다 " +
-                      $"(뒤/같은 자리 {behind}개) / {(behind == 0 ? "통과" : "실패")}");
-            Debug.Log($"[위험구역] 재배치 {label} — 다시 깐 자리에서 조우가 열리지 않는다 " +
-                      $"(발동 {firedNow}회) / {(firedNow == 0 ? "통과" : "실패")}");
+            Verdict.Say(Tag,
+                $"재배치 {label} — 남은 지점이 전부 눈금(위험 {at * 100f:F2}%)보다 앞이다 " +
+                $"(뒤/같은 자리 {behind}개)",
+                behind == 0);
+            Verdict.Say(Tag,
+                $"재배치 {label} — 다시 깐 자리에서 조우가 열리지 않는다 " +
+                $"(발동 {firedNow}회)",
+                firedNow == 0);
         }
     }
 }
