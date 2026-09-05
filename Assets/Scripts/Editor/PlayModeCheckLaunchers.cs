@@ -23,6 +23,7 @@ namespace ProjectCargo.VoyageEditor
     [LaunchesPlayModeCheck(ContractChainCheck.Flag)]
     [LaunchesPlayModeCheck(ContractRuntimeCheck.Flag)]
     [LaunchesPlayModeCheck(MinimapContentCheck.Flag)]
+    [LaunchesPlayModeCheck(SeaCoastlineProbe.Flag)]
     [LaunchesPlayModeCheck(SeaStageRuntimeCheck.Flag)]
     [LaunchesPlayModeCheck(StormRouteEditCheck.Flag)]
     [LaunchesPlayModeCheck(StormRuntimeCheck.Flag)]
@@ -42,6 +43,7 @@ namespace ProjectCargo.VoyageEditor
             ContractChainCheck.Flag,
             ContractRuntimeCheck.Flag,
             MinimapContentCheck.Flag,
+            SeaCoastlineProbe.Flag,
             SeaStageRuntimeCheck.Flag,
             StormRouteEditCheck.Flag,
             StormRuntimeCheck.Flag,
@@ -58,6 +60,9 @@ namespace ProjectCargo.VoyageEditor
 
         [MenuItem("Tools/Voyage/Run Minimap Content Check (Play)")]
         public static void MinimapContent() => Launch(MinimapContentCheck.Flag, "미니맵내용");
+
+        [MenuItem("Tools/Voyage/Run Sea Coastline Probe (Play)")]
+        public static void SeaCoastline() => Launch(SeaCoastlineProbe.Flag, "해안탐침");
 
         [MenuItem("Tools/Voyage/Run Sea Stage Runtime Check (Play)")]
         public static void SeaStageRuntime() => Launch(SeaStageRuntimeCheck.Flag, "무대검증");
