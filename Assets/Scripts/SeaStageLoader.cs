@@ -103,6 +103,15 @@ namespace ProjectCargo.Voyage
                 coastline.land = FindFirstObjectByType<LandMass>();
                 coastline.voyageShip = voyageShip;
 
+                // 띠를 매달 자리. 무대 배는 원점에서 걸어 나가므로 여기 안 매달면 띠가 뒤로 흐른다.
+                coastline.stageShip = stage.helm;
+
+                if (stage.helm == null)
+                {
+                    Debug.LogError("[바다] 해안선 — 무대에 배가 없다. " +
+                                   "띠가 원점에 박혀 배가 멀어질수록 뒤로 흘러간다");
+                }
+
                 if (coastline.land == null)
                 {
                     Debug.LogError("[바다] 해안선 — 지도에 LandMass가 없다. " +

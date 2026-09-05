@@ -158,6 +158,8 @@ namespace ProjectCargo.Combat
 
                 yield return CheckFarAway(voyageShip, coastline);
                 ReportMinimapScale();
+                yield return CheckAcceleration(voyageShip, stage, accelerator);
+                ReportSpeedSources(voyageShip, stage);
 
                 Quit();
             }
@@ -201,6 +203,75 @@ namespace ProjectCargo.Combat
 
                 Debug.Log($"[해안탐침] 다시 켜고 — 조각 {coastline.DrawnEdges}개 / " +
                           $"정점 {VertexCount(coastline)}개");
+            }
+
+            /// <summary>
+            /// <b>시간 가속이 두 속도에 똑같이 걸리는가.</b>
+            ///
+            /// 비율을 상수로 박기 전에 물어야 한다. 한쪽에만 걸리면 가속할 때마다 어긋난다.
+            /// 배속마다 두 배의 실제 이동을 재서 비율이 유지되는지 본다.
+            /// </summary>
+            private IEnumerator CheckAcceleration(
+                ShipController ship, SeaStage stage, TimeAccelerator accelerator)
+            {
+                Debug.Log("[해안탐침] ── 시간 가속이 두 속도에 같이 걸리는가 ──");
+                Debug.Log("[해안탐침] 배속 | 지도배 km/초 | 무대배 m/초 | 무대(m) / 지도(m) 비율");
+
+                // 먼바다에 둔다 — 해안에 붙어 미끄러지면 속도가 아니라 미끄러짐을 재게 된다.
+                ship.transform.position = new Vector3(1500f, ship.transform.position.y, -1500f);
+                for (int i = 0; i < 3; i++) { yield return null; }
+
+                foreach (int step in new[] { 0, 1, 2, 3 })
+                {
+                    accelerator.SelectStep(step);
+                    for (int i = 0; i < 3; i++) { yield return null; }
+
+                    Vector3 mapFrom = ship.transform.position;
+                    Vector3 helmFrom = stage.helm != null
+                        ? stage.helm.transform.position : Vector3.zero;
+
+                    float slept = 0f;
+                    while (slept < 2f)
+                    {
+                        slept += Time.unscaledDeltaTime;
+                        yield return null;
+                    }
+
+                    float mapPerSecond = Flat(ship.transform.position - mapFrom).magnitude / slept;
+                    float helmPerSecond = stage.helm != null
+                        ? Flat(stage.helm.transform.position - helmFrom).magnitude / slept : 0f;
+
+                    // 지도 이동을 무대 미터로 바꿔 견준다. 0으로 나누지 않는다.
+                    float mapMetres = mapPerSecond * MapToStage.MetresPerMapUnit;
+                    string ratio = mapMetres > 0.001f
+                        ? $"{helmPerSecond / mapMetres:F5} (1/{mapMetres / Mathf.Max(0.001f, helmPerSecond):F0})"
+                        : "지도가 안 움직였다";
+
+                    Debug.Log($"[해안탐침] {accelerator.Multiplier,3:0.#}x | {mapPerSecond,10:F3} | " +
+                              $"{helmPerSecond,9:F2} | {ratio}");
+                }
+
+                accelerator.SelectStep(0);
+            }
+
+            /// <summary>두 속도가 어디서 정해졌는지. 실측인지 그냥 들어온 값인지.</summary>
+            private static void ReportSpeedSources(ShipController ship, SeaStage stage)
+            {
+                Debug.Log("[해안탐침] ── 두 속도의 출처 ──");
+                Debug.Log($"[해안탐침] 지도 ShipController.baseSpeed = {ship.baseSpeed} unit/초 " +
+                          "(1 unit = 1 km)");
+
+                if (stage.helm != null)
+                {
+                    Debug.Log($"[해안탐침] 무대 CombatShipController.maxSpeed = {stage.helm.maxSpeed} m/초 / " +
+                              $"단계 {stage.helm.SpeedStage} / 지금 {stage.helm.CurrentSpeed:F2} m/초 / " +
+                              $"목표 {stage.helm.TargetSpeed:F2} m/초");
+                }
+
+                Debug.Log($"[해안탐침] 설정값에서 끌어온 비율 — " +
+                          $"maxSpeed {(stage.helm != null ? stage.helm.maxSpeed : 0f)} / " +
+                          $"(baseSpeed {ship.baseSpeed} x {MapToStage.MetresPerMapUnit}) = " +
+                          $"{(ship.baseSpeed > 0f && stage.helm != null ? stage.helm.maxSpeed / (ship.baseSpeed * MapToStage.MetresPerMapUnit) : 0f):F5}");
             }
 
             /// <summary>4 km 가 미니맵에서 몇 픽셀인가. ③이 "안 보이는 거리"인지 가른다.</summary>

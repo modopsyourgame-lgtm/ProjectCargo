@@ -49,6 +49,8 @@ namespace ProjectCargo.VoyageEditor
                 return;
             }
 
+            CheckMaterial(coastline);
+
             // 무대가 올라온 뒤 꽂히는 참조다. 에디터에서는 로더를 직접 부른다.
             loader?.Bind();
 
@@ -65,6 +67,8 @@ namespace ProjectCargo.VoyageEditor
             CheckDrawsWhereLandIs(coastline, land, ship);
             CheckQuietWhenFarFromLand(coastline, land, ship);
             CheckFollowsTheShip(coastline, land, ship);
+            CheckVertexPlacement(coastline, land, ship);
+            CheckBandFollowsStageShip(coastline, land, ship);
 
             Debug.Log($"[해안선] 끝 — 실패 {failures}건");
         }
@@ -124,6 +128,41 @@ namespace ProjectCargo.VoyageEditor
                    coastline.NearestCoastMapUnits >= -depth - 0.01f);
         }
 
+        /// <summary>
+        /// <b>재질이 그림을 정한다.</b> 값이 다 맞아도 여기가 틀리면 화면은 틀린다.
+        ///
+        /// 실제로 그랬다 (2026-09-03) — 정점도 거리도 조각 수도 전부 맞는데
+        /// 셰이더가 Lit 이라 무대 조명이 덮여 <b>새까맣게</b> 나왔다.
+        /// 판정 아홉이 전부 통과였다. 아홉 중 재질을 보는 것이 하나도 없었기 때문이다.
+        /// </summary>
+        private static void CheckMaterial(SeaCoastline coastline)
+        {
+            var renderer = coastline.GetComponent<MeshRenderer>();
+            if (renderer == null || renderer.sharedMaterial == null)
+            {
+                Report("해안선 재질이 있다 — 렌더러나 재질이 없다", false);
+                return;
+            }
+
+            Material material = renderer.sharedMaterial;
+            string shader = material.shader != null ? material.shader.name : "없음";
+
+            Report($"해안선 재질이 Unlit이다 — 셰이더 {shader} " +
+                   "(Lit이면 무대 조명이 덮여 새까맣게 나온다. 해안선은 거리를 읽는 표시지 " +
+                   "빛을 받는 물체가 아니다)",
+                   shader.Contains("Unlit"));
+
+            Color colour = material.HasProperty("_BaseColor")
+                ? material.GetColor("_BaseColor") : Color.magenta;
+            string hex = ColorUtility.ToHtmlStringRGB(colour);
+
+            Report($"해안선 색이 회청색이다 — _BaseColor {hex} (목표 {CoastlineHex})",
+                   string.Equals(hex, CoastlineHex, System.StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>화면에서 회청색으로 보여야 하는 색. 씬 빌더와 같은 값이어야 한다.</summary>
+        private const string CoastlineHex = "465A6E";
+
         /// <summary>육지에서 멀면 아무것도 안 그리는가. 평소에 그리면 비용이 헛돈다.</summary>
         private static void CheckQuietWhenFarFromLand(
             SeaCoastline coastline, LandMass land, ShipController ship)
@@ -169,6 +208,144 @@ namespace ProjectCargo.VoyageEditor
             Report($"배가 움직이면 해안선도 따라온다 — {atCoast:F3} → {afterMoving:F3} km " +
                    "(안 따라오면 무대가 좌표 사본을 들고 있는 것이다)",
                    afterMoving > atCoast + 1f);
+        }
+
+        /// <summary>
+        /// <b>조각의 수가 아니라 정점이 어디에 놓이는지.</b>
+        ///
+        /// 아홉 중 여섯이 <c>DrawnEdges</c>와 <c>NearestCoastMapUnits</c>만 봤다.
+        /// 둘 다 <b>스칼라</b>라, 띠가 배에서 어느 쪽 얼마나 떨어져 그려지는지는 아무도 안 봤다.
+        /// 그 사이로 두 가지가 빠져나갔다 — 홀더가 원점에 박힌 것과, 축척이 크기의 자였던 것.
+        /// </summary>
+        private static void CheckVertexPlacement(
+            SeaCoastline coastline, LandMass land, ShipController ship)
+        {
+            Vector3 near = BesideAnEdge(land, 0.5f, out Vector3 _);
+            ship.transform.position = new Vector3(near.x, ship.transform.position.y, near.z);
+            coastline.Rebuild();
+
+            Mesh mesh = coastline.coastFilter != null ? coastline.coastFilter.sharedMesh : null;
+            if (mesh == null || mesh.vertexCount == 0)
+            {
+                Report($"해안 0.5 km에서 정점을 그린다 — 정점 {(mesh == null ? -1 : 0)}개", false);
+                return;
+            }
+
+            // 배를 원점으로 놓은 상대 좌표라, 정점의 크기가 곧 "배에서 몇 m"다.
+            float nearest = float.PositiveInfinity;
+            float farthest = 0f;
+            foreach (Vector3 point in mesh.vertices)
+            {
+                float side = new Vector2(point.x, point.z).magnitude;
+                nearest = Mathf.Min(nearest, side);
+                farthest = Mathf.Max(farthest, side);
+
+
+            }
+
+            Debug.Log($"[해안선] 정점 자리 — {mesh.vertexCount}개 / 배에서 " +
+                      $"{nearest:F1} ~ {farthest:F1} m / 움직임의 자 {coastline.MotionScale:F5}");
+
+            // 선체가 260 m다. 그보다 가까우면 띠가 배 안에 박힌다.
+            Report($"띠가 선체 밖에 있다 — 가장 가까운 정점 {nearest:F1} m (선체 260 m)",
+                   nearest >= 130f);
+
+            // 무대 평면 반경이 4,000 m다. 그보다 멀면 물 밖이라 안 보인다.
+            Report($"띠가 무대 평면 안에 있다 — 가장 먼 정점 {farthest:F1} m (평면 반경 4,000 m)",
+                   farthest <= 4000f);
+
+            // <b>계산한 값이 아니라 실제로 곱해진 값을 본다.</b>
+            // 되돌림 시험에서 이 판정이 통과로 남았다 — 자를 계산은 했는데 안 곱한 상태였다.
+            // 그건 "적혀 있으면 확인된 것처럼 보인다"와 같은 모양이라, 정점에서 되짚는다.
+            //
+            // 배(원점)에서 띠까지의 <b>수직</b> 거리를 쓴다. 정점의 크기를 그냥 쓰면
+            // 변을 따라 자른 몫(6 km)이 섞여 자가 7배로 나온다 — 실제로 그렇게 나왔다.
+            // 띠는 사각형이라 꼭짓점 쌍이 만드는 선분 중 가장 가까운 것을 잰다.
+            float perpendicular = float.PositiveInfinity;
+            Vector3[] corners = mesh.vertices;
+            for (int i = 0; i < corners.Length; i++)
+            {
+                for (int j = i + 1; j < corners.Length; j++)
+                {
+                    perpendicular = Mathf.Min(
+                        perpendicular,
+                        SeaCoastline.DistanceToSegment(Vector3.zero, corners[i], corners[j]));
+                }
+            }
+
+            float applied = coastline.NearestCoastMapUnits > 0.0001f
+                ? perpendicular / (coastline.NearestCoastMapUnits * MapToStage.MetresPerMapUnit)
+                : float.NaN;
+
+            Debug.Log($"[해안선] 배에서 띠까지 수직 {perpendicular:F1} m / " +
+                      $"지도 거리 {coastline.NearestCoastMapUnits * MapToStage.MetresPerMapUnit:F0} m");
+
+            Report($"움직임의 자가 정점에 실제로 곱해졌다 — 잰 값 {applied:F5} / " +
+                   $"쓴다고 한 값 {coastline.MotionScale:F5} " +
+                   "(자를 계산만 하고 안 곱하면 여기서 갈린다. 크기의 자만 쓰면 해안이 " +
+                   "초당 1,000 m로 지나가는데 화면의 배는 초당 7.2 m로 간다)",
+                   !float.IsNaN(applied)
+                   && Mathf.Abs(applied - coastline.MotionScale) < coastline.MotionScale * 0.2f);
+        }
+
+        /// <summary>
+        /// <b>프레임이 흐르는 동안 띠가 배를 따라오는가.</b>
+        ///
+        /// 아홉은 전부 <c>Rebuild()</c>를 직접 부르고 한 프레임만 봤다.
+        /// 그러면 <b>무대 배가 원점에서 걸어 나가는 일이 검사 안에서 안 일어난다.</b>
+        /// 실제 화면에서는 그것이 40초에 (-180,114) 만큼 일어났고, 띠는 그동안 0 m 움직였다 —
+        /// 배가 띠를 두고 걸어 나갔다.
+        ///
+        /// 재생 없이 그 일을 일으키려면 무대 배를 손으로 옮기고 다시 그리면 된다.
+        /// 옮긴 뒤 띠의 <b>세계 좌표</b>가 같이 옮겨졌는지 본다.
+        /// </summary>
+        private static void CheckBandFollowsStageShip(
+            SeaCoastline coastline, LandMass land, ShipController ship)
+        {
+            if (coastline.stageShip == null)
+            {
+                Report("무대 배를 든다 — 없다 (없으면 띠가 원점에 박혀 배가 멀어질수록 뒤로 흐른다)",
+                       false);
+                return;
+            }
+
+            Vector3 near = BesideAnEdge(land, 0.5f, out Vector3 _);
+            ship.transform.position = new Vector3(near.x, ship.transform.position.y, near.z);
+
+            Transform helm = coastline.stageShip.transform;
+            helm.position = Vector3.zero;
+            coastline.Rebuild();
+            Vector3 before = FirstVertexInWorld(coastline);
+
+            // 무대 배를 200 m 옮긴다. 실제로 40초에 그만큼 걸어 나간다.
+            var walked = new Vector3(200f, 0f, 120f);
+            helm.position = walked;
+            coastline.Rebuild();
+            Vector3 after = FirstVertexInWorld(coastline);
+
+            Vector3 moved = after - before;
+            float error = (moved - walked).magnitude;
+
+            Debug.Log($"[해안선] 무대 배가 걸어 나가면 — 배 {walked} / 띠 {moved} / 어긋남 {error:F1} m");
+
+            Report($"무대 배가 걸어 나가면 띠도 같이 간다 — 배 {walked.magnitude:F0} m 이동 / " +
+                   $"띠 {moved.magnitude:F0} m 이동 / 어긋남 {error:F1} m " +
+                   "(안 따라가면 띠가 무대 원점에 박힌 것이다. 화면에서는 배가 띠를 두고 걸어 나간다)",
+                   error < 1f);
+
+            helm.position = Vector3.zero;
+        }
+
+        /// <summary>그린 첫 정점의 무대 세계 좌표. 안 그렸으면 NaN.</summary>
+        private static Vector3 FirstVertexInWorld(SeaCoastline coastline)
+        {
+            Mesh mesh = coastline.coastFilter != null ? coastline.coastFilter.sharedMesh : null;
+            if (mesh == null || mesh.vertexCount == 0)
+            {
+                return new Vector3(float.NaN, float.NaN, float.NaN);
+            }
+
+            return coastline.transform.TransformPoint(mesh.vertices[0]);
         }
 
         /// <summary>

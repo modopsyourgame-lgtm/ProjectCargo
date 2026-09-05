@@ -498,7 +498,10 @@ namespace ProjectCargo.VoyageEditor
 
             var filter = holder.AddComponent<MeshFilter>();
             MeshRenderer renderer = holder.AddComponent<MeshRenderer>();
-            renderer.sharedMaterial = VoyageAssetFactory.CreateLit(
+            // <b>Unlit 이다.</b> Lit 으로 만들었더니 화면에서 새까맣게 나왔다 —
+            // 색(#465A6E)은 제대로 들어가 있는데 무대 조명이 위에 덮였다.
+            // 해안선은 거리를 읽는 표시지 빛을 받는 물체가 아니다.
+            renderer.sharedMaterial = VoyageAssetFactory.CreateUnlit(
                 MaterialFolder, "Coastline", CoastlineHex);
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             renderer.receiveShadows = false;

@@ -33,13 +33,56 @@ namespace ProjectCargo.Voyage
     public static class MapToStage
     {
         /// <summary>
-        /// 지도 1 unit이 무대에서 몇 m인가.
+        /// <b>크기의 자.</b> 지도 1 unit이 무대에서 몇 m인가.
         ///
         /// 지도는 1 unit = 1 km다(1x에서 초당 1 km). 무대는 1 unit = 1 m다
         /// (선체 260 m · 보안관 사거리 400 m · 폭풍 통과 382 m).
         /// <b>이 값이 두 곳에 박히면 그게 일곱 번째다.</b>
+        ///
+        /// <see cref="MotionScale"/>와 헷갈리면 안 된다. 이것은 <b>같은 것을 두 자로 잰</b> 값이라
+        /// 1 km = 1,000 m 라는 사실 하나뿐이고, 저것은 <b>두 세계가 다른 속도로 흐른다</b>는
+        /// 사실이다. 하나는 자의 눈금이고 하나는 시계의 속도다.
         /// </summary>
         public const float MetresPerMapUnit = 1000f;
+
+        /// <summary>
+        /// <b>움직임의 자.</b> 무대가 지도보다 몇 배 느리게 흐르는가.
+        ///
+        /// ── 왜 필요한가 ────────────────────────────────────────────
+        ///
+        /// 두 세계의 시계가 다르다. 값으로 쟀다 (2026-09-03):
+        /// <code>
+        ///   배속   지도 배        무대 배      비율
+        ///   1x     1.000 km/초    7.21 m/초    1/139
+        ///   2x     1.998 km/초    7.18 m/초    1/278
+        ///   4x     3.996 km/초    7.10 m/초    1/563
+        ///   8x     7.996 km/초    7.27 m/초    1/1101
+        /// </code>
+        /// <b>시간 가속은 지도 배에만 걸린다.</b> 무대 배는 <c>TimeAccelerator</c>를 아예 안 읽는다.
+        /// 그래서 비율을 상수로 박으면 가속할 때마다 어긋난다 — 그래서 안 박고 <b>속도에서 끌어온다.</b>
+        ///
+        /// ── 어디에 쓰나 ────────────────────────────────────────────
+        ///
+        /// 지도에서 온 것을 무대에 그릴 때, 크기의 자만 쓰면 초당 1,000 m로 지나간다.
+        /// 화면의 배는 초당 7.2 m로 간다. 그러면 배는 서 있는데 육지만 총알처럼 흐른다.
+        /// 이 자를 곱하면 지나가는 속도가 배의 겉보기 속도에 맞는다.
+        ///
+        /// <b>거리는 정직하지 않게 된다.</b> 3인칭 무대는 이미 정직한 축척이 아니고
+        /// (지도 1 km/초가 무대 7.2 m/초다), 거기에 해안선만 정직하게 맞추면 안 맞는다.
+        /// </summary>
+        /// <param name="mapMetresPerSecond">지도 배가 초당 가는 거리를 무대 미터로 바꾼 것.</param>
+        /// <param name="stageMetresPerSecond">무대 배가 초당 가는 거리 (m).</param>
+        public static float MotionScale(float mapMetresPerSecond, float stageMetresPerSecond)
+        {
+            // 둘 중 하나라도 0이면 비율이 뜻을 잃는다. 나누지 않고 1을 준다 —
+            // 그러면 크기의 자만 쓴 것과 같아지고, 적어도 폭발하지는 않는다.
+            if (mapMetresPerSecond <= 0.001f || stageMetresPerSecond <= 0.001f)
+            {
+                return 1f;
+            }
+
+            return stageMetresPerSecond / mapMetresPerSecond;
+        }
 
         /// <summary>
         /// 바다 평면의 반경 (m). 이보다 먼 것은 그릴 이유가 없다 —
@@ -58,10 +101,24 @@ namespace ProjectCargo.Voyage
         /// </summary>
         public static Vector3 ToStage(Vector3 mapPoint, Vector3 mapShip, float height = 0f)
         {
+            return ToStage(mapPoint, mapShip, 1f, height);
+        }
+
+        /// <summary>
+        /// 지도 좌표를 무대 좌표로, <paramref name="motionScale"/>을 곱해서.
+        ///
+        /// 1을 주면 크기의 자만 쓴다(정직한 거리). <see cref="MotionScale"/>가 낸 값을 주면
+        /// 지나가는 속도가 배의 겉보기 속도에 맞는다 — 대신 거리가 정직하지 않게 된다.
+        /// 어느 쪽을 쓸지는 <b>부르는 쪽이 정한다.</b> 두 뜻이 한 함수에 섞이지 않게 인자로 받는다.
+        /// </summary>
+        public static Vector3 ToStage(
+            Vector3 mapPoint, Vector3 mapShip, float motionScale, float height)
+        {
+            float scale = MetresPerMapUnit * motionScale;
             return new Vector3(
-                (mapPoint.x - mapShip.x) * MetresPerMapUnit,
+                (mapPoint.x - mapShip.x) * scale,
                 height,
-                (mapPoint.z - mapShip.z) * MetresPerMapUnit);
+                (mapPoint.z - mapShip.z) * scale);
         }
     }
 }

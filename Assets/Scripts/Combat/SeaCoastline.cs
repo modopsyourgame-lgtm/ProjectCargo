@@ -38,6 +38,10 @@ namespace ProjectCargo.Combat
         [ProjectCargo.RuntimeBound("지도가 다른 씬이라 빌드 때 연결할 수 없다. SeaStageLoader.Bind가 채운다")]
         public ShipController voyageShip;
 
+        [Tooltip("무대의 배. 띠를 여기에 매단다 — 이 배가 원점에서 걸어 나가기 때문이다")]
+        [ProjectCargo.RuntimeBound("무대가 나중에 올라온다. SeaStageLoader.Bind가 채운다")]
+        public CombatShipController stageShip;
+
         [Tooltip("해안선을 그릴 곳")]
         public MeshFilter coastFilter;
 
@@ -52,6 +56,13 @@ namespace ProjectCargo.Combat
 
         /// <summary>지금 배에서 가장 가까운 해안까지의 거리 (지도 단위). 육지가 멀면 무한대.</summary>
         public float NearestCoastMapUnits { get; private set; } = float.PositiveInfinity;
+
+        /// <summary>
+        /// 이번 프레임에 쓴 <b>움직임의 자</b>. 검사가 본다.
+        ///
+        /// 1이면 크기의 자만 쓴 것이다 — 두 속도 중 하나가 0이라 비율이 뜻을 잃은 경우.
+        /// </summary>
+        public float MotionScale { get; private set; } = 1f;
 
         private Mesh coastMesh;
         private readonly List<Vector3> vertices = new List<Vector3>();
@@ -116,6 +127,31 @@ namespace ProjectCargo.Combat
             // 4.221 km로 나왔고(배 높이 4.19), 그래서 아무것도 안 그렸다.
             // SignedDepth가 x·z만 보는 것과 같은 자로 맞춘다.
             Vector3 shipAt = Flatten(voyageShip.transform.position);
+
+            // <b>띠를 무대 배에 매단다.</b> 예전에는 홀더가 무대 원점에 박혀 있었다.
+            // 정점은 배 기준 상대 좌표인데 홀더가 원점에 있으니, 무대 배가 원점에서
+            // 걸어 나가는 만큼 띠가 뒤로 흘렀다 — 40초에 (-180,114) 까지 갔고
+            // 띠는 그동안 0 m 움직였다. 부호가 뒤집힌 게 아니라 닻이 틀렸다.
+            //
+            // 자리만 따라간다. 회전은 안 따라간다 — 해안이 배를 따라 도는 것은 틀렸다.
+            if (stageShip != null)
+            {
+                transform.position = stageShip.transform.position;
+                transform.rotation = Quaternion.identity;
+            }
+
+            // <b>움직임의 자를 여기서 정한다.</b> 크기의 자만 쓰면 해안이 초당 1,000 m로
+            // 지나가는데 화면의 배는 초당 7.2 m로 간다. 이유는 MapToStage.MotionScale 주석에.
+            //
+            // 지도 배가 멈춰 있으면(정박) CurrentSpeed 가 0이라 비율이 뜻을 잃는다.
+            // 그때는 설정된 순항 속도(baseSpeed)로 갈음한다 — 상수를 박지 않으려는 것이다.
+            float mapPerSecond = voyageShip.CurrentSpeed > 0.001f
+                ? voyageShip.CurrentSpeed : voyageShip.baseSpeed;
+            float stagePerSecond = stageShip != null ? stageShip.maxSpeed : 0f;
+            MotionScale = MapToStage.MotionScale(
+                mapPerSecond * MapToStage.MetresPerMapUnit, stagePerSecond);
+
+            // 그릴 범위는 <b>크기의 자</b>로 정한다. 무대 평면이 덮는 실제 거리이기 때문이다.
             float reach = MapToStage.StageRadiusMapUnits;
 
             foreach (LandMass.Polygon polygon in land.polygons)
@@ -142,8 +178,8 @@ namespace ProjectCargo.Combat
 
                     VoyageMeshFactory.AppendQuad(
                         vertices, triangles,
-                        MapToStage.ToStage(clippedFrom, shipAt, height),
-                        MapToStage.ToStage(clippedTo, shipAt, height),
+                        MapToStage.ToStage(clippedFrom, shipAt, MotionScale, height),
+                        MapToStage.ToStage(clippedTo, shipAt, MotionScale, height),
                         lineWidth);
 
                     DrawnEdges++;
