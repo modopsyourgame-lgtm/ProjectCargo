@@ -22,6 +22,31 @@ namespace ProjectCargo.Combat
     ///
     /// 배가 육지에서 멀면 <b>아무것도 안 그린다.</b> 평소에는 빈 메시다.
     ///
+    /// ── 왜 움직임의 자를 안 쓰는가 (2026-09-03) ────────────────────
+    ///
+    /// 한 번 <see cref="MapToStage.MotionScale"/>을 곱해 봤다. 두 세계의 시계가 다르니
+    /// (지도 배 1 km/초 · 무대 배 7.2 m/초) 해안이 초당 1,000 m로 지나가는 것이 이상해 보였다.
+    ///
+    /// <b>그 걱정이 값에서 반박됐다.</b> 배가 해안과 나란히 미끄러진 40초 동안
+    /// 띠는 <b>0 m/초</b>로 멈춰 있었다. 띠는 배와 해안 사이의 <b>수직</b> 거리로만 움직이므로,
+    /// 해안 쪽으로 곧장 갈 때만 흐른다 — 그건 수동으로 처박을 때뿐이고,
+    /// 그때는 해안이 빠르게 다가오는 것이 오히려 맞다.
+    ///
+    /// 그리고 곱해 보니 <b>띠가 배 안에 들어갔다.</b> 지도 500 m x 0.008 = 4 m 인데
+    /// 선체가 260 m다. 그릴 수 있는 범위 4 km 전체가 32 m 안으로 눌렸다.
+    ///
+    /// 한 상수로 둘 다 못 맞춘다 — 렌더 거리와 지나가는 속도가 같은 배수로 정해지기 때문이다.
+    /// 둘 중 <b>크기를 택했다.</b> 해안이 배 안에 그려지는 것은 명백한 오류로 보이지만,
+    /// 해안이 빨리 지나가는 것은 "배가 빠르다"로 읽힌다.
+    ///
+    /// ── 크기의 자를 쓰면 범위가 저절로 맞는다 ──────────────────────
+    ///
+    /// 그릴 범위(<see cref="MapToStage.StageRadiusMapUnits"/> = 4 지도 unit)는
+    /// 바다 평면 반경(4,000 m)을 크기의 자로 나눠 만든 값이다. 우연이 아니라 <b>같은 수</b>다.
+    /// 그래서 배수 1일 때만 띠의 끝이 물의 끝과 정확히 겹친다.
+    /// 다른 배수를 쓰면 띠가 물 한가운데서 끊기거나(작게) 물 밖으로 나간다(크게) —
+    /// 실제로 되돌림 시험에서 6,019 m 가 나와 평면 밖이었다.
+    ///
     /// ── 사본을 안 만든다 ──────────────────────────────────────────
     ///
     /// <see cref="MapToStage"/> 주석의 규칙 셋을 여기서 지킨다 —
@@ -58,9 +83,10 @@ namespace ProjectCargo.Combat
         public float NearestCoastMapUnits { get; private set; } = float.PositiveInfinity;
 
         /// <summary>
-        /// 이번 프레임에 쓴 <b>움직임의 자</b>. 검사가 본다.
+        /// 이번 프레임의 <b>움직임의 자</b>. <b>재기만 하고 안 곱한다</b> — 아래 주석을 보라.
         ///
-        /// 1이면 크기의 자만 쓴 것이다 — 두 속도 중 하나가 0이라 비율이 뜻을 잃은 경우.
+        /// 그래도 재는 이유는, 두 세계의 시계가 얼마나 벌어져 있는지가 값으로 남아야
+        /// 나중에 다시 볼 수 있기 때문이다. 1x에서 0.008쯤 나온다.
         /// </summary>
         public float MotionScale { get; private set; } = 1f;
 
@@ -140,8 +166,7 @@ namespace ProjectCargo.Combat
                 transform.rotation = Quaternion.identity;
             }
 
-            // <b>움직임의 자를 여기서 정한다.</b> 크기의 자만 쓰면 해안이 초당 1,000 m로
-            // 지나가는데 화면의 배는 초당 7.2 m로 간다. 이유는 MapToStage.MotionScale 주석에.
+            // <b>움직임의 자를 재기는 한다. 쓰지는 않는다.</b> 왜 안 쓰는지는 아래에.
             //
             // 지도 배가 멈춰 있으면(정박) CurrentSpeed 가 0이라 비율이 뜻을 잃는다.
             // 그때는 설정된 순항 속도(baseSpeed)로 갈음한다 — 상수를 박지 않으려는 것이다.
@@ -151,7 +176,7 @@ namespace ProjectCargo.Combat
             MotionScale = MapToStage.MotionScale(
                 mapPerSecond * MapToStage.MetresPerMapUnit, stagePerSecond);
 
-            // 그릴 범위는 <b>크기의 자</b>로 정한다. 무대 평면이 덮는 실제 거리이기 때문이다.
+            // 그릴 범위는 크기의 자로 정한다. 무대 평면이 덮는 실제 거리이기 때문이다.
             float reach = MapToStage.StageRadiusMapUnits;
 
             foreach (LandMass.Polygon polygon in land.polygons)
@@ -176,10 +201,12 @@ namespace ProjectCargo.Combat
                     // 무대 안에 드는 몫만 잘라 그린다. 변 전체를 넘기면 수백 km짜리 사각형이 된다.
                     Clip(from, to, shipAt, reach, out Vector3 clippedFrom, out Vector3 clippedTo);
 
+                    // <b>크기의 자를 쓴다</b> (배수 1). 움직임의 자는 재기만 하고 안 곱한다.
+                    // 이유는 클래스 주석 "왜 움직임의 자를 안 쓰는가"에 값과 함께 적었다.
                     VoyageMeshFactory.AppendQuad(
                         vertices, triangles,
-                        MapToStage.ToStage(clippedFrom, shipAt, MotionScale, height),
-                        MapToStage.ToStage(clippedTo, shipAt, MotionScale, height),
+                        MapToStage.ToStage(clippedFrom, shipAt, 1f, height),
+                        MapToStage.ToStage(clippedTo, shipAt, 1f, height),
                         lineWidth);
 
                     DrawnEdges++;
@@ -194,6 +221,15 @@ namespace ProjectCargo.Combat
                 coastMesh.RecalculateBounds();
             }
         }
+
+        /// <summary>
+        /// 정사각 평면에서 반경 대비 반대각선의 비. 물 끝까지 자르는 데 쓴다.
+        ///
+        /// 평면이 8x8 km 라 반경은 4,000 m 지만 대각선 쪽 물 끝은 5,657 m 다.
+        /// 반경으로 자르면 대각선 방향에서 띠가 물 위에서 끊기고,
+        /// 이보다 크게 자르면 물 밖 허공에 띠가 뜬다.
+        /// </summary>
+        public static readonly float PlaneHalfDiagonal = Mathf.Sqrt(2f);
 
         /// <summary>높이를 지운다. 지도는 평면이라 y는 거리에 들어가면 안 된다.</summary>
         public static Vector3 Flatten(Vector3 point) => new Vector3(point.x, 0f, point.z);
@@ -234,7 +270,14 @@ namespace ProjectCargo.Combat
 
             Vector3 unit = span / length;
             float middle = Mathf.Clamp(Vector3.Dot(centre - from, unit), 0f, length);
-            float half = reach * 1.5f;
+
+            // <b>물 끝까지만 자른다.</b> 예전에는 반경의 1.5배(6 km)로 잘라서 정점이 6,021 m 까지
+            // 나갔다 — 평면은 반경 4,000 m 라 그 띠는 물 밖 허공에 떠 있었다.
+            // 넓힌 판정이 잡았다("띠가 무대 평면 안에 있다").
+            //
+            // 반경이 아니라 <b>반대각선</b>으로 자른다. 평면이 정사각형이라 대각선 쪽 물 끝은
+            // 반경의 √2배(5,657 m)다. 반경으로 자르면 대각선 방향에서 띠가 물 한가운데서 끊긴다.
+            float half = reach * PlaneHalfDiagonal;
 
             clippedFrom = from + unit * Mathf.Max(0f, middle - half);
             clippedTo = from + unit * Mathf.Min(length, middle + half);

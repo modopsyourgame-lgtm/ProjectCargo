@@ -83,6 +83,21 @@ namespace ProjectCargo.VoyageEditor
                    "(지도 1 unit = 1 km / 무대 1 unit = 1 m)",
                    Mathf.Approximately(MapToStage.MetresPerMapUnit, 1000f));
 
+            // <b>상수끼리 견주면 아무것도 안 본 것이다.</b> 예전에는 4000f 를 4000f 와 견줬다.
+            // 씬의 바다 평면을 실제로 재서 견준다 — 평면을 키우면 여기서 걸려야 한다.
+            // 처음엔 SeaSurface 와 견줬는데 그건 배 주변 파도 격자(594 m)라 물 평면이 아니었다.
+            // 물 평면은 SeaFollow 가 붙은 "Sea" 오브젝트다 — 그 렌더러 크기를 그대로 잰다.
+            var follow = Object.FindFirstObjectByType<SeaFollow>(FindObjectsInactive.Include);
+            var planeRenderer = follow != null ? follow.GetComponent<MeshRenderer>() : null;
+            float planeRadius = planeRenderer != null ? planeRenderer.bounds.extents.x : -1f;
+
+            Report($"그릴 범위가 실제 바다 평면에서 온다 — 무대 반경 {MapToStage.StageRadiusMetres:N0} m / " +
+                   $"평면 {(planeRenderer != null ? planeRenderer.bounds.size.x : 0f):N0} m 의 절반 " +
+                   $"{planeRadius:N0} m (둘이 다르면 띠가 물 한가운데서 끊기거나 물 밖으로 나간다. " +
+                   "SeaSurface 는 배 주변 파도 격자라 물 평면이 아니다)",
+                   planeRenderer != null
+                   && Mathf.Abs(planeRadius - MapToStage.StageRadiusMetres) < 1f);
+
             Report($"무대 반경이 바다 평면과 맞는다 — {MapToStage.StageRadiusMetres:N0} m " +
                    $"= 지도 {MapToStage.StageRadiusMapUnits:F1} unit " +
                    "(평면 8,000 m의 절반. 더 멀리 그리면 물 밖이라 안 보인다)",
@@ -243,23 +258,8 @@ namespace ProjectCargo.VoyageEditor
 
             }
 
-            Debug.Log($"[해안선] 정점 자리 — {mesh.vertexCount}개 / 배에서 " +
-                      $"{nearest:F1} ~ {farthest:F1} m / 움직임의 자 {coastline.MotionScale:F5}");
-
-            // 선체가 260 m다. 그보다 가까우면 띠가 배 안에 박힌다.
-            Report($"띠가 선체 밖에 있다 — 가장 가까운 정점 {nearest:F1} m (선체 260 m)",
-                   nearest >= 130f);
-
-            // 무대 평면 반경이 4,000 m다. 그보다 멀면 물 밖이라 안 보인다.
-            Report($"띠가 무대 평면 안에 있다 — 가장 먼 정점 {farthest:F1} m (평면 반경 4,000 m)",
-                   farthest <= 4000f);
-
-            // <b>계산한 값이 아니라 실제로 곱해진 값을 본다.</b>
-            // 되돌림 시험에서 이 판정이 통과로 남았다 — 자를 계산은 했는데 안 곱한 상태였다.
-            // 그건 "적혀 있으면 확인된 것처럼 보인다"와 같은 모양이라, 정점에서 되짚는다.
-            //
-            // 배(원점)에서 띠까지의 <b>수직</b> 거리를 쓴다. 정점의 크기를 그냥 쓰면
-            // 변을 따라 자른 몫(6 km)이 섞여 자가 7배로 나온다 — 실제로 그렇게 나왔다.
+            // 배(원점)에서 띠까지의 <b>수직</b> 거리. 정점의 크기를 그냥 쓰면 변을 따라 자른
+            // 몫(5.7 km)이 섞여 "선체 밖인가"를 못 묻는다 — 띠가 배를 관통해도 통과가 된다.
             // 띠는 사각형이라 꼭짓점 쌍이 만드는 선분 중 가장 가까운 것을 잰다.
             float perpendicular = float.PositiveInfinity;
             Vector3[] corners = mesh.vertices;
@@ -273,19 +273,38 @@ namespace ProjectCargo.VoyageEditor
                 }
             }
 
+            Debug.Log($"[해안선] 정점 자리 — {mesh.vertexCount}개 / 배에서 " +
+                      $"{nearest:F1} ~ {farthest:F1} m / 수직 {perpendicular:F1} m / " +
+                      $"움직임의 자 {coastline.MotionScale:F5}");
+
+            // 선체가 260 m다. 그보다 가까우면 띠가 배 안에 박힌다.
+            Report($"띠가 선체 밖에 있다 — 배에서 수직 {perpendicular:F1} m (선체 260 m, 반 130 m). " +
+                   "정점 크기가 아니라 수직 거리로 잰다 — 크기는 변을 따라 자른 몫이 섞여 " +
+                   "띠가 배를 관통해도 커 보인다",
+                   perpendicular >= 130f);
+
+            // 물 끝까지가 한계다. 평면이 정사각형이라 대각선 쪽 물 끝은 반경의 √2배다.
+            // 그보다 멀면 띠가 물 밖 허공에 뜬다 — 실제로 6,021 m 까지 나가 있었다.
+            float waterEdge = MapToStage.StageRadiusMetres * SeaCoastline.PlaneHalfDiagonal;
+            Report($"띠가 물 밖으로 안 나간다 — 가장 먼 정점 {farthest:F1} m / " +
+                   $"물 끝 {waterEdge:F0} m (평면 반경 {MapToStage.StageRadiusMetres:N0} m 의 √2배. " +
+                   "반경으로만 자르면 대각선 방향에서 띠가 물 위에서 끊긴다)",
+                   farthest <= waterEdge + coastline.lineWidth);
+
+            // <b>계산한 값이 아니라 실제로 곱해진 값을 본다.</b>
+            // 되돌림 시험에서 이 판정이 통과로 남았다 — 자를 계산은 했는데 안 곱한 상태였다.
+            // 그건 "적혀 있으면 확인된 것처럼 보인다"와 같은 모양이라, 정점에서 되짚는다.
+            //
             float applied = coastline.NearestCoastMapUnits > 0.0001f
                 ? perpendicular / (coastline.NearestCoastMapUnits * MapToStage.MetresPerMapUnit)
                 : float.NaN;
 
-            Debug.Log($"[해안선] 배에서 띠까지 수직 {perpendicular:F1} m / " +
-                      $"지도 거리 {coastline.NearestCoastMapUnits * MapToStage.MetresPerMapUnit:F0} m");
-
-            Report($"움직임의 자가 정점에 실제로 곱해졌다 — 잰 값 {applied:F5} / " +
-                   $"쓴다고 한 값 {coastline.MotionScale:F5} " +
-                   "(자를 계산만 하고 안 곱하면 여기서 갈린다. 크기의 자만 쓰면 해안이 " +
-                   "초당 1,000 m로 지나가는데 화면의 배는 초당 7.2 m로 간다)",
-                   !float.IsNaN(applied)
-                   && Mathf.Abs(applied - coastline.MotionScale) < coastline.MotionScale * 0.2f);
+            Report($"정점에 크기의 자가 곱해졌다 — 잰 배수 {applied:F3} (기대 1.000) / " +
+                   $"움직임의 자는 {coastline.MotionScale:F5}로 재기만 한다 " +
+                   "(배수가 1이어야 띠의 끝이 물의 끝과 겹친다. 그릴 범위 4 지도 unit 이 " +
+                   "평면 반경 4,000 m 를 크기의 자로 나눈 값이기 때문이다. " +
+                   "왜 움직임의 자를 안 쓰는지는 SeaCoastline 주석에 값과 함께 적었다)",
+                   !float.IsNaN(applied) && Mathf.Abs(applied - 1f) < 0.05f);
         }
 
         /// <summary>
