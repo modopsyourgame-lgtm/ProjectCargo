@@ -36,7 +36,7 @@ namespace ProjectCargo.Combat
         public const string Flag = "VOYAGE_COAST_PROBE";
 
         private const float TimeoutSeconds = 30f;
-        private const int Ticks = 8;
+        private const int Ticks = 20;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Bootstrap()
@@ -95,13 +95,17 @@ namespace ProjectCargo.Combat
                 // 그래서 그리는 자리로 옮긴 뒤, 멀어지는 쪽으로 달리게 한다.
                 PlaceNearCoast(voyageShip, land, coastline);
 
-                Debug.Log("[해안탐침] ── 매 초 ──");
+                Debug.Log("[해안탐침] ── 매 초 (1x, 해안과 나란히) ──");
                 Debug.Log("[해안탐침] " +
-                          "초 | 지도배(x,z) | 가장가까운육지km | 조각 | 무대배(x,z) | " +
-                          "띠첫점(무대세계) | 띠가움직인m | 배가움직인m | 각도차");
+                          "초 | 지도배(x,z) | 육지km | 조각 | 무대배(x,z) | " +
+                          "띠(배기준) | 화면이동m/초 | 배이동m/초");
 
                 Vector3 lastBand = Vector3.positiveInfinity;
                 Vector3 lastHelm = Vector3.positiveInfinity;
+                float screenTotal = 0f;
+                float screenWorst = 0f;
+                float helmTotal = 0f;
+                int samples = 0;
 
                 for (int tick = 0; tick < Ticks; tick++)
                 {
@@ -114,7 +118,10 @@ namespace ProjectCargo.Combat
 
                     Vector3 mapAt = voyageShip.transform.position;
                     Vector3 helmAt = stage.helm != null ? stage.helm.transform.position : Vector3.zero;
-                    Vector3 band = FirstVertexInWorld(coastline);
+
+                    // <b>화면 기준이다.</b> 카메라가 무대 배를 따라가므로, 눈에 보이는 흐름은
+                    // 띠의 세계 좌표가 아니라 <b>배에서 본 상대 좌표</b>의 변화다.
+                    Vector3 band = Flat(FirstVertexInWorld(coastline) - helmAt);
 
                     string bandText = float.IsNaN(band.x) ? "없음" : $"({band.x:F0},{band.z:F0})";
                     string bandMoved = "—";
@@ -123,28 +130,25 @@ namespace ProjectCargo.Combat
 
                     if (!float.IsNaN(band.x) && !float.IsInfinity(lastBand.x) && !float.IsNaN(lastBand.x))
                     {
-                        Vector3 bandStep = Flat(band - lastBand);
-                        Vector3 helmStep = Flat(helmAt - lastHelm);
-                        bandMoved = $"{bandStep.magnitude:F0}";
-                        helmMoved = $"{helmStep.magnitude:F0}";
+                        float screenStep = Flat(band - lastBand).magnitude;
+                        float helmStep = Flat(helmAt - lastHelm).magnitude;
+                        bandMoved = $"{screenStep:F1}";
+                        helmMoved = $"{helmStep:F1}";
 
-                        // <b>부호가 뒤집혔는지 여기서 갈린다.</b>
-                        // 0도면 띠가 배와 같은 쪽으로 흐르고, 180도면 반대다.
-                        if (bandStep.magnitude > 0.5f && helmStep.magnitude > 0.5f)
-                        {
-                            angle = $"{Vector3.Angle(bandStep, helmStep):F0}도";
-                        }
+                        screenTotal += screenStep;
+                        screenWorst = Mathf.Max(screenWorst, screenStep);
+                        helmTotal += helmStep;
+                        samples++;
                     }
-                    else if (!float.IsNaN(band.x))
+
+                    // 자주 찍으면 60줄이 로그를 덮는다. 다섯 초마다 한 줄.
+                    if (tick % 5 == 0)
                     {
-                        helmMoved = float.IsInfinity(lastHelm.x)
-                            ? "—" : $"{Flat(helmAt - lastHelm).magnitude:F0}";
+                        Debug.Log($"[해안탐침] {tick,2} | ({mapAt.x:F1},{mapAt.z:F1}) | " +
+                                  $"{coastline.NearestCoastMapUnits,6:F2} | {coastline.DrawnEdges,2} | " +
+                                  $"({helmAt.x:F0},{helmAt.z:F0}) | {bandText,-16} | " +
+                                  $"{bandMoved,8} | {helmMoved,6}");
                     }
-
-                    Debug.Log($"[해안탐침] {tick,2} | ({mapAt.x:F1},{mapAt.z:F1}) | " +
-                              $"{coastline.NearestCoastMapUnits,8:F2} | {coastline.DrawnEdges,2} | " +
-                              $"({helmAt.x:F0},{helmAt.z:F0}) | {bandText,-16} | " +
-                              $"{bandMoved,6} | {helmMoved,6} | {angle}");
 
                     lastBand = band;
                     lastHelm = helmAt;
@@ -156,12 +160,141 @@ namespace ProjectCargo.Combat
                     // (자동 항행은 그대로 둔다 — 실제로 도는 대로 재야 한다)
                 }
 
+                if (samples > 0)
+                {
+                    float screenAverage = screenTotal / samples;
+                    float helmAverage = helmTotal / samples;
+                    Debug.Log($"[해안탐침] ── {samples}초 요약 ──");
+                    Debug.Log($"[해안탐침] 띠의 화면상 이동 — 평균 {screenAverage:F1} m/초 / " +
+                              $"최대 {screenWorst:F1} m/초");
+                    Debug.Log($"[해안탐침] 무대 배 이동 — 평균 {helmAverage:F1} m/초");
+                    Debug.Log($"[해안탐침] 비 — 띠 / 배 = " +
+                              $"{(helmAverage > 0.01f ? screenAverage / helmAverage : float.NaN):F2}배 " +
+                              "(1.5배를 넘으면 흐르는 무늬로 보인다)");
+                }
+
+                yield return CheckAngles(voyageShip, land, coastline, stage);
                 yield return CheckFarAway(voyageShip, coastline);
                 ReportMinimapScale();
                 yield return CheckAcceleration(voyageShip, stage, accelerator);
                 ReportSpeedSources(voyageShip, stage);
 
                 Quit();
+            }
+
+            /// <summary>
+            /// <b>흐름이 어느 각도에서 오는가.</b>
+            ///
+            /// 해안과 나란히 갈 때는 0.0 m/초였다. 그런데 화면에서는 흐른다.
+            /// 그러면 흐름은 <b>수직 성분</b>에서 온다는 뜻이다 — 항로가 해안을 비껴 지날 때다.
+            ///
+            /// 배를 각도마다 <b>손으로</b> 옮긴다. 자동 항행에 맡기면 해안에 붙어 미끄러져
+            /// 언제나 나란히가 되고, 그러면 재려던 각도를 못 잰다.
+            /// 지도 배의 1x 속도(1 km/초)로 그 각도로 밀어 놓고 띠가 화면에서 얼마나 가는지 본다.
+            /// </summary>
+            private IEnumerator CheckAngles(
+                ShipController ship, LandMass land, SeaCoastline coastline, SeaStage stage)
+            {
+                Debug.Log("[해안탐침] ── 흐름이 어느 각도에서 오는가 (손으로 민다) ──");
+                Debug.Log("[해안탐침] 각도 | 시작 육지km | 띠 화면이동 m/초 | 조각 | 몇 초 만에 4km 밖");
+
+                Vector3 edgeFrom = Vector3.zero;
+                Vector3 edgeTo = Vector3.zero;
+                Vector3 outward = Vector3.forward;
+                float longest = -1f;
+
+                foreach (LandMass.Polygon polygon in land.polygons)
+                {
+                    Vector3 centre = Vector3.zero;
+                    foreach (Vector3 v in polygon.vertices) { centre += v; }
+                    centre /= Mathf.Max(1, polygon.vertices.Count);
+
+                    for (int i = 0; i < polygon.vertices.Count; i++)
+                    {
+                        Vector3 a = polygon.vertices[i];
+                        Vector3 b = polygon.vertices[(i + 1) % polygon.vertices.Count];
+                        float length = Vector3.Distance(a, b);
+                        if (length <= longest) { continue; }
+
+                        longest = length;
+                        edgeFrom = a;
+                        edgeTo = b;
+                        outward = SeaCoastline.Flatten(((a + b) * 0.5f) - centre).normalized;
+                    }
+                }
+
+                Vector3 along = SeaCoastline.Flatten(edgeTo - edgeFrom).normalized;
+                Vector3 middle = (edgeFrom + edgeTo) * 0.5f;
+
+                // <b>자동 항행을 멈춘다.</b> 안 멈추면 배가 항로로 돌아가 버려 재려던 각도를 못 잰다 —
+                // 실제로 2 km 앞에 놓았더니 1초 만에 0.5 km 로 붙어 언제나 나란히가 됐다.
+                // ShipController.Update 가 Advance 를 부르고 ApplyPosition 이 항로에서 자리를
+                // 다시 계산한다 — 옮겨 놓은 것을 매 프레임 지운다. 그래서 부품을 끈다.
+                var sailing = UnityEngine.Object.FindFirstObjectByType<SailingControl>();
+                bool sailingWas = sailing != null && sailing.enabled;
+                if (sailing != null) { sailing.enabled = false; }
+                bool shipWas = ship.enabled;
+                ship.enabled = false;
+
+                foreach (float degrees in new[] { 0f, 5f, 15f, 45f, 90f })
+                {
+                    // 해안에서 3.9 km — 그리는 한계(4 km) 바로 안쪽에서 시작한다.
+                    Vector3 at = SeaCoastline.Flatten(middle + outward * 3.9f);
+                    // 해안에서 <b>멀어지는</b> 쪽으로 민다. 가까워지면 KeepAtSea 가 끼어든다.
+                    Vector3 heading = Quaternion.AngleAxis(degrees, Vector3.up) * along;
+                    heading = (heading + outward * Mathf.Sin(degrees * Mathf.Deg2Rad)).normalized;
+                    heading = Vector3.Slerp(along, outward, degrees / 90f).normalized;
+
+                    float total = 0f;
+                    int samples = 0;
+                    int drawn = 0;
+                    float leftAt = -1f;
+                    Vector3 last = Vector3.positiveInfinity;
+
+                    for (int step = 0; step < 12; step++)
+                    {
+                        ship.transform.position =
+                            new Vector3(at.x, ship.transform.position.y, at.z);
+                        ship.transform.rotation = Quaternion.LookRotation(heading, Vector3.up);
+
+                        // 프레임을 흘려 LateUpdate 가 돌게 한다. 직접 Rebuild 를 부르면
+                        // "부르면 그려진다"만 재게 된다.
+                        for (int f = 0; f < 3; f++) { yield return null; }
+
+                        Vector3 helm = stage.helm != null
+                            ? stage.helm.transform.position : Vector3.zero;
+                        Vector3 band = Flat(FirstVertexInWorld(coastline) - helm);
+                        drawn = coastline.DrawnEdges;
+
+                        if (drawn > 0 && !float.IsInfinity(last.x) && !float.IsNaN(last.x)
+                            && !float.IsNaN(band.x))
+                        {
+                            total += Flat(band - last).magnitude;
+                            samples++;
+                        }
+
+                        if (drawn == 0 && leftAt < 0f) { leftAt = step; }
+
+                        if (step == 0 || step == 3)
+                        {
+                            Debug.Log($"[해안탐침]   {degrees:F0}도 {step}초 — 배 " +
+                                      $"({ship.transform.position.x:F1},{ship.transform.position.z:F1}) / " +
+                                      $"육지 {coastline.NearestCoastMapUnits:F2} km / 조각 {drawn} / " +
+                                      $"띠(배기준) ({band.x:F0},{band.z:F0})");
+                        }
+                        last = float.IsNaN(band.x) ? Vector3.positiveInfinity : band;
+
+                        // 1x 지도 속도로 1초치를 민다.
+                        at = SeaCoastline.Flatten(at + heading * ship.baseSpeed);
+                    }
+
+                    float perSecond = samples > 0 ? total / samples : float.NaN;
+                    Debug.Log($"[해안탐침] {degrees,3:F0}도 | {3.9f,10:F1} | {perSecond,14:F1} | " +
+                              $"{drawn,3} | {(leftAt < 0f ? "안 나감" : leftAt + "초")}");
+                }
+
+                if (sailing != null) { sailing.enabled = sailingWas; }
+                ship.enabled = shipWas;
             }
 
             /// <summary>

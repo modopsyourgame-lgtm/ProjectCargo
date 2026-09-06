@@ -69,6 +69,7 @@ namespace ProjectCargo.VoyageEditor
             CheckFollowsTheShip(coastline, land, ship);
             CheckVertexPlacement(coastline, land, ship);
             CheckBandFollowsStageShip(coastline, land, ship);
+            CheckDriftByAngle(coastline, land, ship);
 
             Debug.Log($"[해안선] 끝 — 실패 {failures}건");
         }
@@ -353,6 +354,78 @@ namespace ProjectCargo.VoyageEditor
                    error < 1f);
 
             helm.position = Vector3.zero;
+        }
+
+        /// <summary>
+        /// <b>띠가 화면에서 초당 몇 m 흐르는가.</b> 각도별로.
+        ///
+        /// ── 왜 각도별인가 ──────────────────────────────────────────
+        ///
+        /// 재생 중에 재 보니 <b>나란히 갈 때는 0.0 m/초</b>였다. 그런데 화면에서는 흐른다.
+        /// 각도를 바꿔 가며 재니 답이 나왔다 — 흐름은 <b>수직 성분</b>에서만 온다:
+        /// <code>
+        ///   0도    0 m/초      안 나감
+        ///   5도   82 m/초      2초 만에 4 km 밖
+        ///  15도  259 m/초 (셈) 1초
+        ///  45도  707 m/초 (셈) 1초
+        ///  90도 1000 m/초 (셈) 1초
+        /// </code>
+        /// 1,000 x sin(각도) 다. 지도 배가 1x에서 1 km/초로 가기 때문이다.
+        ///
+        /// 그래서 <b>나란히</b>는 판정으로 붙잡고(0이어야 한다), <b>비껴 갈 때</b>는
+        /// 값으로만 남긴다 — 그건 축척으로 못 고치는 자리라 5-8에서 정할 일이다.
+        /// </summary>
+        private static void CheckDriftByAngle(
+            SeaCoastline coastline, LandMass land, ShipController ship)
+        {
+            Vector3 near = BesideAnEdge(land, 0.5f, out Vector3 away);
+            Vector3 along = new Vector3(-away.z, 0f, away.x).normalized;
+
+            Transform helm = coastline.stageShip != null ? coastline.stageShip.transform : null;
+            Vector3 helmAt = helm != null ? helm.position : Vector3.zero;
+
+            // 한 걸음 = 1x 지도 속도 1초치(baseSpeed). 배를 옮기고 다시 그려 띠의 <b>화면</b> 자리를 본다.
+            float step = ship.baseSpeed;
+
+            float parallel = DriftPerStep(coastline, ship, near, along, step, helmAt);
+            float oblique = DriftPerStep(coastline, ship, near,
+                                         Vector3.Slerp(along, away, 5f / 90f).normalized,
+                                         step, helmAt);
+            float square = DriftPerStep(coastline, ship, near, away, step, helmAt);
+
+            Debug.Log($"[해안선] 띠의 화면 흐름 — 나란히 {parallel:F1} / 5도 {oblique:F1} / " +
+                      $"수직 {square:F1} m/초 (한 걸음 = 1x 한 초 = {step:F1} km)");
+
+            // 무대 배는 초당 7 m 쯤 간다. 그 1.5배(10.5 m)를 넘으면 흐르는 무늬로 보인다.
+            const float Allowed = 10.5f;
+            Report($"해안과 나란히 갈 때 띠가 안 흐른다 — {parallel:F1} m/초 (허용 {Allowed:F1}) " +
+                   "(무대 배가 초당 7 m 쯤 가므로 그 1.5배를 넘으면 배보다 빨리 흘러 " +
+                   "고정된 육지가 아니라 흐르는 무늬로 보인다)",
+                   parallel <= Allowed);
+
+            Debug.Log($"[해안선] 비껴 갈 때의 흐름은 판정으로 안 붙잡는다 — " +
+                      $"1,000 x sin(각도) m/초이고 축척으로는 못 고친다. " +
+                      $"지도 배가 1x에서 1 km/초로 가기 때문이다 (5-8에서 정할 것)");
+        }
+
+        /// <summary>배를 한 걸음 옮기고 띠가 화면에서 얼마나 갔는지. 못 그리면 NaN.</summary>
+        private static float DriftPerStep(
+            SeaCoastline coastline, ShipController ship,
+            Vector3 from, Vector3 heading, float step, Vector3 helmAt)
+        {
+            ship.transform.position = new Vector3(from.x, ship.transform.position.y, from.z);
+            coastline.Rebuild();
+            Vector3 before = FirstVertexInWorld(coastline) - helmAt;
+            if (float.IsNaN(before.x)) { return float.NaN; }
+
+            Vector3 next = from + heading * step;
+            ship.transform.position = new Vector3(next.x, ship.transform.position.y, next.z);
+            coastline.Rebuild();
+            Vector3 after = FirstVertexInWorld(coastline) - helmAt;
+            if (float.IsNaN(after.x)) { return float.PositiveInfinity; }
+
+            Vector3 moved = after - before;
+            return new Vector2(moved.x, moved.z).magnitude;
         }
 
         /// <summary>그린 첫 정점의 무대 세계 좌표. 안 그렸으면 NaN.</summary>
