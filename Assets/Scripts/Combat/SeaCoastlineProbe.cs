@@ -27,6 +27,14 @@ namespace ProjectCargo.Combat
     ///   띠가 흘러가는 속도와 방향 (배 속도와 같은가 다른가 반대인가)
     ///   재질의 셰이더와 색 (Unlit 인가, 색이 무엇으로 들어가 있는가)
     ///
+    /// ── SeaCoastlineLiveCheck 와 무엇이 다른가 ─────────────────────
+    ///
+    /// 여기는 <b>원인을 찾는</b> 자다 — 값을 찍기만 하고 판정하지 않는다.
+    /// 무엇이 변하는지 모를 때 전수로 찍어 보는 데 쓴다. 다 찾고 나면 지워도 되는 자리다.
+    ///
+    /// 저쪽은 <b>고친 것을 붙잡는</b> 자다 — 판정을 내고 도장을 찍고, <b>뷰포트 좌표</b>까지 본다.
+    /// 여기는 카메라 좌표까지만 본다. 화각·투영이 끼어드는 마지막 한 걸음은 저쪽에만 있다.
+    ///
     /// 환경변수 VOYAGE_COAST_PROBE=1 일 때만 동작한다.
     /// </summary>
     [PlayModeCheck("VOYAGE_COAST_PROBE")]
@@ -36,7 +44,7 @@ namespace ProjectCargo.Combat
         public const string Flag = "VOYAGE_COAST_PROBE";
 
         private const float TimeoutSeconds = 30f;
-        private const int Ticks = 20;
+        private const int Ticks = 3;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Bootstrap()
@@ -173,6 +181,8 @@ namespace ProjectCargo.Combat
                               "(1.5배를 넘으면 흐르는 무늬로 보인다)");
                 }
 
+                yield return ProveStopCause(voyageShip, land, coastline, stage);
+                yield return CheckWhileStopped(voyageShip, land, coastline, stage);
                 yield return CheckAngles(voyageShip, land, coastline, stage);
                 yield return CheckFarAway(voyageShip, coastline);
                 ReportMinimapScale();
@@ -180,6 +190,212 @@ namespace ProjectCargo.Combat
                 ReportSpeedSources(voyageShip, stage);
 
                 Quit();
+            }
+
+            /// <summary>
+            /// <b>"무대만 0인데 지도는 1 km/초로 달렸다"가 정말 원인이었는지 값으로 본다.</b>
+            ///
+            /// ShipController 주석이 그렇게 <b>단정</b>하는데 측정 기록이 없다.
+            /// 셋을 잰다 —
+            ///   ⓐ 배를 세우면 지도 배가 정말 멈추는가
+            ///   ⓑ 고치기 전에는 얼마로 달렸는가 (IsHelmStopped 를 잠깐 무력화해서)
+            ///   ⓒ 그 상태에서 띠가 실제로 멈추는가 / 돌아오는가
+            ///
+            /// ⓑ가 원인 증명이다. 끄면 증상이 돌아오고 켜면 사라져야 원인이다.
+            /// 안 돌아오면 그 주석은 틀린 것이고, 진짜 원인은 다른 데 있다.
+            /// </summary>
+            private IEnumerator ProveStopCause(
+                ShipController ship, LandMass land, SeaCoastline coastline, SeaStage stage)
+            {
+                Debug.Log("[해안탐침] ── 정지 원인을 껐다 켜서 확인한다 ──");
+
+                PlaceNearCoast(ship, land, coastline);
+                for (int f = 0; f < 5; f++) { yield return null; }
+
+                CombatShipController helm = stage.helm;
+                if (helm == null)
+                {
+                    Debug.LogError("[해안탐침] 무대 배가 없다 — 정지 원인을 못 잰다");
+                    yield break;
+                }
+
+                // ── 켠 상태: 무대 배를 세운다 ──
+                helm.ChangeSpeedStage(-helm.SpeedStage);
+                helm.SetSpeedDirect(0f);
+                for (int f = 0; f < 5; f++) { yield return null; }
+
+                yield return Sample("고침 뒤 (IsHelmStopped 켜짐)", ship, helm, coastline, stage);
+
+                // ── 끈 상태: 옛 규칙을 흉내 낸다 ──
+                //
+                // IsHelmStopped 는 private 이라 못 끈다. 대신 <b>그 조건을 깨뜨린다</b> —
+                // 무대 배의 목표 속도를 양수로 두면 CurrentSpeed 는 0이어도
+                // TargetSpeed > 0 이라 IsHelmStopped 가 false 가 된다.
+                // 그게 곧 고치기 전 상태다: 무대는 0 m/초인데 지도는 계속 달린다.
+                helm.SetSpeedDirect(0f);
+                helm.ChangeSpeedStage(4);
+                for (int f = 0; f < 2; f++) { yield return null; }
+                helm.SetSpeedDirect(0f);
+
+                yield return Sample("고치기 전 흉내 (무대 0 m/초 · 목표 > 0)",
+                                    ship, helm, coastline, stage);
+
+                helm.ResetToCruise();
+            }
+
+            /// <summary>
+            /// 30프레임 동안 지도 배·무대 배·띠가 얼마나 가는지. 한 상태를 재는 자.
+            /// </summary>
+            private IEnumerator Sample(
+                string label, ShipController ship, CombatShipController helm,
+                SeaCoastline coastline, SeaStage stage)
+            {
+                Vector3 mapFrom = ship.transform.position;
+                Vector3 helmFrom = helm.transform.position;
+                Vector3 bandFrom = FirstVertexInWorld(coastline) - helm.transform.position;
+                float seconds = 0f;
+
+                for (int f = 0; f < 30; f++)
+                {
+                    seconds += Time.deltaTime;
+                    yield return null;
+                }
+
+                Vector3 bandTo = FirstVertexInWorld(coastline) - helm.transform.position;
+                float mapMoved = Flat(ship.transform.position - mapFrom).magnitude;
+                float helmMoved = Flat(helm.transform.position - helmFrom).magnitude;
+                float bandMoved = float.IsNaN(bandFrom.x) || float.IsNaN(bandTo.x)
+                    ? float.NaN : Flat(bandTo - bandFrom).magnitude;
+
+                Debug.Log($"[해안탐침] {label}");
+                Debug.Log($"[해안탐침]   {seconds:F2}초 동안 — 지도 배 {mapMoved * 1000f:F1} m " +
+                          $"({mapMoved / Mathf.Max(0.0001f, seconds) * 1000f:F0} m/초) / " +
+                          $"무대 배 {helmMoved:F2} m / 띠(화면) {bandMoved:F1} m");
+                Debug.Log($"[해안탐침]   지도 선속 {ship.CruiseSpeed:F3} unit/초 / " +
+                          $"지도 이동속도 {ship.CurrentSpeed:F3} / " +
+                          $"무대 선속 {helm.CurrentSpeed:F2} m/초 / 목표 {helm.TargetSpeed:F2} m/초 / " +
+                          $"육지 {coastline.NearestCoastMapUnits:F3} km");
+            }
+
+            /// <summary>
+            /// <b>배를 세우고 매 프레임 전수로 찍는다.</b>
+            ///
+            /// 지도 배가 안 움직이면 지도 오프셋도 안 변하니 띠는 멈춰야 한다.
+            /// 그런데 화면에서는 움직인다 — 그러면 원인은 지도 쪽이 아니다.
+            /// 무엇이 변하는지 <b>전부</b> 찍어서 찾는다. 후보를 미리 정하지 않는다.
+            /// </summary>
+            private IEnumerator CheckWhileStopped(
+                ShipController ship, LandMass land, SeaCoastline coastline, SeaStage stage)
+            {
+                Debug.Log("[해안탐침] ── 배를 세우고 매 프레임 (원인 찾기) ──");
+
+                Vector3 near = PlaceNearCoast(ship, land, coastline);
+                ship.IsPaused = true;
+
+                var rig = UnityEngine.Object.FindFirstObjectByType<CombatCameraRig>(
+                    FindObjectsInactive.Include);
+                Camera camera = rig != null ? rig.GetComponentInChildren<Camera>(true) : null;
+
+                // 부모 사슬을 한 번 통째로 찍는다. 중간에 움직이는 것이 끼어 있으면 여기서 보인다.
+                var chain = new System.Text.StringBuilder();
+                for (Transform at = coastline.transform; at != null; at = at.parent)
+                {
+                    chain.Insert(0, $"{at.name}{at.position} <- ");
+                }
+
+                Debug.Log($"[해안탐침] 띠 부모 사슬 — {chain}");
+                Debug.Log($"[해안탐침] 카메라 — {(camera != null ? camera.name : "없음")} / " +
+                          $"리그 {(rig != null ? rig.name : "없음")}");
+
+                Debug.Log("[해안탐침] 프레임 | 지도배 | 무대배 | 무대배각 | 카메라 | 카메라각 | " +
+                          "홀더 | 띠정점 | 최근접점 | 육지km");
+
+                for (int frame = 0; frame < 12; frame++)
+                {
+                    yield return null;
+
+                    Vector3 helmAt = stage.helm != null
+                        ? stage.helm.transform.position : Vector3.zero;
+                    float helmYaw = stage.helm != null
+                        ? stage.helm.transform.eulerAngles.y : 0f;
+                    Vector3 cameraAt = camera != null ? camera.transform.position : Vector3.zero;
+                    float cameraYaw = camera != null ? camera.transform.eulerAngles.y : 0f;
+                    Vector3 vertex = FirstVertexInWorld(coastline);
+                    Vector3 closest = NearestCoastPoint(land, ship.transform.position);
+
+                    Debug.Log($"[해안탐침] {frame,2} | " +
+                              $"({ship.transform.position.x:F2},{ship.transform.position.z:F2}) | " +
+                              $"({helmAt.x:F1},{helmAt.z:F1}) | {helmYaw,6:F1} | " +
+                              $"({cameraAt.x:F1},{cameraAt.z:F1}) | {cameraYaw,6:F1} | " +
+                              $"({coastline.transform.position.x:F1},{coastline.transform.position.z:F1}) | " +
+                              $"({vertex.x:F1},{vertex.z:F1}) | " +
+                              $"({closest.x:F2},{closest.z:F2}) | " +
+                              $"{coastline.NearestCoastMapUnits:F3}");
+                }
+
+                // <b>카메라 기준</b>으로도 본다. 눈에 보이는 것은 이쪽이다.
+                Debug.Log("[해안탐침] ── 같은 12프레임을 카메라 기준으로 ──");
+                Vector3 lastSeen = Vector3.positiveInfinity;
+                float seenTotal = 0f;
+                int seenSamples = 0;
+
+                for (int frame = 0; frame < 12; frame++)
+                {
+                    yield return null;
+
+                    Vector3 vertex = FirstVertexInWorld(coastline);
+                    if (float.IsNaN(vertex.x) || camera == null) { continue; }
+
+                    // 카메라 좌표계로 옮긴다 — 화면에서 어디에 보이는지.
+                    Vector3 seen = camera.transform.InverseTransformPoint(vertex);
+                    if (!float.IsInfinity(lastSeen.x))
+                    {
+                        float moved = (seen - lastSeen).magnitude;
+                        seenTotal += moved;
+                        seenSamples++;
+                        Debug.Log($"[해안탐침] {frame,2} | 카메라 기준 ({seen.x:F1},{seen.z:F1}) / " +
+                                  $"한 프레임에 {moved:F2} m / dt {Time.deltaTime * 1000f:F0} ms");
+                    }
+
+                    lastSeen = seen;
+                }
+
+                if (seenSamples > 0)
+                {
+                    Debug.Log($"[해안탐침] 배가 <b>정지</b>인데 띠가 카메라 기준으로 " +
+                              $"한 프레임에 평균 {seenTotal / seenSamples:F2} m 움직인다");
+                }
+
+                ship.IsPaused = false;
+            }
+
+            /// <summary>가장 가까운 육지 위의 점. 띠가 그쪽을 가리키는지 보려고.</summary>
+            private static Vector3 NearestCoastPoint(LandMass land, Vector3 shipAt)
+            {
+                Vector3 best = Vector3.zero;
+                float nearest = float.PositiveInfinity;
+                Vector3 flat = SeaCoastline.Flatten(shipAt);
+
+                foreach (LandMass.Polygon polygon in land.polygons)
+                {
+                    for (int i = 0; i < polygon.vertices.Count; i++)
+                    {
+                        Vector3 from = SeaCoastline.Flatten(polygon.vertices[i]);
+                        Vector3 to = SeaCoastline.Flatten(
+                            polygon.vertices[(i + 1) % polygon.vertices.Count]);
+
+                        Vector3 span = to - from;
+                        float length2 = span.sqrMagnitude;
+                        float t = length2 <= 1e-9f
+                            ? 0f : Mathf.Clamp01(Vector3.Dot(flat - from, span) / length2);
+                        Vector3 point = from + span * t;
+                        float distance = Vector3.Distance(flat, point);
+
+                        if (distance < nearest) { nearest = distance; best = point; }
+                    }
+                }
+
+                return best;
             }
 
             /// <summary>
@@ -449,7 +665,7 @@ namespace ProjectCargo.Combat
             /// 가까워지는 쪽으로 두면 육지에 처박혀 미끄러지기 시작하고, 그러면 재는 것이
             /// "해안선이 어떻게 보이는가"가 아니라 "미끄러짐이 어떻게 도는가"가 된다.
             /// </summary>
-            private static void PlaceNearCoast(
+            private static Vector3 PlaceNearCoast(
                 ShipController ship, LandMass land, SeaCoastline coastline)
             {
                 Vector3 best = Vector3.zero;
@@ -486,6 +702,7 @@ namespace ProjectCargo.Combat
                           $"바깥으로 2 km / 자리 ({at.x:F1},{at.z:F1}) / " +
                           $"육지 안 {land.Contains(at)} / 가장 가까운 육지 {coastline.NearestCoastMapUnits:F2} km / " +
                           $"조각 {coastline.DrawnEdges}개");
+                return at;
             }
 
             /// <summary>재질이 무엇인지. Unlit 인가, 색이 실제로 무엇으로 들어가 있는가.</summary>

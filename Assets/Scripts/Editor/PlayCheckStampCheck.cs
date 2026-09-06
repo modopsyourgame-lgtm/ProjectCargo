@@ -34,6 +34,7 @@ namespace ProjectCargo.VoyageEditor
         {
             (typeof(ContractChainCheck), ContractChainCheck.WatchedFiles),
             (typeof(StormRouteEditCheck), StormRouteEditCheck.WatchedFiles),
+            (typeof(SeaCoastlineLiveRunner), SeaCoastlineLiveRunner.WatchedFiles),
         };
 
         private static int failures;

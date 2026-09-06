@@ -44,7 +44,10 @@ namespace ProjectCargo.VoyageEditor
 
             // 에디터에서는 SeaStageLoader가 돌지 않아 조타 연결이 비어 있다.
             ship.helm = helm;
+            // Start도 안 돈다. 초기 속도 0인 조타를 연결하면 이동 검사가 정지 상태를 잰다.
+            helm.ResetToCruise();
 
+            CheckStoppedMotion(ship, helm, accelerator);
             CheckProgressRegression(ship, route);
             CheckGoManual(ship, route, sailing, accelerator);
             CheckManualRoundTrip(ship, route, sailing, scheduler,
@@ -64,6 +67,99 @@ namespace ProjectCargo.VoyageEditor
         private static void Report(string message, bool passed)
         {
             Verdict.Say(Tag, message, passed);
+        }
+
+        /// <summary>정지 명령은 두 배를 함께 멈추고, 재출발하면 기존 지도 순항 속도로 돌아간다.</summary>
+        private static void CheckStoppedMotion(
+            ShipController ship, CombatShipController helm, TimeAccelerator accelerator)
+        {
+            int savedStep = accelerator.CurrentIndex;
+            Quaternion savedHeading = helm.transform.rotation;
+
+            foreach (bool manual in new[] { false, true })
+            {
+                string mode = manual ? "수동" : "자동";
+                helm.ResetToCruise();
+                ship.ResetToStart();
+                ship.SetManual(manual);
+                helm.transform.rotation = ship.transform.rotation;
+                accelerator.SelectStep(0);
+
+                // 실제로 움직였는지 먼저 본다. 부품을 꺼 놓고 정지만 통과하면 안 된다.
+                Vector3 beforeMoving = ship.transform.position;
+                ship.Advance(1f);
+                float moved = Vector3.Distance(beforeMoving, ship.transform.position);
+                Report($"{mode} 정지 시험 전 실제 이동 — {moved:F3} km",
+                       moved > 0.01f);
+
+                bool cruisingUnchanged = true;
+                foreach (float fraction in new[] { 1f, 0.25f })
+                {
+                    helm.SetSpeedDirect(helm.maxSpeed * fraction);
+                    for (int step = 0; step < accelerator.steps.Length; step++)
+                    {
+                        accelerator.SelectStep(step);
+                        cruisingUnchanged &= Mathf.Approximately(ship.CruiseSpeed, ship.baseSpeed)
+                            && Mathf.Approximately(ship.CurrentSpeed,
+                                ship.baseSpeed * accelerator.Multiplier);
+                    }
+                }
+
+                Report($"{mode} 양의 선속에서는 지도 순항·1x~8x 배속을 유지한다",
+                       cruisingUnchanged);
+
+                accelerator.SelectStep(0);
+                helm.ChangeSpeedStage(-helm.SpeedStage);
+                helm.SetSpeedDirect(0f);
+                helm.SetRudderInput(manual ? 0f : 1f);
+                helm.AdvanceRudder(helm.rudderTravelSeconds);
+
+                Vector3 mapAt = ship.transform.position;
+                Quaternion mapHeading = ship.transform.rotation;
+                Vector3 stageAt = helm.transform.position;
+                Quaternion stageHeading = helm.transform.rotation;
+                float sailedAt = ship.TotalSailedDistance;
+                bool reportsStopped = ship.CruiseSpeed == 0f && ship.CurrentSpeed == 0f;
+                float worstMap = 0f;
+                float worstStage = 0f;
+                float worstTurn = 0f;
+
+                for (int frame = 0; frame < 30 * 60; frame++)
+                {
+                    ship.Advance(FixedStep);
+                    helm.Advance(FixedStep);
+                    worstMap = Mathf.Max(worstMap, Vector3.Distance(mapAt, ship.transform.position));
+                    worstStage = Mathf.Max(worstStage, Vector3.Distance(stageAt, helm.transform.position));
+                    worstTurn = Mathf.Max(worstTurn,
+                        Quaternion.Angle(mapHeading, ship.transform.rotation),
+                        Quaternion.Angle(stageHeading, helm.transform.rotation));
+                }
+
+                Report($"{mode} 정지 30초 — 지도 {worstMap:F6} km / 무대 {worstStage:F6} m / " +
+                       $"회전 {worstTurn:F6}도 / 두 속도 0 {reportsStopped}",
+                       reportsStopped && worstMap == 0f && worstStage == 0f && worstTurn < 0.001f
+                       && ship.TotalSailedDistance == sailedAt);
+
+                helm.ResetToCruise();
+                Vector3 beforeResume = ship.transform.position;
+                ship.Advance(1f);
+                float resumed = Vector3.Distance(beforeResume, ship.transform.position);
+                Report($"{mode} 재출발 — 실제 {resumed:F3} km 이동 / 지도 선속 {ship.CruiseSpeed:F1}",
+                       resumed > 0.01f && Mathf.Approximately(ship.CruiseSpeed, ship.baseSpeed));
+
+                ship.IsPaused = true;
+                Vector3 beforePause = ship.transform.position;
+                ship.Advance(1f);
+                Report($"{mode} 일시정지 — 지도 이동과 두 속도 표시가 모두 0",
+                       ship.transform.position == beforePause
+                       && ship.CruiseSpeed == 0f && ship.CurrentSpeed == 0f);
+                ship.IsPaused = false;
+            }
+
+            helm.ResetToCruise();
+            helm.transform.rotation = savedHeading;
+            ship.ResetToStart();
+            accelerator.SelectStep(savedStep);
         }
 
         /// <summary>

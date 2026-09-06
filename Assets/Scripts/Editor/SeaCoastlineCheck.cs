@@ -70,6 +70,8 @@ namespace ProjectCargo.VoyageEditor
             CheckVertexPlacement(coastline, land, ship);
             CheckBandFollowsStageShip(coastline, land, ship);
             CheckDriftByAngle(coastline, land, ship);
+            CheckAxesAgree(coastline, land, ship);
+            CheckStillMeansStill(coastline, land, ship);
 
             Debug.Log($"[해안선] 끝 — 실패 {failures}건");
         }
@@ -426,6 +428,143 @@ namespace ProjectCargo.VoyageEditor
 
             Vector3 moved = after - before;
             return new Vector2(moved.x, moved.z).magnitude;
+        }
+
+        /// <summary>
+        /// <b>띠가 실제 해안 쪽을 가리키는가.</b> 지도 축과 무대 축이 같은 방향인가.
+        ///
+        /// 부호가 하나만 뒤집혀도 띠는 <b>반대편</b>에 그려진다. 거리는 맞으므로
+        /// 지금까지의 판정(거리·조각 수)은 전부 통과한다 — 눈으로만 틀린 자리다.
+        ///
+        /// 지도에서 배→최근접점 벡터를 크기의 자로 옮긴 것이, 무대에서 배→띠 벡터와
+        /// 같은 방향·같은 크기여야 한다.
+        /// </summary>
+        private static void CheckAxesAgree(
+            SeaCoastline coastline, LandMass land, ShipController ship)
+        {
+            Vector3 near = BesideAnEdge(land, 2f, out Vector3 _);
+            ship.transform.position = new Vector3(near.x, ship.transform.position.y, near.z);
+            coastline.Rebuild();
+
+            Mesh mesh = coastline.coastFilter != null ? coastline.coastFilter.sharedMesh : null;
+            if (mesh == null || mesh.vertexCount == 0)
+            {
+                Report("띠가 해안 쪽을 가리킨다 — 그린 것이 없다", false);
+                return;
+            }
+
+            // 지도 쪽: 배에서 가장 가까운 해안 점까지의 벡터.
+            Vector3 shipAt = SeaCoastline.Flatten(ship.transform.position);
+            Vector3 toCoast = SeaCoastline.Flatten(NearestCoastPoint(land, shipAt) - shipAt);
+
+            // 무대 쪽: 배(=홀더)에서 띠까지의 <b>수직</b> 벡터. 정점 쌍이 만드는 선분에 내린 발.
+            Vector3[] corners = mesh.vertices;
+            Vector3 foot = Vector3.zero;
+            float nearest = float.PositiveInfinity;
+            for (int i = 0; i < corners.Length; i++)
+            {
+                for (int j = i + 1; j < corners.Length; j++)
+                {
+                    Vector3 point = ClosestOnSegment(Vector3.zero, corners[i], corners[j]);
+                    float distance = point.magnitude;
+                    if (distance < nearest) { nearest = distance; foot = point; }
+                }
+            }
+
+            Vector3 expected = toCoast * MapToStage.MetresPerMapUnit;
+            float angle = Vector3.Angle(
+                new Vector3(expected.x, 0f, expected.z), new Vector3(foot.x, 0f, foot.z));
+            float sizeGap = Mathf.Abs(foot.magnitude - expected.magnitude);
+
+            Debug.Log($"[해안선] 축 대응 — 지도 배→해안 ({toCoast.x:F3},{toCoast.z:F3}) km " +
+                      $"= 무대 기대 ({expected.x:F0},{expected.z:F0}) m / " +
+                      $"실제 띠 ({foot.x:F0},{foot.z:F0}) m");
+
+            // 띠 두께의 절반(12 m)만큼은 어긋난다 — 띠는 선이 아니라 사각형이라 안쪽 변을 잰다.
+            Report($"띠가 실제 해안 쪽을 가리킨다 — 방향 차 {angle:F1}도 / " +
+                   $"거리 차 {sizeGap:F1} m (띠 두께의 절반 {coastline.lineWidth * 0.5f:F0} m 만큼은 어긋난다. " +
+                   "부호가 하나만 뒤집혀도 띠는 반대편에 그려지는데 거리는 맞아서 " +
+                   "다른 판정은 전부 통과한다)",
+                   angle < 1f && sizeGap <= coastline.lineWidth);
+        }
+
+        /// <summary>선분 위에서 점에 가장 가까운 자리.</summary>
+        private static Vector3 ClosestOnSegment(Vector3 point, Vector3 from, Vector3 to)
+        {
+            Vector3 span = to - from;
+            float length2 = span.sqrMagnitude;
+            if (length2 <= 1e-9f) { return from; }
+
+            float t = Mathf.Clamp01(Vector3.Dot(point - from, span) / length2);
+            return from + span * t;
+        }
+
+        /// <summary>가장 가까운 육지 위의 점.</summary>
+        private static Vector3 NearestCoastPoint(LandMass land, Vector3 shipAt)
+        {
+            Vector3 best = Vector3.zero;
+            float nearest = float.PositiveInfinity;
+
+            foreach (LandMass.Polygon polygon in land.polygons)
+            {
+                for (int i = 0; i < polygon.vertices.Count; i++)
+                {
+                    Vector3 point = ClosestOnSegment(
+                        shipAt,
+                        SeaCoastline.Flatten(polygon.vertices[i]),
+                        SeaCoastline.Flatten(polygon.vertices[(i + 1) % polygon.vertices.Count]));
+
+                    float distance = Vector3.Distance(shipAt, point);
+                    if (distance < nearest) { nearest = distance; best = point; }
+                }
+            }
+
+            return best;
+        }
+
+        /// <summary>
+        /// <b>배가 안 움직이면 띠도 안 움직인다.</b>
+        ///
+        /// 화면에서 "배 속도가 0인데 띠가 움직인다"가 나왔던 자리다.
+        /// 원인은 지도 배가 안 멈춘 것이었고(무대만 0 m/초였다), 그건 ShipController 쪽에서 막았다.
+        /// 여기서는 <b>그리는 쪽</b>을 붙잡는다 — 같은 지도 자리에서 두 번 그리면 같아야 한다.
+        ///
+        /// 무대 배가 걷는 몫은 홀더가 따라가므로 화면에서는 안 움직인다.
+        /// 그래서 무대 배도 함께 옮겨 놓고 <b>배 기준</b>으로 잰다.
+        /// </summary>
+        private static void CheckStillMeansStill(
+            SeaCoastline coastline, LandMass land, ShipController ship)
+        {
+            Vector3 near = BesideAnEdge(land, 0.5f, out Vector3 _);
+            ship.transform.position = new Vector3(near.x, ship.transform.position.y, near.z);
+
+            Transform helm = coastline.stageShip != null ? coastline.stageShip.transform : null;
+            if (helm == null)
+            {
+                Report("배가 안 움직이면 띠도 안 움직인다 — 무대 배가 없다", false);
+                return;
+            }
+
+            helm.position = Vector3.zero;
+            coastline.Rebuild();
+            Vector3 before = FirstVertexInWorld(coastline) - helm.position;
+
+            // 지도 배는 그대로 두고 무대 배만 걷게 한다. 화면(배 기준)에서는 안 움직여야 한다.
+            helm.position = new Vector3(140f, 0f, 90f);
+            coastline.Rebuild();
+            Vector3 after = FirstVertexInWorld(coastline) - helm.position;
+
+            float moved = new Vector2(after.x - before.x, after.z - before.z).magnitude;
+
+            Debug.Log($"[해안선] 지도 배 정지 — 무대 배만 {helm.position.magnitude:F0} m 걸었을 때 " +
+                      $"띠가 배 기준으로 {moved:F3} m");
+
+            Report($"지도 배가 안 움직이면 띠도 화면에서 안 움직인다 — {moved:F3} m " +
+                   "(무대 배가 걸어도 홀더가 따라가므로 배 기준으로는 그대로여야 한다. " +
+                   "화면에서 \"배 속도가 0인데 띠가 흐른다\"가 나왔던 자리다)",
+                   moved < 0.01f);
+
+            helm.position = Vector3.zero;
         }
 
         /// <summary>그린 첫 정점의 무대 세계 좌표. 안 그렸으면 NaN.</summary>

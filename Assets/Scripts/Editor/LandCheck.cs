@@ -609,6 +609,8 @@ namespace ProjectCargo.VoyageEditor
             }
 
             ship.helm = helm;
+            // 재생 밖에서는 Start가 속도를 초기화하지 않는다. 정지한 채 관통 0회를 세지 않는다.
+            helm?.ResetToCruise();
 
             // 육지를 가로지르는 항로를 일부러 세운다. 셋 다 이 위에서 시험한다.
             PortMarker savedOrigin = route.origin;
@@ -627,9 +629,12 @@ namespace ProjectCargo.VoyageEditor
 
             // ② 자동 항행.
             int autoInside = 0;
+            float autoMoved = 0f;
             for (int i = 0; i < 30000 && !ship.IsDocked; i++)
             {
+                Vector3 before = ship.transform.position;
                 ship.Advance(0.1f);
+                autoMoved += Vector3.Distance(before, ship.transform.position);
                 if (land.DepthAt(ship.transform.position) >= 0f) { autoInside++; }
             }
 
@@ -649,9 +654,12 @@ namespace ProjectCargo.VoyageEditor
             }
 
             int manualInside = 0;
+            float manualMoved = 0f;
             for (int i = 0; i < 20000; i++)
             {
+                Vector3 before = ship.transform.position;
                 ship.Advance(0.1f);
+                manualMoved += Vector3.Distance(before, ship.transform.position);
                 if (land.DepthAt(ship.transform.position) >= 0f) { manualInside++; }
             }
 
@@ -659,12 +667,12 @@ namespace ProjectCargo.VoyageEditor
                    "(항로가 육지를 가로지르면 배가 육지 한가운데로 순간이동한다)",
                    placed < 0f);
 
-            Report($"② 자동 항행이 육지를 지킨다 — 육지 안에 든 걸음 {autoInside}개 " +
+            Report($"② 자동 항행이 육지를 지킨다 — 실제 {autoMoved:F1} km 이동 / 육지 안에 든 걸음 {autoInside}개 " +
                    "(수동만 막으면 여기가 뚫린다. 실제로 뚫려 있었다)",
-                   autoInside == 0);
+                   autoMoved > 0.01f && autoInside == 0);
 
-            Report($"③ 수동 조타가 육지를 지킨다 — 육지 안에 든 걸음 {manualInside}개",
-                   manualInside == 0);
+            Report($"③ 수동 조타가 육지를 지킨다 — 실제 {manualMoved:F1} km 이동 / 육지 안에 든 걸음 {manualInside}개",
+                   manualMoved > 0.01f && manualInside == 0);
 
             route.origin = savedOrigin;
             route.destination = savedDestination;

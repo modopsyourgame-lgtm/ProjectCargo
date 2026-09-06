@@ -152,19 +152,23 @@ namespace ProjectCargo.Voyage
             : Mathf.Max(0f, route.Distance - TraveledDistance);
 
         /// <summary>
-        /// 배가 물을 가르는 속도(unit/초). 배속과 무관하다. 정박하면 0.
+        /// 배가 물을 가르는 속도(unit/초). 배속과 무관하다. 정박·일시정지·조타 정지이면 0.
         ///
         /// 시간 가속은 시간이 빨리 흐르는 것이지 배가 빨라지는 게 아니다.
         /// 8x에서 "8.0 unit/s"라고 적으면 배가 여덟 배 빨라진 것처럼 읽힌다 —
         /// 빨라진 것은 시계이고, 그건 배속 표시(8x)가 이미 말하고 있다.
         /// </summary>
-        public float CruiseSpeed => IsDocked ? 0f : baseSpeed;
+        public float CruiseSpeed => IsDocked || IsPaused || IsHelmStopped ? 0f : baseSpeed;
 
         /// <summary>
-        /// 배속이 반영된 지도 위 이동 속도(unit/초). 정박하면 0.
+        /// 배속이 반영된 지도 위 이동 속도(unit/초). 정지 조건은 선속과 같다.
         /// 남은 시간처럼 "실제로 얼마나 기다리는가"를 셀 때만 쓴다.
         /// </summary>
-        public float CurrentSpeed => IsDocked ? 0f : baseSpeed * Multiplier;
+        public float CurrentSpeed => CruiseSpeed * Multiplier;
+
+        // 정지 명령 뒤 감속이 끝났을 때만 지도도 멈춘다. 양의 순항 속도와 배속은 유지한다.
+        // 무대만 0 m/s인데 지도는 1 km/s로 계속 움직여 해안선이 흐르던 원인이었다.
+        private bool IsHelmStopped => helm != null && helm.CurrentSpeed <= 0f && helm.TargetSpeed <= 0f;
 
         /// <summary>현재 배속을 유지했을 때 도착까지 남은 실시간 초. 정박했으면 0.</summary>
         public float EstimatedSecondsRemaining
@@ -228,8 +232,25 @@ namespace ProjectCargo.Voyage
                 return;
             }
 
-            float step = baseSpeed * Multiplier * deltaTime;
+            float step = CurrentSpeed * deltaTime;
             ElapsedVoyageTime += deltaTime;
+
+            if (step <= 0f)
+            {
+                if (helm != null)
+                {
+                    helm.HeadingDrivenExternally = !IsManual;
+                    if (!IsManual)
+                    {
+                        // 정지 중 항로를 겨누며 제자리 선회하면 카메라와 해안선도 돌아 보인다.
+                        // 자동 조타는 타를 중앙으로 돌리되 뱃머리를 돌리지 않는다.
+                        helm.SetRudderInput(0f);
+                        helm.AdvanceRudder(deltaTime * Multiplier);
+                    }
+                }
+
+                return;
+            }
 
             // ── 두 거리를 가른다 ────────────────────────────────────────
             //
