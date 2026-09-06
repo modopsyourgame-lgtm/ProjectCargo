@@ -34,8 +34,10 @@ namespace ProjectCargo.VoyageEditor
         private const string FontAssetPath = FontFolder + "/NanumGothic SDF.asset";
 
         // ── 색 (명세 지정) ──────────────────────────────────────────────
-        private const string SeaHex = "#0E2A47";
-        private const string BackgroundHex = "#081A2E";
+        // 보이기용 값은 VoyagePalette 에 있다 — 이 파일은 균형 도장이 보는 명단에 들어 있어
+        // 색 하나를 고쳐도 도장이 깨지기 때문이다. 이유는 그쪽 주석에.
+        private const string SeaHex = VoyagePalette.SeaHex;
+        private const string BackgroundHex = VoyagePalette.BackgroundHex;
         private const string PortHex = "#FFA23A";
         private const string ShipHex = "#F2F2F2";
         private const string RemainingHex = "#FFFFFF";
@@ -394,8 +396,8 @@ namespace ProjectCargo.VoyageEditor
 
         // 바다(#0E2A47)보다 밝고 따뜻한 쪽으로 잡되, 위에 얹히는 것들이 다 읽혀야 한다 —
         // 붉은 구역·회청 폭풍·흰 항로·흰 항구가 전부 이 위에 온다. 불투명이라 바다를 가린다.
-        private const string LandHex = "#2C3A4A";
-        private const string LandEdgeHex = "#465A6E";
+        private const string LandHex = VoyagePalette.LandHex;
+        private const string LandEdgeHex = VoyagePalette.LandEdgeHex;
 
         // 폭풍의 길이는 항로가 구역 안을 얼마나 지나느냐로 정해진다.
         // 직진으로 지날 때(669 km)가 바다 무대 382 m에 해당한다 — 최선 조작으로 90초쯤이다.
@@ -450,7 +452,7 @@ namespace ProjectCargo.VoyageEditor
         // "이 원의 이만큼이 육지에 먹혔다"가 화면에서 보인다 — 값으로만 알면 안 된다.
         private const float LandHeight = 0.005f * VisualScale;                    // 0.105
         private const float LandEdgeHeight = 0.008f * VisualScale;                // 0.168
-        private const float LandEdgeWidth = 0.15f * VisualScale;                  // 3.14
+        private const float LandEdgeWidth = VoyagePalette.LandEdgeWidth;          // 3.14 (= 0.15 x VisualScale)
         private const float DangerZoneHeight = 0.02f * VisualScale;               // 0.42
         private const float StormZoneHeight = 0.03f * VisualScale;                // 0.63
         private const float RouteHeight = 0.05f * VisualScale;                    // 1.05
