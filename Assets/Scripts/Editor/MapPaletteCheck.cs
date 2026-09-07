@@ -1,4 +1,7 @@
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -21,6 +24,20 @@ namespace ProjectCargo.VoyageEditor
     /// 씬을 열어 렌더러가 잡은 재질 객체를 적어 두고, 메뉴를 <b>실제로 누른</b> 뒤,
     /// 같은 객체를 여전히 잡고 있는지 · 그 객체의 색이 새 색인지 · 빈 칸이 생겼는지를 센다.
     /// 파일 쪽(셰이더·색·GUID)도 보되, 그건 누르기 전과 뒤 두 번 본다.
+    ///
+    /// ── 시험색을 먼저 끼운다 (2026-09-07 둘째 구멍) ──────────────
+    ///
+    /// 처음 판은 "렌더러 색이 팔레트다"를 봤는데, 파일 색이 <b>이미</b> 팔레트였다.
+    /// 그래서 색이 한 번도 안 흘러가도 통과였다 — 바뀌지 않은 값을 "바뀌었다"로 읽은 것이다.
+    /// 지금은 팔레트에 없는 시험색을 먼저 끼워 렌더러가 그 색이 되는지 보고, 그다음 팔레트로 되돌린다.
+    /// 두 번 다 바뀌어야 통과다. 직전 실행이 시험색 단계에서 죽어 파일이 이미 시험색이면
+    /// 다른 시험색을 쓴다 — 안 그러면 아무것도 안 바뀌어도 맞는 말이 된다.
+    ///
+    /// 검토(2026-09-07)에서 둘이 더 나왔다. 재질별 칸 수를 찍기만 하고 판정하지 않아
+    /// 한 재질이 씬에서 사라져도 나머지로 "N칸 중 N칸"이 됐고, "파일 색" 판정이
+    /// <c>LoadAssetAtPath</c> 로 얻은 <b>메모리의 같은 객체</b>를 읽고 있었다 —
+    /// 렌더러 판정과 독립된 증거가 아니었다. 지금은 재질마다 칸 수를 판정하고,
+    /// 디스크 색은 .mat 글자(<c>_BaseColor</c> 줄)를 직접 읽는다.
     /// </summary>
     public static class MapPaletteCheck
     {
@@ -28,6 +45,15 @@ namespace ProjectCargo.VoyageEditor
         private const string ScenePath = "Assets/Scenes/Voyage.unity";
         private const string MaterialFolder = "Assets/Materials";
         private const string UnlitShader = "Universal Render Pipeline/Unlit";
+
+        /// <summary>팔레트에 없는 색. 이 색이 렌더러에 닿으면 길이 열린 것이다.</summary>
+        private const string ProbeHex = "#123456";
+
+        /// <summary>파일이 이미 <see cref="ProbeHex"/> 면 이걸 쓴다. 바뀌는 것을 봐야 하니까.</summary>
+        private const string SpareProbeHex = "#654321";
+
+        private static readonly Regex BaseColourLine = new Regex(
+            @"_BaseColor: \{r: ([0-9.eE+-]+), g: ([0-9.eE+-]+), b: ([0-9.eE+-]+)", RegexOptions.Compiled);
 
         private static readonly (string Name, string Hex)[] Palette =
         {
@@ -51,7 +77,9 @@ namespace ProjectCargo.VoyageEditor
             EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
 
             // ── 누르기 전 ─────────────────────────────────────────
-            CheckFiles("누르기 전");
+            // 색은 판정하지 않는다 — 상수를 바꾸고 아직 안 누른 상태는 결함이 아니라 "누르기 전"이다.
+            CheckShaders("누르기 전");
+            ReportColours("누르기 전");
             Dictionary<string, string> guidsBefore = Guids();
 
             List<Slot> slots = FindSlots();
@@ -59,9 +87,36 @@ namespace ProjectCargo.VoyageEditor
                              $"({Count(slots, "Sea")} 바다 / {Count(slots, "Land")} 육지 / " +
                              $"{Count(slots, "LandEdge")} 해안선)",
                         slots.Count > 0);
+            foreach ((string name, string _) in Palette)
+            {
+                int held = Count(slots, name);
+                Verdict.Say(Tag, $"{name} 을 잡은 렌더러 칸이 있다 — {held}칸", held > 0,
+                            "하나라도 0이면 그 재질의 살아 있는 길은 한 번도 안 재고 나머지 칸으로 넘어간다");
+            }
 
             int emptyBefore = CountEmptySlots();
             Verdict.Say(Tag, $"갓 연 씬에 빈 재질 칸이 없다 — {emptyBefore}칸", emptyBefore == 0);
+
+            // ── 시험색을 먼저 끼운다 — 색이 실제로 흘러가는지 ──────────────
+            string probe = ProbeHex;
+            foreach ((string name, string _) in Palette)
+            {
+                if (DiskHex(name) == ProbeHex.TrimStart('#'))
+                {
+                    probe = SpareProbeHex;
+                    Debug.Log($"[{Tag}] {name}.mat 이 이미 시험색 {ProbeHex} 다 (직전 실행이 중간에 끊긴 흔적) — 대신 {SpareProbeHex} 를 쓴다");
+                }
+            }
+
+            foreach ((string name, string _) in Palette)
+            {
+                VoyageAssetFactory.CreateUnlit(MaterialFolder, name, probe);
+            }
+
+            int probed = CountHolding(slots, probe.TrimStart('#').ToUpperInvariant());
+            Verdict.Say(Tag, $"시험색 {probe} 이 렌더러까지 갔다 — {slots.Count}칸 중 {probed}칸",
+                        probed == slots.Count,
+                        "파일 색이 이미 팔레트면 '새 색이다'는 아무것도 안 바뀌어도 맞는 말이 된다 — 그래서 먼저 다른 색을 끼운다");
 
             // ── 누른다 — 사용자가 한 그대로 ──────────────────────────
             VoyagePalette.Apply();
@@ -98,7 +153,9 @@ namespace ProjectCargo.VoyageEditor
                         recoloured == slots.Count,
                         "파일에 색이 적혀도 렌더러가 잡은 객체가 그 색이 아니면 화면은 옛 색이다");
 
-            CheckFiles("누른 뒤");
+            CheckShaders("누른 뒤");
+            CheckColours("누른 뒤");
+            CheckDiskColours("누른 뒤");
 
             Dictionary<string, string> guidsAfter = Guids();
             int guidChanged = 0;
@@ -117,7 +174,7 @@ namespace ProjectCargo.VoyageEditor
 
         // ── 파일 쪽 ────────────────────────────────────────────────
 
-        private static void CheckFiles(string phase)
+        private static void CheckShaders(string phase)
         {
             foreach ((string name, string _) in Palette)
             {
@@ -131,9 +188,86 @@ namespace ProjectCargo.VoyageEditor
                 string shader = material.shader != null ? material.shader.name : "없음";
                 Verdict.Say(Tag, $"{phase} — {name}.mat 셰이더가 Unlit 이다 — {shader}",
                             shader == UnlitShader);
-                Verdict.Say(Tag, $"{phase} — {name}.mat 색이 팔레트다 — {Hex(material)} (목표 {Expected(name)})",
-                            Hex(material) == Expected(name));
             }
+        }
+
+        /// <summary>
+        /// <c>LoadAssetAtPath</c> 가 돌려주는 것은 <b>메모리에 올라온 그 객체</b>다 — 렌더러가 잡은 것과 같다.
+        /// 그러니 이 판정은 렌더러 판정과 같은 것을 두 번 읽는 셈이고, 디스크의 증거는 아니다.
+        /// 디스크는 <see cref="CheckDiskColours"/> 가 글자로 읽는다.
+        /// </summary>
+        private static void CheckColours(string phase)
+        {
+            foreach ((string name, string _) in Palette)
+            {
+                var material = AssetDatabase.LoadAssetAtPath<Material>($"{MaterialFolder}/{name}.mat");
+                string hex = material != null ? Hex(material) : "없음";
+                Verdict.Say(Tag, $"{phase} — {name}.mat 객체 색이 팔레트다 — {hex} (목표 {Expected(name)})",
+                            hex == Expected(name));
+            }
+        }
+
+        /// <summary>.mat 파일의 <c>_BaseColor</c> 줄을 글자로 읽는다. SaveAssets 가 못 썼으면 여기서 갈린다.</summary>
+        private static void CheckDiskColours(string phase)
+        {
+            foreach ((string name, string _) in Palette)
+            {
+                string hex = DiskHex(name);
+                Verdict.Say(Tag, $"{phase} — {name}.mat 디스크 색이 팔레트다 — {hex} (목표 {Expected(name)})",
+                            hex == Expected(name),
+                            "메모리 객체가 아니라 파일 글자를 읽는다 — 저장이 안 됐으면 객체 색과 여기가 갈린다");
+            }
+        }
+
+        private static string DiskHex(string name)
+        {
+            string path = $"{MaterialFolder}/{name}.mat";
+            if (!File.Exists(path))
+            {
+                return "없음";
+            }
+
+            Match match = BaseColourLine.Match(File.ReadAllText(path));
+            if (!match.Success)
+            {
+                return "없음";
+            }
+
+            var colour = new Color(
+                float.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture),
+                float.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture),
+                float.Parse(match.Groups[3].Value, CultureInfo.InvariantCulture));
+            return ColorUtility.ToHtmlStringRGB(colour).ToUpperInvariant();
+        }
+
+        /// <summary>누르기 전 파일 색. 상수와 다를 수 있고 그건 결함이 아니다 — 값만 남긴다.</summary>
+        private static void ReportColours(string phase)
+        {
+            var parts = new List<string>();
+            foreach ((string name, string _) in Palette)
+            {
+                var material = AssetDatabase.LoadAssetAtPath<Material>($"{MaterialFolder}/{name}.mat");
+                parts.Add($"{name} {(material != null ? Hex(material) : "없음")} (상수 {Expected(name)})");
+            }
+
+            Debug.Log($"[{Tag}] {phase} 파일 색 — {string.Join(" / ", parts)}");
+        }
+
+        /// <summary>누르기 전에 적어 둔 칸들이 지금 어떤 색의 <b>같은 객체</b>를 잡고 있는가.</summary>
+        private static int CountHolding(List<Slot> slots, string hex)
+        {
+            int n = 0;
+            foreach (Slot slot in slots)
+            {
+                Material[] now = slot.Renderer.sharedMaterials;
+                Material held = slot.Index < now.Length ? now[slot.Index] : null;
+                if (held != null && held.GetInstanceID() == slot.InstanceId && Hex(held) == hex)
+                {
+                    n++;
+                }
+            }
+
+            return n;
         }
 
         private static Dictionary<string, string> Guids()
