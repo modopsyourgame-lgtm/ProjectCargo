@@ -463,6 +463,11 @@ namespace ProjectCargo.VoyageEditor
         [MenuItem("Tools/Voyage/Rebuild Voyage Scene")]
         public static void BuildVoyageScene()
         {
+            if (CompileGuard.Busy("Rebuild Voyage Scene"))
+            {
+                return;
+            }
+
             if (FindDefaultFont() == null)
             {
                 Debug.LogError("TMP 기본 리소스가 없다. ImportTextMeshProResources를 먼저 실행할 것.");

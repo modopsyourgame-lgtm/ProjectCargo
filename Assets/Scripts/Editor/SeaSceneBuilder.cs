@@ -345,6 +345,11 @@ namespace ProjectCargo.VoyageEditor
         [MenuItem("Tools/Voyage/Rebuild Combat Scene")]
         public static void BuildCombatScene()
         {
+            if (CompileGuard.Busy("Rebuild Combat Scene"))
+            {
+                return;
+            }
+
             int combatLayer = VoyageAssetFactory.EnsureLayer(SeaLayerName);
             if (combatLayer < 0)
             {

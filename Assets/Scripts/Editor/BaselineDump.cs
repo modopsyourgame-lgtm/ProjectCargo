@@ -36,6 +36,11 @@ namespace ProjectCargo.VoyageEditor
         [MenuItem("Tools/Voyage/Dump Baseline")]
         public static void Run()
         {
+            if (CompileGuard.Busy("Dump Baseline"))
+            {
+                return;
+            }
+
             string path = ResolveOutputPath();
             if (path == null)
             {
@@ -89,6 +94,11 @@ namespace ProjectCargo.VoyageEditor
         [MenuItem("Tools/Voyage/Dump Cargo Baseline")]
         public static void RunCargoSweep()
         {
+            if (CompileGuard.Busy("Dump Cargo Baseline"))
+            {
+                return;
+            }
+
             string path = ResolveOutputPath();
             if (path == null)
             {

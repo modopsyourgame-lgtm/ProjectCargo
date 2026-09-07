@@ -33,6 +33,11 @@ namespace ProjectCargo.VoyageEditor
         [MenuItem("Tools/Voyage/Export World Snapshot")]
         public static void Export()
         {
+            if (CompileGuard.Busy("Export World Snapshot"))
+            {
+                return;
+            }
+
             EditorSceneManager.OpenScene(VoyageScenePath, OpenSceneMode.Single);
             ExportOpenScene();
         }
