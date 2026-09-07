@@ -134,7 +134,6 @@ namespace ProjectCargo.Combat
                     string bandText = float.IsNaN(band.x) ? "없음" : $"({band.x:F0},{band.z:F0})";
                     string bandMoved = "—";
                     string helmMoved = "—";
-                    string angle = "—";
 
                     if (!float.IsNaN(band.x) && !float.IsInfinity(lastBand.x) && !float.IsNaN(lastBand.x))
                     {

@@ -71,6 +71,7 @@ namespace ProjectCargo.VoyageEditor
         private static readonly string[] StampFiles =
         {
             "Logs/verdict-counts.txt",
+            "Logs/warning-counts.txt",
             "Logs/recover-stamp.txt",
             "Logs/balance-stamp.txt",
         };

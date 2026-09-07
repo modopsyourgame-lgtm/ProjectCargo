@@ -1587,7 +1587,9 @@ namespace ProjectCargo.VoyageEditor
             text.font = font;
             text.fontSize = fontSize;
             text.color = new Color(0.949f, 0.949f, 0.949f, 1f);
-            text.enableWordWrapping = false;
+            // enableWordWrapping = false 와 같다 — 그 세터가 (TextWrappingModes)0 = NoWrap 을 넣는다.
+            // 옛 이름은 폐기 예정(CS0618)이라 새 이름으로 바꿨다. 동작은 같다.
+            text.textWrappingMode = TextWrappingModes.NoWrap;
             return text;
         }
 

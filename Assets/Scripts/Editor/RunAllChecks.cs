@@ -60,6 +60,7 @@ namespace ProjectCargo.VoyageEditor
             ("UiRenderCheck", UiRenderCheck.Run),
             ("PlayCheckStampCheck", PlayCheckStampCheck.Run),
             ("WorldRuleCheck", WorldRuleCheck.Run),
+            ("CompilerWarningCheck", CompilerWarningCheck.Run),
             ("DataFileCheck", DataFileCheck.Run),
             ("MapPaletteCheck", MapPaletteCheck.Run),
         };
