@@ -48,7 +48,7 @@ namespace ProjectCargo.VoyageEditor
         /// <b>지금 값은 바다와 1.26:1 이다</b> — 눈으로 거의 구분이 안 된다.
         /// 후보와 대비값은 <see cref="LandEdgeHex"/> 주석에 표로 적었다.
         /// </summary>
-        public const string LandHex = "#2C3A4A";
+        public const string LandHex = "#3E5165";
 
         /// <summary>
         /// 해안선.
@@ -125,6 +125,42 @@ namespace ProjectCargo.VoyageEditor
                 $"[팔레트] 색을 바꿔 끼웠다 — 바다 {SeaHex} / 육지 {LandHex} / 해안선 {LandEdgeHex}. " +
                 "씬은 안 건드렸으니 균형 도장은 그대로다. " +
                 $"굵기({LandEdgeWidth:F2} km)는 메시에 구워져 있어 여기서 못 바꾼다");
+
+            ReportLiveScene();
+        }
+
+        /// <summary>
+        /// 누른 직후 <b>열려 있는 씬의 렌더러</b>가 무엇을 잡고 있는지 값으로 남긴다.
+        ///
+        /// 2026-09-07 에 이 메뉴가 지도를 통째로 마젠타로 만들었다. 파일은 전부 맞았는데
+        /// 씬이 잡고 있던 재질 객체가 파괴돼 있었다. 파일을 봐서는 안 보이는 병이라
+        /// 렌더러 쪽 값을 여기서 바로 찍는다. 판정은 <c>MapPaletteCheck</c>가 맺는다.
+        /// </summary>
+        private static void ReportLiveScene()
+        {
+            int empty = 0;
+            int total = 0;
+            string landSeen = "안 보임";
+            foreach (UnityEngine.Renderer renderer in UnityEngine.Object.FindObjectsByType<UnityEngine.Renderer>(
+                         UnityEngine.FindObjectsInactive.Include, UnityEngine.FindObjectsSortMode.None))
+            {
+                foreach (UnityEngine.Material material in renderer.sharedMaterials)
+                {
+                    total++;
+                    if (material == null)
+                    {
+                        empty++;
+                    }
+                    else if (material.name == "Land" && material.HasProperty("_BaseColor"))
+                    {
+                        landSeen = "#" + UnityEngine.ColorUtility.ToHtmlStringRGB(material.GetColor("_BaseColor"));
+                    }
+                }
+            }
+
+            UnityEngine.Debug.Log(
+                $"[팔레트] 열려 있는 씬 — 재질 칸 {total}개 중 빈 칸 {empty}개 (빈 칸은 마젠타로 보인다) / " +
+                $"렌더러가 잡은 육지 색 {landSeen} (목표 {LandHex})");
         }
 
         private const string MaterialFolder = "Assets/Materials";

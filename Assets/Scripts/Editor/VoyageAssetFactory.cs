@@ -179,13 +179,8 @@ namespace ProjectCargo.VoyageEditor
             return AssetDatabase.LoadAssetAtPath<Sprite>(path);
         }
 
-        public static Mesh SaveMesh(Mesh mesh, string folder, string assetName)
-        {
-            string path = $"{folder}/{assetName}.mesh";
-            AssetDatabase.DeleteAsset(path);
-            AssetDatabase.CreateAsset(mesh, path);
-            return AssetDatabase.LoadAssetAtPath<Mesh>(path);
-        }
+        public static Mesh SaveMesh(Mesh mesh, string folder, string assetName) =>
+            Overwrite(mesh, $"{folder}/{assetName}.mesh");
 
         /// <summary>
         /// 이름으로 레이어를 찾고, 없으면 빈 슬롯에 만든다.
@@ -255,10 +250,45 @@ namespace ProjectCargo.VoyageEditor
         private static Material Save(Material material, string folder, string assetName)
         {
             EnsureFolder(folder);
-            string path = $"{folder}/{assetName}.mat";
-            AssetDatabase.DeleteAsset(path);
-            AssetDatabase.CreateAsset(material, path);
-            return material;
+            return Overwrite(material, $"{folder}/{assetName}.mat");
+        }
+
+        /// <summary>
+        /// <b>있는 애셋은 제자리에서 덮어쓴다.</b> 지우고 새로 만들지 않는다.
+        ///
+        /// ── 왜 (2026-09-07) ──────────────────────────────────────
+        ///
+        /// 예전에는 <c>DeleteAsset</c> 뒤 <c>CreateAsset</c> 이었다. 파일만 보면 결과가 같다 —
+        /// 경로도 GUID 도 그대로였다(Unity 가 같은 경로의 GUID 를 되살린다).
+        /// 그런데 <c>DeleteAsset</c> 은 <b>메모리에 살아 있는 객체를 파괴한다.</b>
+        /// 열려 있는 씬의 렌더러가 그 객체를 잡고 있었으니, 씬은 죽은 재질을 가리키게 됐고
+        /// 지도가 통째로 마젠타가 됐다. 씬을 다시 열면 낫는다 — 파일은 맞았으니까.
+        ///
+        /// 굽기(빌더)에서는 안 드러났다. 굽기는 렌더러에 재질을 새로 꽂으니까.
+        /// 색만 바꿔 끼우는 메뉴(<see cref="VoyagePalette.Apply"/>)는 씬을 안 건드리는 게 목적이라
+        /// 렌더러가 잡은 객체가 <b>그 객체인 채로</b> 색이 바뀌어야 한다.
+        ///
+        /// <see cref="EditorUtility.CopySerialized"/> 는 새 객체의 직렬화 내용을 있는 객체에
+        /// 부어 넣는다. 객체(instance ID)는 그대로, 내용만 바뀐다. 이름도 함께 덮이므로
+        /// 파일 이름을 먼저 맞춘다.
+        /// 재현과 판정은 <c>MapPaletteCheck</c> 에 있다.
+        /// </summary>
+        private static T Overwrite<T>(T fresh, string path) where T : Object
+        {
+            fresh.name = Path.GetFileNameWithoutExtension(path);
+
+            T existing = AssetDatabase.LoadAssetAtPath<T>(path);
+            if (existing == null)
+            {
+                AssetDatabase.CreateAsset(fresh, path);
+                return fresh;
+            }
+
+            EditorUtility.CopySerialized(fresh, existing);
+            Object.DestroyImmediate(fresh);
+            EditorUtility.SetDirty(existing);
+            AssetDatabase.SaveAssets();
+            return existing;
         }
     }
 }
