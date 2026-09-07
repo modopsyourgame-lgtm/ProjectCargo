@@ -1,0 +1,47 @@
+# 검사별 판정 수 기준선. RunAllChecks가 만든다.
+# 규칙: Verdict.Say 가 불린 횟수를 센다 — 낱말은 안 본다 (v3)
+# 지금까지 본 <b>가장 많은</b> 수를 담는다 — 한 방향으로만 자란다.
+# 이 수가 절반 아래로 떨어지면 실패다. 판정이 0개인 것은 따로 잡힌다.
+# 왜 필요한가: 12개 돌던 검사가 2개만 돌아도 "통과"로 보인다.
+#
+# 형식: 검사 이름 | 지금까지 본 최대 판정 수 | 세는 방식
+# 세는 방식이 "구조"면 Verdict.Say 호출을 센 것, "낱말"이면 옛 방식이다.
+# 이 표가 붙고 안 붙고가 바뀌면 그 검사의 기준선은 버린다 — 다른 자로 잰 수다.
+
+BalanceStamp | 1 | 구조
+BoardingCheck | 7 | 구조
+CargoCheck | 4 | 구조
+CheckRosterCheck | 3 | 구조
+CombatSimulationCheck | 24 | 구조
+CompilerWarningCheck | 10 | 구조
+ContractCheck | 1 | 구조
+ContractDataCheck | 11 | 구조
+ContractDrawCheck | 80 | 구조
+ContractSelectCheck | 23 | 구조
+DangerZoneCheck | 29 | 구조
+DataFileCheck | 16 | 구조
+EncounterSkipCheck | 4 | 구조
+FundsCheck | 17 | 구조
+HookSteeringCheck | 8 | 구조
+HullCheck | 6 | 구조
+LandCheck | 16 | 구조
+ManualSailingCheck | 27 | 구조
+MapFramingCheck | 5 | 구조
+MapPaletteCheck | 22 | 구조
+OperatingCostCheck | 1 | 구조
+PlayCheckStampCheck | 8 | 구조
+RepairCostCheck | 3 | 구조
+RouteCheck | 19 | 구조
+RouteRebaseCheck | 17 | 구조
+SceneDefaultsCheck | 11 | 구조
+SceneReferenceCheck | 1 | 구조
+SeaCoastlineCheck | 19 | 구조
+SeaFollowCheck | 2 | 구조
+SeaHudCheck | 6 | 구조
+SeaSurfaceCheck | 4 | 구조
+StormTriggerCheck | 4 | 구조
+StormZoneCheck | 4 | 구조
+UiLayoutCheck | 8 | 구조
+UiRenderCheck | 4 | 구조
+VoyageSimulationCheck | 13 | 구조
+WorldRuleCheck | 6 | 구조

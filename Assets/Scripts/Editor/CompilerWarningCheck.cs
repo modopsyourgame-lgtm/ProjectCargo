@@ -34,14 +34,45 @@ namespace ProjectCargo.VoyageEditor
     ///
     /// ── 기준선 (판정 수 장치와 같은 모양, 방향은 반대) ─────────────
     ///
-    /// <c>Logs/warning-counts.txt</c> 에 코드별 <b>지금까지 본 최소 수</b>를 담는다.
+    /// <c>Assets/Editor/WarningCounts.txt</c> 에 코드별 <b>지금까지 본 최소 수</b>를 담는다.
     /// 판정 수는 줄어들면 실패고 기준선이 위로만 자란다. 경고 수는 <b>늘면 실패</b>고
     /// 기준선이 아래로만 내려간다. 규칙 줄이 다르면 옛 기준선은 버린다 — 다른 자로 잰 수다.
+    ///
+    /// <b>왜 Logs/ 가 아닌가.</b> Logs/ 는 gitignore 라 새 기계의 첫 실행에는 기준선이 없고,
+    /// 그러면 "지금 수로 새로 잡는다"가 되어 <b>경고가 몇 개든 통과</b>한다.
+    /// 기준선을 커밋해야 다른 기계에서도 같은 문턱이 선다. 지금 값이 0이라 옮기기 좋은 때였다.
+    ///
+    /// ── 검토에서 나왔으나 <b>아직 안 본 것</b> (2026-09-07) ──────────
+    ///
+    /// 적대적 검토를 돌렸는데 세션 한도로 <b>검증자 27 중 2만</b> 돌았다.
+    /// 검증을 못 거친 지적은 아래에 그대로 둔다 — "결함 아님"으로 접은 것이 나중에
+    /// 결함으로 밝혀진 적이 이 프로젝트에 여러 번 있어서, 접는 대신 적어 둔다.
+    /// 다음 세션에 리뷰어 1(유니티·프로세스 관점)과 검증자 25를 마저 돌릴 것.
+    ///
+    ///   <b>① 규칙 줄이 바뀌면 조용히 새로 잡는다.</b> <c>RuleTag</c> 를 고치면 옛 기준선을
+    ///        버리고 지금 수를 새 기준선으로 삼는데, 그때 경고가 몇 개든 통과다.
+    ///        기준선을 옮겨 파일이 늘 있게 됐으니 "파일 없음" 쪽은 닫혔지만
+    ///        규칙 줄 쪽은 그대로다. 판정 수 장치(<see cref="RunAllChecks"/>)도 같은 모양이다.
+    ///        고치려면 규칙이 바뀐 실행은 <b>기록만 하고 실패</b>로 내야 한다.
+    ///
+    ///   <b>② 영어 'warning' 만 센다.</b> rsp 에 <c>/preferreduilang:en-US</c> 가 있어
+    ///        지금은 맞다. 그런데 <b>그 옵션이 사라져도 아무도 모른다</b> — 경고가 한국어로
+    ///        나오면 정규식이 0을 세고 "기준선을 안 넘었다"로 통과한다.
+    ///        rsp 에 그 줄이 있는지를 판정으로 볼 자리다.
+    ///
+    ///   <b>③ 컴파일러 원문을 그대로 찍는다.</b> <see cref="RunAllChecks"/> 는 실패 줄을
+    ///        아직 낱말("실패")로도 세는데, 컴파일러가 낸 글에 그 낱말이 들어가면 수가 어긋난다.
+    ///        지금은 출력이 영어라 안 걸리지만 <b>경로에 한국어가 있으면</b> 걸린다.
+    ///        뿌리는 낱말 세기 쪽이다 — 그건 RunAllChecks 의 남은 일이다.
+    ///
+    ///   <b>④ 0 으로 떨어진 코드를 기준선에서 안 지운다</b> (결함 아님으로 봤다).
+    ///        <c>CS0219 | 0</c> 이 남아 그 코드가 다시 나오면 잡는다. 지우면 그 문턱이 사라진다.
+    ///        지금 모양이 맞다고 보지만 검증은 못 거쳤다.
     /// </summary>
     public static class CompilerWarningCheck
     {
         private const string Tag = "컴파일경고";
-        private const string BaselinePath = "Logs/warning-counts.txt";
+        private const string BaselinePath = "Assets/Editor/WarningCounts.txt";
         private const string RuleTag = "규칙: Unity 가 남긴 rsp 로 csc 를 다시 돌려 'warning' 줄을 코드별로 센다 (v1)";
         private const string TotalKey = "합계";
         private const string CensusFolder = "Library/WarningCensus";

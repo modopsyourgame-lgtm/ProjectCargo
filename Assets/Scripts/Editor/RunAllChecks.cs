@@ -422,7 +422,7 @@ namespace ProjectCargo.VoyageEditor
         }
 
         /// <summary>판정 수 기준선을 적어 두는 곳. 줄어들면 무언가 끊긴 것이다.</summary>
-        private const string VerdictBaselinePath = "Logs/verdict-counts.txt";
+        private const string VerdictBaselinePath = "Assets/Editor/VerdictCounts.txt";
 
         /// <summary>
         /// 이만큼 아래로 떨어지면 실패. 기준선의 몫이다.

@@ -63,15 +63,18 @@ namespace ProjectCargo.VoyageEditor
         private const string DataFolder = "Assets/Editor";
 
         /// <summary>
-        /// 봐야 할 자료 파일. <b>커밋되는 것과 안 되는 것을 함께 담는다.</b>
+        /// 봐야 할 자료 파일 중 <b>Logs/ 아래에 있는 것</b>. 커밋되지 않는다.
         ///
-        /// Logs/ 아래는 도장이라 기계마다 있고 없고가 갈리지만, 그건 "칸이 읽히는가"와
-        /// 다른 문제다. 없으면 없다고 판정으로 말한다 — 조용히 지나가지 않는다.
+        /// 기계마다 있고 없고가 갈리지만 그건 "칸이 읽히는가"와 다른 문제다.
+        /// 없으면 없다고 판정으로 말한다 — 조용히 지나가지 않는다.
+        ///
+        /// <b>기준선 둘은 2026-09-07 에 <c>Assets/Editor</c> 로 옮겼다.</b> Logs/ 는 gitignore 라
+        /// 새 기계의 첫 실행이 "지금 수로 새로 잡는다"가 되고, 그러면 경고가 있는 채로,
+        /// 판정이 모자란 채로 통과한다 — 기준선이 있으나 마나가 된다.
+        /// 옮긴 뒤로는 글로브가 알아서 집으므로 여기 안 적는다.
         /// </summary>
         private static readonly string[] StampFiles =
         {
-            "Logs/verdict-counts.txt",
-            "Logs/warning-counts.txt",
             "Logs/recover-stamp.txt",
             "Logs/balance-stamp.txt",
         };
