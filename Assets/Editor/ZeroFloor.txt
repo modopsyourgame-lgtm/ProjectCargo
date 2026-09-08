@@ -1,5 +1,5 @@
 # 노출 0 항로의 기하 바닥. landprobe --exact 가 만든다. 손으로 고치지 말 것.
-# 지도 3b23ccbd8f1e82e5
+# 지도 bdbac77e32dac517
 #
 # 회귀 자료(KnownRoutes.txt)의 노출 0 값은 무작위 재시작이 찾은 것이다.
 # 그 값이 맞는지 물으려면 다른 자가 필요하고, 기하가 그 자다 — 탐색이 아니라 계산이다.
@@ -17,18 +17,18 @@
 #
 # 형식: 출발|도착|기하km|꺾인수|경유점한도안에드는가(1/0)
 
-Singapore|Penang|3405.374|13|0
-Singapore|Yangon|4095.6187|12|0
-Singapore|Kolkata|4867.4995|20|0
+Singapore|Penang|5434.41|23|0
+Singapore|Yangon|4680.0605|18|0
+Singapore|Kolkata|5075.236|3|1
 Singapore|Chennai|4569.385|19|0
 Singapore|Colombo|4234.8647|10|0
 Penang|Yangon|1444.3269|7|0
-Penang|Kolkata|2361.9958|7|0
-Penang|Chennai|2432.234|8|0
-Penang|Colombo|2674.476|15|0
+Penang|Kolkata|2362.1665|7|0
+Penang|Chennai|2708.6567|14|0
+Penang|Colombo|3709.593|23|0
 Yangon|Kolkata|1278.1676|9|0
 Yangon|Chennai|1941.9424|9|0
-Yangon|Colombo|2534.776|18|0
-Kolkata|Chennai|1537.3975|7|0
-Kolkata|Colombo|2217.642|9|0
-Chennai|Colombo|681.0786|2|1
+Yangon|Colombo|2955.2437|18|0
+Kolkata|Chennai|2310.8616|21|0
+Kolkata|Colombo|3218.375|3|1
+Chennai|Colombo|2648.88|28|0
