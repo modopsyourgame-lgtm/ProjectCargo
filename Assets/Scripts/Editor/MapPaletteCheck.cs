@@ -39,15 +39,20 @@ namespace ProjectCargo.VoyageEditor
     /// 렌더러 판정과 독립된 증거가 아니었다. 지금은 재질마다 칸 수를 판정하고,
     /// 디스크 색은 .mat 글자(<c>_BaseColor</c> 줄)를 직접 읽는다.
     ///
-    /// ── 검토에서 나왔으나 <b>아직 안 본 것</b> ─────────────────────
+    /// ── 적대적 검토가 잡은 것 (2026-09-07, 검증까지 전부) ──────────
     ///
-    /// <b>시험색이 커밋되는 .mat 셋에 남는다.</b> 이 검사는 <c>Sea·Land·LandEdge</c> 를
-    /// 시험색으로 한 번 덮었다가 팔레트로 되돌린다. 그 사이에 검사가 죽으면
-    /// <b>디스크에 시험색이 남고</b> git 에 그대로 뜬다.
-    /// 지금은 다음 실행이 알아채고 다른 시험색을 쓰지만, 남은 파일을 되돌리지는 않는다.
-    /// 시험색을 팔레트 재질이 아닌 <b>따로 만든 재질</b>에 끼우는 쪽이 옳을 수 있다 —
-    /// 다만 그러면 "사용자가 누르는 그 재질"을 안 보게 되므로 값이 줄어든다.
-    /// 검증은 세션 한도로 못 돌았다. 나머지 지적은 <see cref="CompilerWarningCheck"/> 주석에 있다.
+    /// <b>시험색을 되돌리는 자리가 Apply 하나뿐이었다.</b> 시험색은 <c>Overwrite</c> 안에서
+    /// <c>SaveAssets</c> 까지 하므로 <b>그 자리에서 디스크에 쓰인다</b>. 그런데 되돌리는 길이
+    /// <see cref="VoyagePalette.Apply"/> 뿐이었고, Apply 는 컴파일 중이면
+    /// <see cref="CompileGuard"/> 에 걸려 <b>아무것도 안 하고 돌아온다</b> —
+    /// 그러면 커밋 대상인 <c>Sea·Land·LandEdge.mat</c> 셋에 #123456 이 남는다.
+    /// 검사가 중간에 던져도 같다. try/finally 도 없었다.
+    ///
+    /// 지금은 셋을 고쳤다 — 이 메뉴도 <see cref="CompileGuard"/> 를 먼저 보고,
+    /// 시험색을 끼운 뒤는 <c>try/finally</c> 안이며, <c>Restore</c> 가 Apply 를 안 거치고
+    /// 팔레트 색을 직접 다시 써 넣는다.
+    ///
+    /// 나머지 검토 결과는 <see cref="CompilerWarningCheck"/> 주석에 있다.
     /// </summary>
     public static class MapPaletteCheck
     {
@@ -84,6 +89,13 @@ namespace ProjectCargo.VoyageEditor
         [MenuItem("Tools/Voyage/Run Map Palette Check")]
         public static void Run()
         {
+            // 이 검사도 <b>쓰는 메뉴</b>다 — 시험색을 디스크에 남긴다.
+            // 컴파일 중에 누르면 뒤이은 Apply 가 가드에 걸려 시험색이 그대로 남는다.
+            if (CompileGuard.Busy("Run Map Palette Check"))
+            {
+                return;
+            }
+
             EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
 
             // ── 누르기 전 ─────────────────────────────────────────
@@ -123,6 +135,24 @@ namespace ProjectCargo.VoyageEditor
                 VoyageAssetFactory.CreateUnlit(MaterialFolder, name, probe);
             }
 
+            // <b>여기서부터는 무슨 일이 있어도 팔레트로 되돌린다.</b> 시험색은 이미 디스크에
+            // 쓰였고(Overwrite 가 SaveAssets 까지 한다) 그 파일 셋은 커밋 대상이다.
+            // 되돌리는 자리가 Apply 하나뿐이면, Apply 가 가드에 걸리거나 그 전에 무엇이든
+            // 던지는 순간 #123456 이 작업본에 남는다 — 검토에서 잡힌 자리다.
+            try
+            {
+                RunProbedPart(slots, probe, guidsBefore);
+            }
+            finally
+            {
+                Restore();
+            }
+        }
+
+        /// <summary>시험색을 끼운 뒤의 몫. 던져도 <see cref="Restore"/> 가 뒤를 맡는다.</summary>
+        private static void RunProbedPart(List<Slot> slots, string probe,
+                                          Dictionary<string, string> guidsBefore)
+        {
             int probed = CountHolding(slots, probe.TrimStart('#').ToUpperInvariant());
             Verdict.Say(Tag, $"시험색 {probe} 이 렌더러까지 갔다 — {slots.Count}칸 중 {probed}칸",
                         probed == slots.Count,
@@ -180,6 +210,22 @@ namespace ProjectCargo.VoyageEditor
             Verdict.Say(Tag, $"재질 GUID 가 그대로다 — 셋 중 바뀐 것 {guidChanged}개 " +
                              "(씬은 GUID 로 재질을 가리킨다)",
                         guidChanged == 0);
+        }
+
+        /// <summary>
+        /// 팔레트 색을 디스크에 다시 써 넣는다. <see cref="VoyagePalette.Apply"/> 를 안 거친다 —
+        /// 그건 컴파일 중이면 아무것도 안 하고 돌아오는데, 여기서는 그러면 안 된다.
+        /// </summary>
+        private static void Restore()
+        {
+            foreach ((string name, string hex) in Palette)
+            {
+                if (DiskHex(name) != hex.TrimStart('#').ToUpperInvariant())
+                {
+                    VoyageAssetFactory.CreateUnlit(MaterialFolder, name, hex);
+                    Debug.Log($"[{Tag}] {name}.mat 을 팔레트 {hex} 로 되돌렸다");
+                }
+            }
         }
 
         // ── 파일 쪽 ────────────────────────────────────────────────

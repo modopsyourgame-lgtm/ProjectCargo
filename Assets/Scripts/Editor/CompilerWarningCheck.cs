@@ -42,43 +42,48 @@ namespace ProjectCargo.VoyageEditor
     /// 그러면 "지금 수로 새로 잡는다"가 되어 <b>경고가 몇 개든 통과</b>한다.
     /// 기준선을 커밋해야 다른 기계에서도 같은 문턱이 선다. 지금 값이 0이라 옮기기 좋은 때였다.
     ///
-    /// ── 검토에서 나왔으나 <b>아직 안 본 것</b> (2026-09-07) ──────────
+    /// ── 적대적 검토가 잡은 것 (2026-09-07, 검증까지 전부) ──────────
     ///
-    /// 적대적 검토를 돌렸는데 세션 한도로 <b>검증자 27 중 2만</b> 돌았다.
-    /// 검증을 못 거친 지적은 아래에 그대로 둔다 — "결함 아님"으로 접은 것이 나중에
-    /// 결함으로 밝혀진 적이 이 프로젝트에 여러 번 있어서, 접는 대신 적어 둔다.
-    /// 다음 세션에 리뷰어 1(유니티·프로세스 관점)과 검증자 25를 마저 돌릴 것.
+    /// 리뷰어 셋 · 검증자 서른둘을 돌렸다(35개, 실패 0). 확인된 다섯 중 이 파일이 셋이고
+    /// <b>전부 고쳤다.</b> 반박되어 접힌 것이 열하나다.
     ///
-    ///   <b>① 규칙 줄이 바뀌면 조용히 새로 잡는다.</b> <c>RuleTag</c> 를 고치면 옛 기준선을
-    ///        버리고 지금 수를 새 기준선으로 삼는데, 그때 경고가 몇 개든 통과다.
-    ///        기준선을 옮겨 파일이 늘 있게 됐으니 "파일 없음" 쪽은 닫혔지만
-    ///        규칙 줄 쪽은 그대로다. 판정 수 장치(<see cref="RunAllChecks"/>)도 같은 모양이다.
-    ///        고치려면 규칙이 바뀐 실행은 <b>기록만 하고 실패</b>로 내야 한다.
+    ///   <b>① [높음] 기준선이 없으면 경고가 몇 개든 통과하고 그 수가 새 바닥이 됐다.</b>
+    ///        파일이 없거나(부분 체크아웃·병합 사고), <c>RuleTag</c> 를 고쳤거나,
+    ///        규칙 줄만 남고 자료 줄이 0개면 <c>hadBaseline</c> 이 거짓이 된다.
+    ///        그때 코드별 판정이 <b>하나도 안 나가고</b> "기준선을 잡았다"만 통과로 찍혔다 —
+    ///        경고 12개가 초록으로 지나가고 12가 새 바닥이 됐다.
+    ///        지금은 <b>합계가 0일 때만</b> 통과다. 새 기계의 첫 실행은 어차피 0이어야 맞다.
     ///
-    ///   <b>② 영어 'warning' 만 센다.</b> rsp 에 <c>/preferreduilang:en-US</c> 가 있어
-    ///        지금은 맞다. 그런데 <b>그 옵션이 사라져도 아무도 모른다</b> — 경고가 한국어로
-    ///        나오면 정규식이 0을 세고 "기준선을 안 넘었다"로 통과한다.
-    ///        rsp 에 그 줄이 있는지를 판정으로 볼 자리다.
+    ///   <b>② [중간] 규칙 줄만 있고 자료 줄이 0개인 파일이 공허하게 통과했다.</b>
+    ///        "0줄 중 못 읽은 줄 0개"가 참이라서다. 지금은 <c>rows &gt; 0</c> 을 함께 본다.
     ///
-    ///   <b>③ 컴파일러 원문을 그대로 찍는다.</b> <see cref="RunAllChecks"/> 는 실패 줄을
-    ///        아직 낱말("실패")로도 세는데, 컴파일러가 낸 글에 그 낱말이 들어가면 수가 어긋난다.
-    ///        지금은 출력이 영어라 안 걸리지만 <b>경로에 한국어가 있으면</b> 걸린다.
-    ///        뿌리는 낱말 세기 쪽이다 — 그건 RunAllChecks 의 남은 일이다.
+    ///   <b>③ [낮음] 어셈블리 이름을 손으로 박아 뒀다.</b> <c>.asmdef</c> 를 하나 더하면
+    ///        그 어셈블리 경고가 판정도 로그도 없이 사라지고, 옮겨 간 소스만큼
+    ///        <c>Assembly-CSharp</c> 경고가 줄어 기준선이 더 낮게 굳는다.
+    ///        지금은 <c>Assets/</c> 소스가 든 rsp 를 전부 찾는다.
     ///
-    ///   <b>④ 0 으로 떨어진 코드를 기준선에서 안 지운다</b> (결함 아님으로 봤다).
-    ///        <c>CS0219 | 0</c> 이 남아 그 코드가 다시 나오면 잡는다. 지우면 그 문턱이 사라진다.
-    ///        지금 모양이 맞다고 보지만 검증은 못 거쳤다.
+    /// <b>접힌 것 중 되짚어 둘 것</b> — 검증자가 반박했으나 근거가 지금 상태에 매인 것들이다.
+    /// 영어 <c>warning</c> 만 세는 것은 rsp 의 <c>/preferreduilang:en-US</c> 가 있어서 맞고,
+    /// 컴파일러 원문을 그대로 찍는 것은 출력이 영어라 <see cref="RunAllChecks"/> 의 낱말 세기를
+    /// 안 건드린다. <b>둘 다 그 전제가 사라지면 조용히 무너진다.</b>
+    /// 0 으로 떨어진 코드를 안 지우는 것은 결함이 아니다 — 그 줄이 남아야 다시 나올 때 잡는다.
     /// </summary>
     public static class CompilerWarningCheck
     {
         private const string Tag = "컴파일경고";
         private const string BaselinePath = "Assets/Editor/WarningCounts.txt";
-        private const string RuleTag = "규칙: Unity 가 남긴 rsp 로 csc 를 다시 돌려 'warning' 줄을 코드별로 센다 (v1)";
+        private const string RuleTag = "규칙: Assets 소스가 든 rsp 를 전부 찾아 csc 로 다시 돌리고 'warning' 줄을 코드별로 센다 (v2)";
         private const string TotalKey = "합계";
         private const string CensusFolder = "Library/WarningCensus";
 
-        /// <summary>우리 소스가 들어가는 어셈블리. 패키지 어셈블리는 우리 경고가 아니다.</summary>
-        private static readonly string[] Assemblies = { "Assembly-CSharp", "Assembly-CSharp-Editor" };
+        /// <summary>
+        /// <b>어셈블리를 손으로 적지 않는다.</b> 이름을 박아 두면 <c>.asmdef</c> 를 하나 더할 때
+        /// 그 어셈블리의 경고가 판정도 로그도 없이 사라진다 — 게다가 옮겨 간 소스만큼
+        /// <c>Assembly-CSharp</c> 의 경고가 줄어 기준선이 <b>더 낮은 값으로 굳는다.</b>
+        /// 그래서 <c>Assets/</c> 아래 소스가 하나라도 든 rsp 를 전부 고른다.
+        /// 패키지 어셈블리는 소스가 <c>Library/PackageCache</c> 아래라 걸리지 않는다.
+        /// </summary>
+        private const string OurSourceMark = "\"Assets/";
 
         /// <summary>영어 'warning' 만 본다. rsp 에 <c>/preferreduilang:en-US</c> 가 있어 컴파일러 출력은 늘 영어다.</summary>
         private static readonly Regex WarningLine = new Regex(@"\bwarning ([A-Z]+\d+)\b", RegexOptions.Compiled);
@@ -104,17 +109,18 @@ namespace ProjectCargo.VoyageEditor
             var lines = new List<string>();
             bool compiled = true;
 
-            foreach (string assembly in Assemblies)
+            List<(string Name, string Path)> found = FindResponseFiles(root);
+            Verdict.Say(Tag, $"우리 소스가 든 어셈블리를 찾았다 — {found.Count}개 " +
+                             $"({string.Join(" · ", found.ConvertAll(f => f.Name))})",
+                        found.Count > 0,
+                        "Unity 가 한 번 컴파일해야 Bee 가 rsp 를 남긴다. 0개면 아무것도 안 잰 것이다");
+            if (found.Count == 0)
             {
-                string rsp = FindResponseFile(root, assembly);
-                Verdict.Say(Tag, $"{assembly} 의 rsp 를 찾았다 — {(rsp ?? "없음")}", rsp != null,
-                            "Unity 가 한 번 컴파일해야 Bee 가 rsp 를 남긴다");
-                if (rsp == null)
-                {
-                    compiled = false;
-                    continue;
-                }
+                return;
+            }
 
+            foreach ((string assembly, string rsp) in found)
+            {
                 string copy = Redirect(root, rsp, assembly);
                 (int exit, string output) = Compile(root, dotnet, csc, copy);
 
@@ -171,19 +177,26 @@ namespace ProjectCargo.VoyageEditor
 
         // ── 컴파일 ────────────────────────────────────────────────
 
-        private static string FindResponseFile(string root, string assembly)
+        /// <summary>
+        /// 가장 최근 <b>에디터 구성</b> dag 폴더에서 우리 소스가 든 rsp 를 전부 고른다.
+        ///
+        /// 플레이어 빌드도 같은 이름의 rsp 를 다른 dag 폴더에 남긴다 (define 이 다르다 —
+        /// <c>UNITY_EDITOR</c> 가 없다). 빌드 직후에는 그쪽이 더 새로우니 그걸로 거른다.
+        /// </summary>
+        private static List<(string Name, string Path)> FindResponseFiles(string root)
         {
+            var found = new List<(string, string)>();
             string artifacts = Path.Combine(root, "Library", "Bee", "artifacts");
             if (!Directory.Exists(artifacts))
             {
-                return null;
+                return found;
             }
 
-            // 플레이어 빌드도 같은 이름의 rsp 를 다른 dag 폴더에 남긴다 (define 이 다르다 — UNITY_EDITOR 가 없다).
-            // 빌드 직후에는 그쪽이 더 새로우니, 에디터 구성(UNITY_EDITOR)인 것만 고른다.
-            string newest = null;
-            System.DateTime newestTime = System.DateTime.MinValue;
-            foreach (string path in Directory.GetFiles(artifacts, assembly + ".rsp", SearchOption.AllDirectories))
+            // 기준이 되는 dag 폴더를 먼저 정한다. 한 폴더 안에서 골라야 구성이 섞이지 않는다.
+            string folder = null;
+            System.DateTime newest = System.DateTime.MinValue;
+            foreach (string path in Directory.GetFiles(
+                         artifacts, "Assembly-CSharp.rsp", SearchOption.AllDirectories))
             {
                 if (!File.ReadAllText(path).Contains("-define:UNITY_EDITOR"))
                 {
@@ -191,14 +204,35 @@ namespace ProjectCargo.VoyageEditor
                 }
 
                 System.DateTime time = File.GetLastWriteTimeUtc(path);
-                if (time > newestTime)
+                if (time > newest)
                 {
-                    newestTime = time;
-                    newest = path;
+                    newest = time;
+                    folder = Path.GetDirectoryName(path);
                 }
             }
 
-            return newest;
+            if (folder == null)
+            {
+                return found;
+            }
+
+            foreach (string path in Directory.GetFiles(folder, "*.rsp", SearchOption.TopDirectoryOnly))
+            {
+                string name = Path.GetFileNameWithoutExtension(path);
+                // Bee 는 같은 이름에 .dll.mvfrm.rsp 도 남긴다. 그건 컴파일 인자가 아니다.
+                if (name.EndsWith(".dll.mvfrm") || name.EndsWith(".mvfrm"))
+                {
+                    continue;
+                }
+
+                if (File.ReadAllText(path).Contains(OurSourceMark))
+                {
+                    found.Add((name, path));
+                }
+            }
+
+            found.Sort((a, b) => string.CompareOrdinal(a.Item1, b.Item1));
+            return found;
         }
 
         /// <summary>출력물만 우리 폴더로 돌린다. 소스·참조·define·nowarn 은 Unity 것 그대로다.</summary>
@@ -298,8 +332,14 @@ namespace ProjectCargo.VoyageEditor
 
                     // 손으로 고친 줄이 형식에 안 맞으면 조용히 버려지고 아래에서 덮어써진다.
                     // 버리는 것은 맞지만 조용히는 안 된다.
-                    Verdict.Say(Tag, $"기준선 줄을 전부 읽었다 — {rows}줄 중 못 읽은 줄 {unreadable}개", unreadable == 0,
-                                "못 읽은 줄은 없는 것으로 치고 지금 수로 덮어쓴다");
+                    //
+                    // <b>자료 줄이 0개인 것도 잡는다.</b> 규칙 줄만 남고 자료가 지워진 파일
+                    // (병합 사고·손으로 지움)은 "0줄 중 못 읽은 줄 0개"로 통과하면서
+                    // 아래에서 기준선 없음으로 흘러 지금 수를 새 바닥으로 굳힌다.
+                    Verdict.Say(Tag, $"기준선에 자료 줄이 있고 전부 읽혔다 — {rows}줄 중 못 읽은 줄 {unreadable}개",
+                                rows > 0 && unreadable == 0,
+                                "못 읽은 줄은 없는 것으로 치고 지금 수로 덮어쓴다. " +
+                                "자료 줄이 0개면 견줄 것이 없어 아무 수나 새 바닥이 된다");
                 }
                 else
                 {
@@ -351,7 +391,15 @@ namespace ProjectCargo.VoyageEditor
             counts.TryGetValue(TotalKey, out int totalNow);
             if (!hadBaseline)
             {
-                Verdict.Say(Tag, $"경고 기준선을 잡았다 — 합계 {totalNow} / 종류 {codes.Count - 1}", true);
+                // <b>기준선이 없는 실행은 통과가 아니다.</b> 견줄 것이 없으므로 코드별 판정이
+                // 하나도 안 나가고, 그 상태로 "잡았다"를 통과로 찍으면 경고가 몇 개든 초록이 되며
+                // <see cref="Write"/> 가 그 수를 새 바닥으로 굳힌다. 다음부터는 그 아래로만 잡는다.
+                // 그래서 <b>0일 때만</b> 통과다 — 새 기계의 첫 실행은 어차피 0이어야 맞다.
+                Verdict.Say(Tag,
+                    $"기준선 없이 시작하는데 경고가 0이다 — 합계 {totalNow} / 종류 {codes.Count - 1}",
+                    totalNow == 0,
+                    "기준선이 없으면 견줄 것이 없다. 지금 수를 바닥으로 굳히기 전에 0인지 본다 — " +
+                    "0이 아니면 고치거나, 왜 남기는지 소스에 적고 기준선을 손으로 올릴 것");
             }
 
             Write(path, next, lines);
