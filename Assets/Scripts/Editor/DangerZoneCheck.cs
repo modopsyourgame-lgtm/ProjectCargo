@@ -852,7 +852,7 @@ namespace ProjectCargo.VoyageEditor
             // 되짚으면 0.0865 km 라 탐색 합격 띠(0.99 km)의 11.4배 어긋났다. 탐색은 0.13 km 짜리를
             // 합격시키고 판정은 그것을 떨어뜨렸다.
             List<Vector3> clear = RouteOptimizer.Minimise(
-                route, SailableRoute.Measure(land, () => zone.InsideDistance), ZeroExposureKm,
+                route, SailableRoute.Measure(land, () => zone.InsideDistance), DangerZone.ZeroExposureKm,
                 editor.maxWaypoints, restarts: SailableRoute.ShallowRestarts,
                 seeds: SailableRoute.Seeds(baseline, route));
 
@@ -913,9 +913,9 @@ namespace ProjectCargo.VoyageEditor
                 "눈금 = (지나온 위험 + w×지나온 거리) / (전체 위험 + w×전체 거리). 노출이 0이면 거리 몫이 된다");
 
             Verdict.Say(Tag,
-                $"노출 0 항로의 노출이 정말 0이다 — 구역 {inside:F3} km / 한계 {ZeroExposureKm:F2} km " +
+                $"노출 0 항로의 노출이 정말 0이다 — 구역 {inside:F3} km / 한계 {DangerZone.ZeroExposureKm:F2} km " +
                 "(탐색이 합격시키는 값과 같은 수)",
-                inside < ZeroExposureKm,
+                inside < DangerZone.ZeroExposureKm,
                 "탐색과 판정이 다른 수를 요구하면 탐색이 합격시킨 항로를 판정이 떨어뜨린다 — " +
                 "그 틈이 씨앗 자료에 따라 이 줄을 오가게 했다");
 
@@ -923,21 +923,8 @@ namespace ProjectCargo.VoyageEditor
             scheduler.ResetTriggers();
         }
 
-        /// <summary>
-        /// "노출 0" 항로를 찾을 때 탐색에 주는 한계이자, 찾은 항로가 정말 노출 0 인지 판정하는 문턱.
-        ///
-        /// <b>둘이 같은 수여야 한다.</b> 탐색이 1 km 를 합격 띠로 쓰고 판정이 0.0865 km 를 요구하던
-        /// 동안(11.4배) 이 자리는 씨앗 자료에 따라 흔들렸다 — 옛 씨앗(지도 3b23ccbd)에서는 탐색이
-        /// 접선 안쪽 0.13 km 짜리 항로를 골라 실패, 새 씨앗에서는 바깥 0.00 km 를 골라 통과.
-        ///
-        /// 0.08 인 근거: 항행 4,236 km 에서 중간 눈금을 0.500 ±0.01 안에 두려면 노출이
-        /// 0.0865 km 아래여야 한다. 그 아래의 둥근 수다. 이 값이 잡히면 기대값을 실제 노출로
-        /// 세우는 위 판정과 함께, 접선 어느 쪽에 떨어지든 판정이 같은 답을 낸다.
-        /// 반지름 325 km 원에서 통과 거리 0.08 km 는 침투 깊이로 2.5 mm 다(c²/8R) — 그 좌표(|x|≈1300)의
-        /// float32 한 눈금(약 120 mm)보다 곱다. 그래서 여기서 "0"은 "식이 0 을 냈다"이지
-        /// "기하가 mm 로 맞았다"가 아니다.
-        /// </summary>
-        private const float ZeroExposureKm = 0.08f;
+        // "노출 0" 한계는 DangerZone.ZeroExposureKm 한 자리에서 정한다 (2026-09-15) — 여기와 landprobe 가
+        // 다른 수(0.08 / 1)를 쓰던 것이 같은 것을 두 곳에서 정한 일곱 번째였다. 근거는 그 상수 주석에.
 
         /// <summary>발동 지점이 예전과 같은 자리에 깔리는지. 3회일 때 25/50/75%여야 한다.</summary>
         private static void CheckSchedule(

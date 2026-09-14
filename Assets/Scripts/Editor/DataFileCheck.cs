@@ -349,6 +349,26 @@ namespace ProjectCargo.VoyageEditor
                 KnownRoutes.MapPrint == now,
                 "씬 파일 해시가 아니라 지도 알맹이 지문이다. 다르면 Tools/landprobe --verify 를 돌릴 것");
 
+            // "노출 0" 줄이 지금 한계 안에 드는지. 한계는 DangerZone.ZeroExposureKm 한 자리에서 정하고
+            // (2026-09-15, 전에는 하네스 1 / 검사 0.08 로 두 곳이었다), 자료는 하네스가 낸 것이라 여기서 대조한다 —
+            // 한계를 조이면 옛 자료가 조용히 밖에 남을 수 있다.
+            int zeroRows = 0;
+            int zeroOutside = 0;
+            float zeroWorst = 0f;
+            foreach (KnownRoutes.Entry entry in KnownRoutes.All)
+            {
+                if (entry.Events != 0) { continue; }
+                zeroRows++;
+                zeroWorst = Mathf.Max(zeroWorst, entry.InsideKm);
+                if (entry.InsideKm >= DangerZone.ZeroExposureKm) { zeroOutside++; }
+            }
+
+            Verdict.Say(Tag,
+                $"알려진 노출 0 항로가 노출 0 한계 안이다 — {zeroRows}줄 중 밖 {zeroOutside}줄 / " +
+                $"최대 구역 {zeroWorst:R} km / 한계 {DangerZone.ZeroExposureKm:R} km",
+                zeroRows > 0 && zeroOutside == 0,
+                "한계는 DangerZone.ZeroExposureKm 하나다. 밖에 남은 줄이 있으면 Tools/landprobe --known 을 다시 돌릴 것");
+
             List<ZeroFloorRow> floor = ReadZeroFloor(out string floorPrint);
 
             Verdict.Say(Tag,

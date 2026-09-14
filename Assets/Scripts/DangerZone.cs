@@ -54,6 +54,23 @@ namespace ProjectCargo.Voyage
         /// <summary>지금 항로가 구역 안을 지나는 거리 (km).</summary>
         public float InsideDistance => MeasureInside(route.Points);
 
+        /// <summary>
+        /// "노출 0" 항로를 찾을 때 탐색에 주는 한계이자, 찾은 항로가 정말 노출 0 인지 판정하는 문턱 (km).
+        ///
+        /// <b>한 자리에서만 정한다.</b> 2026-09-14 까지 이 수는 두 곳에 있었다 — Unity 검사(DangerZoneCheck)는
+        /// 0.08, landprobe(--known·--recover·측정 모드들)는 1. 같은 것을 두 곳에서 정한 일곱 번째였다.
+        /// 같은 "노출 0"을 두 자로 재면 한쪽이 합격시킨 항로를 다른 쪽이 떨어뜨린다.
+        ///
+        /// 엄격한 쪽(0.08)으로 맞췄다. 근거: 항행 4,236 km 에서 중간 눈금을 0.500 ±0.01 안에 두려면 노출이
+        /// 0.0865 km 아래여야 하고 그 아래의 둥근 수다. 반지름 325 km 원에서 0.08 km 의 통과 거리는 침투
+        /// 2.5 mm(c²/8R) — 그 좌표의 float32 한 눈금(약 120 mm)보다 곱다. 그래서 여기서 "0"은 "식이 0 을
+        /// 냈다"이지 "기하가 mm 로 맞았다"가 아니다. KnownRoutes 의 노출 0 15줄은 전부 구역 0 이라 이 안에 든다.
+        ///
+        /// landprobe 는 이 파일을 그대로 링크해 같은 기호를 쓴다. --recover 도장에 이 값을 적고
+        /// RouteOptimizerCheck 가 지금 코드의 값과 대조한다 — 옛 하네스로 찍은 도장이 남지 않게.
+        /// </summary>
+        public const float ZeroExposureKm = 0.08f;
+
         /// <summary>지금 항로에서 예상되는 조우 횟수.</summary>
         public int ExpectedEvents => EventsFor(InsideDistance);
 

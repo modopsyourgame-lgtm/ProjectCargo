@@ -248,6 +248,7 @@ namespace ProjectCargo.VoyageEditor
             string measured = null;
             string restarts = null;
             string stampTolerance = null;
+            string stampZeroLimit = null;
             var lines = new List<string>();
 
             foreach (string raw in System.IO.File.ReadAllLines(StampPath))
@@ -261,6 +262,7 @@ namespace ProjectCargo.VoyageEditor
                 else if (line.StartsWith("잰 시각 ")) { measured = line.Substring(5).Trim(); }
                 else if (line.StartsWith("재시작 ")) { restarts = line.Substring(4).Trim(); }
                 else if (line.StartsWith("얕음 경계 ")) { stampTolerance = line.Substring(6).Trim(); }
+                else if (line.StartsWith("노출 0 한계 ")) { stampZeroLimit = line.Substring(7).Trim(); }
                 else { lines.Add(line); }
             }
 
@@ -311,18 +313,27 @@ namespace ProjectCargo.VoyageEditor
                 int outOf = Denominator(line, "되찾음 ");
                 int shallow = Number(line, "얕음 ");
                 int valley = Number(line, "다른골짜기 ");
+                int knownValley = Number(line, "아는골짜기 ");
 
-                // <b>얕음과 다른 골짜기는 다른 것이다.</b> 얕음은 자를 더 돌리면 닿는다.
-                // 다른 골짜기는 자가 그 골짜기를 아예 모른다 — 재시작을 늘려도 안 닿는다.
-                Report($"도장 {kind} — 되찾음 {found}/{outOf} / 얕음 {shallow} / 다른 골짜기 {valley} " +
-                       "(얕음은 자를 더 돌리면 닿지만, 다른 골짜기는 자가 그 골짜기를 모른다. " +
-                       "다른 골짜기는 2026-09-03 에 0이 됐다 — 기하가 낸 모양을 씨앗으로 물린 뒤다. " +
-                       "원인은 이랬다: 답의 경유점이 장애물 둘레 위에 없다. 둘레에만 후보를 두면 " +
-                       "Singapore–Colombo 완전 우회가 경유점 5개로 4,171 km 에서 멈추는데 " +
-                       "자료에는 3,653.7 이 있었다. 열린 바다에도 후보를 깔고 자원제약 최단으로 풀어 " +
-                       "그 모양을 씨앗으로 넘긴다 — Assets/Editor/SeedShapes.txt, landprobe --rcsp 가 만든다. " +
-                       "남은 것은 얕음뿐이고, 그건 허용치를 늘려 덮지 않고 실패로 둔다)",
+                // <b>얕음과 다른 골짜기는 다른 것이다.</b> 얕음 경계(72.7 km)는 DeriveTolerance 가 균형에서 역산한
+                // "이만큼 틀려도 칸 경계를 0으로 못 민다"라, 얕음은 이 도장이 지키는 것을 못 움직인다 — 세어 적되
+                // 판정에는 안 넣는다(하네스도 2026-09-15 부터 같은 자다). 다른 골짜기는 자가 그 골짜기를 모르는 것이라
+                // 실패다. 단 <b>크기까지 기록한 아는 골짜기</b>(landprobe KnownValleys — Penang–Colombo 조우1 +105.3,
+                // 격자 75 km·칸 1 km 로도 안 닫히는 팽팽한 항로)는 기록 안이면 따로 센다 — 커지면 다른 골짜기로 떨어진다.
+                Report($"도장 {kind} — 되찾음 {found}/{outOf} / 얕음 {shallow} / 다른 골짜기 {valley} / " +
+                       $"아는 골짜기 {(knownValley < 0 ? 0 : knownValley)} " +
+                       "(다른 골짜기는 2026-09-03 에 0이 됐다 — 기하가 낸 모양(SeedShapes.txt, landprobe --rcsp)을 씨앗으로 " +
+                       "물린 뒤다. 얕음은 균형의 칸 경계를 못 움직이는 크기라 세기만 한다. 아는 골짜기는 왜 남는지가 " +
+                       "landprobe KnownValleys 에 값과 함께 적혀 있다)",
                        valley == 0);
+            }
+
+            // 아는 골짜기 줄은 그대로 드러낸다 — 값은 로그에 흘리지 않고 판정 줄에 싣는다.
+            foreach (string line in lines)
+            {
+                if (!line.StartsWith("아는골짜기 ")) { continue; }
+                Report($"도장의 아는 골짜기 — {line.Substring("아는골짜기 ".Length)} " +
+                       "(기록보다 1 km 넘게 커지면 하네스가 다른 골짜기로 세어 도장 판정이 실패로 간다)", true);
             }
 
             Report($"도장에 되찾음 줄이 두 종류 다 있다 — {kinds}종류 " +
@@ -346,6 +357,19 @@ namespace ProjectCargo.VoyageEditor
                        $"여기 {tolerance:F1} km (다르면 두 쪽이 다른 자로 등급을 갈랐다)",
                        Mathf.Abs(stamped - tolerance) <= 1f);
             }
+
+            // "노출 0"의 한계가 하네스와 여기서 같은 수인지. 2026-09-14 까지 두 곳이 달랐다(하네스 1 / 여기 0.08) —
+            // 같은 것을 두 곳에서 정한 일곱 번째. 지금은 DangerZone.ZeroExposureKm 한 기호를 양쪽이 링크하지만,
+            // 도장은 그때의 하네스가 찍은 것이라 옛 하네스의 도장이 남아 있으면 여기서 걸린다.
+            float stampedZero = float.NaN;
+            bool zeroLimitParsed = stampZeroLimit != null
+                                   && float.TryParse(stampZeroLimit.Replace(" km", ""),
+                                                     System.Globalization.NumberStyles.Float,
+                                                     System.Globalization.CultureInfo.InvariantCulture,
+                                                     out stampedZero);
+            Report($"도장의 노출 0 한계가 지금 코드와 같다 — 도장 {(stampZeroLimit ?? "없음")} / " +
+                   $"여기 {DangerZone.ZeroExposureKm:R} km (다르면 하네스와 검사가 '노출 0'을 다른 자로 잰 것이다)",
+                   zeroLimitParsed && Mathf.Approximately(stampedZero, DangerZone.ZeroExposureKm));
 
             Report($"탐색이 알려진 최선을 전부 되찾는다 — 도장 판정 {verdict} " +
                    $"(재시작 {restarts} / landprobe --recover 가 잰다. " +

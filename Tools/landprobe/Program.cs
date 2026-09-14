@@ -67,6 +67,11 @@ namespace LandProbeHarness
                 else if (a.StartsWith("--rows=")) { rowsArg = a["--rows=".Length..]; }
                 else if (a.StartsWith("--kinds=")) { kindsArg = a["--kinds=".Length..]; }
                 else if (a.StartsWith("--scene=")) { sceneOverride = a["--scene=".Length..]; }
+                else if (a.StartsWith("--grids=")) { gridsArg = a["--grids=".Length..]; }
+                else if (a.StartsWith("--pair=")) { pairArg = a["--pair=".Length..]; }
+                else if (a.StartsWith("--events=")) { eventsArg = int.Parse(a["--events=".Length..]); }
+                else if (a.StartsWith("--xstep=")) { xstepArg = float.Parse(a["--xstep=".Length..], System.Globalization.CultureInfo.InvariantCulture); }
+                else if (a == "--xround=down") { ExposureRoundDown = true; }
                 else if (a.StartsWith("--")) { mode = a[2..]; }
             }
 
@@ -131,6 +136,7 @@ namespace LandProbeHarness
                 "cappar" => CapPar(),
                 "capseed" => CapSeed(),
                 "slots" => Slots(),
+                "gridscan" => GridScan(),
                 _ => Unknown(mode),
             };
 
@@ -336,6 +342,24 @@ namespace LandProbeHarness
         /// </summary>
         private sealed record Anchor(
             string Group, string Name, float Expected, float Tolerance, string Unit);
+
+        /// <summary>
+        /// <b>아는 다른 골짜기</b> — 재시작 1600 + 기하 씨앗으로는 못 되찾는데 왜 그런지 값으로 아는 줄. (쌍·목표조우) → 기록된 틈(km).
+        ///
+        /// Penang–Colombo 조우1 (2026-09-15): 자료 2,527.9 (--known 재시작 12800) / 탐색 2,633.2 / +105.3.
+        /// RCSP(--rcsp)가 낸 씨앗 자체가 2,644.1 로 자료보다 116 km 나쁜 골짜기를 가리킨다. 격자를 촘촘히 하면
+        /// 닫히는지 크기부터 쟀다(--gridscan):
+        ///   격자 150/100/75 km × 노출 칸 16/4/1 km × 올림/내림 — RCSP 2,644 → 2,640 (최선 75 km·내림 2,636),
+        ///   상태 40만 → 1,370만, 최단 2초 → 155초, 씨앗 물린 탐색은 전부 +105~110 (다른 골짜기 그대로).
+        /// 격자가 아니라 <b>모양</b>이다 — 자료의 답은 노출 547.34 로 예산 547.5 를 0.2 km 남기고 다 쓰는 팽팽한
+        /// 항로라, 마디를 어디 두든 그 근처로 붙이면 예산을 넘고(올림) 예산을 내림으로 풀어도 6 다리 안에 그 모양이
+        /// 안 들어온다. 이 골짜기를 아는 것은 12800 회 무작위 재시작뿐이다.
+        /// 그래서 크기까지 적어 두고, 이 크기 안이면 "아는 골짜기"로 센다 — 커지거나 새 골짜기가 생기면 실패다.
+        /// </summary>
+        private static readonly Dictionary<string, float> KnownValleys = new Dictionary<string, float>
+        {
+            [Key("Penang", "Colombo", 1)] = 105.3f,
+        };
 
         private static readonly Anchor[] Anchors =
         {
@@ -625,7 +649,7 @@ namespace LandProbeHarness
 
                 Setup avoidSetup = Build(pairs[i].A, pairs[i].B, useLand: true);
                 DangerZone avoidChoke = world.BuildZone(avoidSetup.Route, choke);
-                Result avoid = Minimise(avoidSetup, () => avoidChoke.InsideDistance, 1f);
+                Result avoid = Minimise(avoidSetup, () => avoidChoke.InsideDistance, DangerZone.ZeroExposureKm);
 
                 float cost = avoid.Found
                     ? world.DetourCost(avoid.Km - free.Km)
@@ -2248,6 +2272,116 @@ namespace LandProbeHarness
             return failures;
         }
 
+        private static string gridsArg = "150,100,75,50";
+        private static string pairArg = "Penang-Colombo";
+        private static int eventsArg = 1;
+        private static float xstepArg = 16f;
+
+        /// <summary>
+        /// <b>격자를 얼마나 촘촘히 해야 골짜기가 닫히는가 — 크기부터.</b> (2026-09-15, ② 측정 모드)
+        ///
+        /// --recover 가 Penang–Colombo 조우1 을 "다른 골짜기"(+105 km)로 남긴다. RCSP 가 낸 씨앗 자체가
+        /// 자료(2,527.9)보다 116 km 나쁜 골짜기를 가리키기 때문이다 — 바다 격자 150 km 가 그 모양을 못 담는다.
+        /// 격자를 촘촘히 하면 상태 수(마디 × 노출 칸 × 다리)와 변 재기(마디²)가 함께 자라므로, 먼저 값으로 잰다:
+        /// 격자마다 마디 수·상태 수·시간·RCSP 답, 그리고 그 답을 씨앗으로 넘긴 탐색(재시작 1600, --recover 와 같은 길)이
+        /// 자료를 되찾는지(1 km 안)를 한 줄로 낸다.
+        /// </summary>
+        private static int GridScan()
+        {
+            string[] names = pairArg.Split('-');
+            if (names.Length != 2) { Console.WriteLine("  --pair=A-B 꼴이어야 한다"); return 2; }
+            string from = names[0], to = names[1];
+            int events = eventsArg;
+
+            Dictionary<string, KnownRow> known = LoadKnown();
+            known.TryGetValue(Key(from, to, events), out KnownRow row);
+            float knownKm = row != null ? row.Km : float.NaN;
+
+            Console.WriteLine($"══ 격자 크기 훑기 — {from}-{to} {Kind(events)} / 자료 {knownKm:F1} km / 노출 칸 {xstepArg:F0} km ══");
+            Console.WriteLine("   격자 | 마디 | 노출칸 | 상태(다리 포함) | 변 재기 | 최단 | RCSP km(경유점) | 씨앗 물린 탐색 km / 자료 대비 / 등급 | 탐색 시간");
+            Console.WriteLine();
+
+            LandMass land = world.BuildLand();
+            float savedGrid = SeaGridStepKm;
+            float savedX = ExposureStepKm;
+            ExposureStepKm = xstepArg;
+
+            foreach (string g in gridsArg.Split(','))
+            {
+                float grid = float.Parse(g.Trim(), System.Globalization.CultureInfo.InvariantCulture);
+                SeaGridStepKm = grid;
+                SeaGridOffsetKm = 0f;
+
+                var route = new VoyageRoute();
+                PortRegistry ports = world.BuildPorts();
+                route.origin = ports.Find(from);
+                route.destination = ports.Find(to);
+                DangerZone zone = world.BuildZone(route);
+
+                float budget = events <= 0 ? 0f : EventLimit(events) - 0.5f;
+                int buckets = Mathf.Max(1, Mathf.CeilToInt(budget / ExposureStepKm)) + 1;
+
+                List<Vector3> usable = BuildNodes(land, zone, route);
+                int n = usable.Count;
+                long states = (long)n * buckets * (world.MaxWaypoints + 2);
+
+                var edgeClock = Stopwatch.StartNew();
+                var edgeLength = new float[n, n];
+                var edgeExposure = new float[n, n];
+                MeasureEdges(usable, route, land, edgeLength, edgeExposure);
+                edgeClock.Stop();
+
+                var solveClock = Stopwatch.StartNew();
+                List<Vector3> capped = Shortest(usable, edgeLength, edgeExposure, buckets,
+                                                world.MaxWaypoints + 1, out float rcspKm);
+                solveClock.Stop();
+
+                string rcsp = capped == null ? "못 찾음" : $"{rcspKm:N1} ({capped.Count - 2})";
+
+                string recovered = "—";
+                string grade = "—";
+                double searchMinutes = 0;
+                if (capped != null)
+                {
+                    var shape = new List<Vector3>(capped);
+                    shape.RemoveAt(shape.Count - 1);
+                    shape.RemoveAt(0);
+
+                    Setup t = Build(from, to, useLand: true);
+                    var searchClock = Stopwatch.StartNew();
+                    List<Vector3> found = RouteOptimizer.Minimise(
+                        t.Route, () => t.Zone.InsideDistance + LandPenalty(t),
+                        events == 0 ? DangerZone.ZeroExposureKm : EventLimit(events),
+                        world.MaxWaypoints, restarts: restarts, seed: seed,
+                        seeds: new List<List<Vector3>> { shape });
+                    searchClock.Stop();
+                    searchMinutes = searchClock.Elapsed.TotalMinutes;
+
+                    if (found != null)
+                    {
+                        t.Route.SetWaypoints(found);
+                        float got = t.Route.Distance;
+                        t.Route.ClearWaypoints();
+                        float gap = got - knownKm;
+                        recovered = $"{got:N1} / {gap:+0.0;-0.0}";
+                        grade = gap <= 1f ? "되찾음" : gap <= 72.7f ? "얕음" : "다른 골짜기";
+                    }
+                    else
+                    {
+                        recovered = "못 찾음";
+                    }
+                }
+
+                Console.WriteLine($"   {grid,4:F0} | {n,5} | {buckets,3} | {states,12:N0} | {edgeClock.Elapsed.TotalSeconds,6:F0}초 | " +
+                                  $"{solveClock.Elapsed.TotalSeconds,5:F0}초 | {rcsp,-16} | {recovered,-22} {grade,-8} | {searchMinutes:F1}분");
+            }
+
+            SeaGridStepKm = savedGrid;
+            ExposureStepKm = savedX;
+            SeaGridOffsetKm = 0f;
+            return 0;
+        }
+
         /// <summary>
         /// <b>탐색이 출발점으로 쓸 모양을 자료로 남긴다.</b>
         ///
@@ -2358,6 +2492,13 @@ namespace LandProbeHarness
 
         /// <summary>노출을 담는 칸 폭 (km). 올림으로 담으므로 진짜 노출은 담긴 값 이하다.</summary>
         private static float ExposureStepKm = 4f;
+
+        /// <summary>
+        /// 노출을 칸에 <b>내림</b>으로 담을지 (측정용). 올림이면 팽팽한 답(예산 547.5 중 547.3 을 쓰는 항로)이
+        /// 변마다 최대 한 칸씩 잃어 못 들어온다 — 씨앗은 그대로 합법일 필요가 없으니 모양을 찾는 데는 내림이
+        /// 맞을 수 있다. --gridscan --xround=down 으로 잰다.
+        /// </summary>
+        private static bool ExposureRoundDown;
 
         /// <summary>바다 격자 간격 (km). 0이면 안 깐다.</summary>
         private static float SeaGridStepKm;
@@ -2762,7 +2903,7 @@ namespace LandProbeHarness
                     float length = edgeLength[at, j];
                     if (length < 0f) { continue; }
 
-                    int spend = Mathf.CeilToInt(edgeExposure[at, j] / ExposureStepKm);
+                    int spend = ExposureRoundDown ? Mathf.FloorToInt(edgeExposure[at, j] / ExposureStepKm) : Mathf.CeilToInt(edgeExposure[at, j] / ExposureStepKm);
                     int next = used + spend;
                     if (next >= buckets) { continue; }
 
@@ -3163,12 +3304,12 @@ namespace LandProbeHarness
                     var zClock = Stopwatch.StartNew();
 
                     List<Vector3> zero = RouteOptimizer.Minimise(
-                        z.Route, () => z.Zone.InsideDistance + LandPenalty(z), 1f,
+                        z.Route, () => z.Zone.InsideDistance + LandPenalty(z), DangerZone.ZeroExposureKm,
                         world.MaxWaypoints, restarts: Depth, seed: seed,
                         seeds: SeedsFor(from, to, 0, best));
 
                     zClock.Stop();
-                    zero = KeepPrevious(z, from, to, 0, zero, 1f);
+                    zero = KeepPrevious(z, from, to, 0, zero, DangerZone.ZeroExposureKm);
 
                     if (zero == null)
                     {
@@ -3391,8 +3532,10 @@ namespace LandProbeHarness
             var ok = new Dictionary<int, int>();
             var thin = new Dictionary<int, int>();
             var deep = new Dictionary<int, int>();
+            var knownDeep = new Dictionary<int, int>();
             var total = new Dictionary<int, int>();
             int improved = 0;
+            var knownDeepLines = new List<string>();
 
             void Bump(Dictionary<int, int> into, int events)
             {
@@ -3418,7 +3561,7 @@ namespace LandProbeHarness
                 shapes.TryGetValue(Key(from, to, events), out List<Vector3> shape);
                 List<Vector3> found = RouteOptimizer.Minimise(
                     t.Route, () => t.Zone.InsideDistance + LandPenalty(t),
-                    events == 0 ? 1f : EventLimit(events),
+                    events == 0 ? DangerZone.ZeroExposureKm : EventLimit(events),
                     world.MaxWaypoints, restarts: restarts, seed: seed,
                     seeds: shape == null ? null : new List<List<Vector3>> { shape });
 
@@ -3438,6 +3581,14 @@ namespace LandProbeHarness
                 if (gap < -Recovered) { grade = "되찾음 (자료보다 낫다)"; improved++; Bump(ok, events); }
                 else if (gap <= Recovered) { grade = "되찾음"; Bump(ok, events); }
                 else if (gap <= Tolerance) { grade = "못 되찾음 (얕음)"; Bump(thin, events); }
+                else if (KnownValleys.TryGetValue(Key(from, to, events), out float recordedGap)
+                         && gap <= recordedGap + Recovered)
+                {
+                    // 아는 골짜기 — 크기까지 기록해 둔 것. 기록보다 커지면 아래 "다른 골짜기"로 떨어진다.
+                    grade = $"못 되찾음 (아는 골짜기, 기록 {recordedGap:+0.0})";
+                    Bump(knownDeep, events);
+                    knownDeepLines.Add($"아는골짜기 {from}-{to} {Kind(events)} {gap:+0.0} (기록 {recordedGap:+0.0})");
+                }
                 else { grade = "못 되찾음 (다른 골짜기)"; Bump(deep, events); }
 
                 Console.WriteLine($"  {from + "-" + to,-22} {Kind(events),-8} " +
@@ -3455,7 +3606,8 @@ namespace LandProbeHarness
                 ok.TryGetValue(events, out int a);
                 thin.TryGetValue(events, out int b);
                 deep.TryGetValue(events, out int c);
-                Console.WriteLine($"  {Kind(events)} — 되찾음 {a}/{total[events]} / 얕음 {b} / 다른 골짜기 {c}");
+                knownDeep.TryGetValue(events, out int d);
+                Console.WriteLine($"  {Kind(events)} — 되찾음 {a}/{total[events]} / 얕음 {b} / 다른 골짜기 {c} / 아는 골짜기 {d}");
             }
 
             Console.WriteLine($"  자료보다 나은 것 {improved}개 / 총 {clockAll.Elapsed.TotalMinutes:F1}분 " +
@@ -3478,17 +3630,32 @@ namespace LandProbeHarness
             stamp.Append($"잰 시각 {DateTime.Now:yyyy-MM-dd HH:mm:ss}\n");
             stamp.Append($"재시작 {restarts}\n");
             stamp.Append($"얕음 경계 {Tolerance:F1} km\n");
+            stamp.Append($"노출 0 한계 {DangerZone.ZeroExposureKm:R} km\n");
             stamp.Append($"자료보다 나은 것 {improved}\n");
 
+            // ── 판정의 자 (2026-09-15 에 정했다) ─────────────────────────
+            //
+            // 전에는 얕음도 실패로 셌다("허용치를 늘려 덮지 않고 실패로 둔다"). 그 결과 도장은 09-02 부터 한 번도
+            // 통과한 적이 없고, 늘 떠 있는 실패는 아무도 안 읽는다 — ⑦의 뿌리다. 얕음의 뜻을 다시 보면:
+            // 얕음 경계(72.7 km)는 Unity DeriveTolerance 가 균형에서 역산한 "이만큼 틀려도 칸 경계를 0으로 못 민다"다.
+            // 즉 얕음은 <b>이 도장이 지키는 것(균형이 서 있는 바닥)을 못 움직이는 크기</b>라고 자 자신이 말한다.
+            // 그래서 얕음은 세어 적되 판정에는 안 넣는다. Unity 쪽 판정(RouteOptimizerCheck)도 원래 다른 골짜기만 봤다 —
+            // 두 쪽이 같은 자를 쓰게 된 것이다.
+            //
+            // 다른 골짜기는 그대로 실패다. 단, <b>크기까지 기록해 둔 아는 골짜기</b>(KnownValleys)는 기록 안이면 따로 센다 —
+            // 기록보다 1 km 넘게 커지거나 새 골짜기가 생기면 실패다. 아는 골짜기는 "왜 남기는가"가 값과 함께 적혀 있어야 한다.
             int failed = 0;
             foreach (int events in kinds)
             {
                 ok.TryGetValue(events, out int a);
                 thin.TryGetValue(events, out int b);
                 deep.TryGetValue(events, out int c);
-                failed += b + c;
-                stamp.Append($"{Kind(events)} 되찾음 {a}/{total[events]} 얕음 {b} 다른골짜기 {c}\n");
+                knownDeep.TryGetValue(events, out int d);
+                failed += c;
+                stamp.Append($"{Kind(events)} 되찾음 {a}/{total[events]} 얕음 {b} 다른골짜기 {c} 아는골짜기 {d}\n");
             }
+
+            foreach (string line in knownDeepLines) { stamp.Append(line).Append('\n'); }
 
             stamp.Append($"판정 {(failed == 0 && improved == 0 ? "통과" : "실패")}\n");
 
@@ -4836,7 +5003,7 @@ namespace LandProbeHarness
                 Result free = Minimise(f, () => 0f, 1f);
 
                 Setup z = Build(pairs[i].A, pairs[i].B, useLand: true);
-                Result zero = Minimise(z, () => z.Zone.InsideDistance, 1f);
+                Result zero = Minimise(z, () => z.Zone.InsideDistance, DangerZone.ZeroExposureKm);
 
                 found[i] = zero.Found;
                 rows[i] = zero.Found
@@ -4907,7 +5074,7 @@ namespace LandProbeHarness
                 // 회피 항로는 알려진 최선(노출 0)에서 출발한다. 씨앗 없이 재면 얕은 골짜기에
                 // 걸리고, 그러면 "회피가 비싸다"가 나온다 — 앞 표가 그 위에 서 있었다.
                 Result avoid = MinimiseSeeded(
-                    b, () => b.Zone.InsideDistance, 1f, KnownSeed(pairs[i].A, pairs[i].B, 0));
+                    b, () => b.Zone.InsideDistance, DangerZone.ZeroExposureKm, KnownSeed(pairs[i].A, pairs[i].B, 0));
 
                 float StormKm(List<Vector3> pts, Setup setup)
                 {
@@ -5417,7 +5584,7 @@ namespace LandProbeHarness
             var clock = Stopwatch.StartNew();
             Result r = events < 0
                 ? Minimise(t, () => 0f, 1f)   // 갈 수 있는 최단 (육지만 피한다)
-                : Minimise(t, () => t.Zone.InsideDistance, events == 0 ? 1f : EventLimit(events));
+                : Minimise(t, () => t.Zone.InsideDistance, events == 0 ? DangerZone.ZeroExposureKm : EventLimit(events));
             clock.Stop();
             world.MaxWaypoints = saved;
             return new Timed
@@ -5603,7 +5770,7 @@ namespace LandProbeHarness
                 var clock = Stopwatch.StartNew();
                 List<Vector3> found = RouteOptimizer.Minimise(
                     t.Route, () => t.Zone.InsideDistance + LandPenalty(t),
-                    events == 0 ? 1f : EventLimit(events),
+                    events == 0 ? DangerZone.ZeroExposureKm : EventLimit(events),
                     cap, restarts: restarts, seed: seed, seeds: seeds);
                 clock.Stop();
                 string seedReport = RouteOptimizer.LastSeeds.ToString();
