@@ -694,11 +694,12 @@ namespace ProjectCargo.VoyageEditor
             }
 
             // <b>실패 줄은 아직 낱말로 센다.</b> 판정 수는 구조로 옮겼지만 이쪽은 안 옮겼다.
-            // 그래서 <see cref="Verdict.Say"/>의 설명에 "실패"를 쓰면 통과한 판정이
-            // 실패로 세어진다 — 실제로 한 번 밟았다. 거기서 막고 있다.
+            // 그래서 <see cref="Verdict.Say"/>의 문구에 "실패"를 쓰면 통과한 판정이
+            // 실패로 세어진다 — 실제로 세 번 밟았다(설명에서 한 번, 메시지에서 두 번). 거기서 막고 있고,
+            // 규칙은 <see cref="Verdict.CountsAsFailureLine"/> 한 자리다(균형 쪽 FailureCounter 도 같은 것을 부른다).
             // 다음 차례는 이 자리다: 실패도 Verdict.Say(passed: false) 에서 세면
             // 낱말을 아예 안 보게 된다. 지금 실패 57줄 중 얼마가 판정에서 오는지 먼저 잴 것.
-            if (condition.Contains("실패") && !condition.Contains("실패 0건"))
+            if (Verdict.CountsAsFailureLine(condition))
             {
                 failureLines++;
                 wordFailureLines++;

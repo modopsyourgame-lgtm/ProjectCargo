@@ -281,7 +281,7 @@ namespace ProjectCargo.VoyageEditor
                 return;
             }
 
-            if (condition.Contains("실패") && !condition.Contains("실패 0건"))
+            if (Verdict.CountsAsFailureLine(condition))
             {
                 Total++;
                 Failures.Add(condition);

@@ -332,8 +332,10 @@ namespace ProjectCargo.VoyageEditor
             foreach (string line in lines)
             {
                 if (!line.StartsWith("아는골짜기 ")) { continue; }
+                // 문구에 "실패"를 쓰지 않는다 — 통과한 이 줄이 낱말로 실패 1줄로 세어져 09-15 균형 실행의
+                // 실패 수가 4 → 5 로 부풀었다. 이제 Verdict.Say 가 막지만, 문구는 처음부터 뜻만 적는다.
                 Report($"도장의 아는 골짜기 — {line.Substring("아는골짜기 ".Length)} " +
-                       "(기록보다 1 km 넘게 커지면 하네스가 다른 골짜기로 세어 도장 판정이 실패로 간다)", true);
+                       "(기록보다 1 km 넘게 커지면 하네스가 다른 골짜기로 세어 도장 판정이 뒤집힌다)", true);
             }
 
             Report($"도장에 되찾음 줄이 두 종류 다 있다 — {kinds}종류 " +
