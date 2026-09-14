@@ -198,6 +198,38 @@ namespace ProjectCargo.VoyageEditor
                    $"(경유점 {route.waypoints.Count}개 / 항행 {route.Distance:F0} km)",
                    crossing >= 0f && crossing < 0.001f);
 
+            // ── 반대 방향 계약도 같은 항로인가 ────────────────────────────
+            //
+            // 캐시는 쌍마다 한 줄(Singapore→Colombo 순서)이고 Find 는 순서를 안 가린다. 그래서
+            // Colombo→Singapore 계약에 담긴 순서 그대로 얹으면 배가 도착항 앞 점부터 들러 출발항 앞 점으로
+            // 되돌아오는 지그재그가 됐다 — 항행 거리가 수천 km 늘어난다. 첫 계약은 늘 Singapore 출발이라
+            // 위 판정은 못 봤고, 2026-09-14 검토가 잡았다. 경유점이 둘 이상인 쌍에서만 드러나므로
+            // 그런 쌍을 골라 잰다(굽기 뒤 Singapore–Colombo 가 3개다).
+            {
+                PortMarker forwardOrigin = route.origin;
+                PortMarker forwardDestination = route.destination;
+                float forwardKm = route.Distance;
+                int forwardCount = route.waypoints.Count;
+
+                route.origin = forwardDestination;
+                route.destination = forwardOrigin;
+                flow.ApplyFloorRoute();
+                float reverseKm = route.Distance;
+                float reverseCrossing = land != null ? land.MeasureInside(route.Points) : -1f;
+
+                Report($"반대 방향 계약도 같은 바닥 항로다 — " +
+                       $"{forwardOrigin.portName}→{forwardDestination.portName} {forwardKm:F1} km / " +
+                       $"{forwardDestination.portName}→{forwardOrigin.portName} {reverseKm:F1} km / " +
+                       $"경유점 {forwardCount}개 / 육지 {reverseCrossing:F3} km " +
+                       "(담긴 순서 그대로 얹으면 지그재그가 되어 수천 km 늘어난다)",
+                       forwardCount >= 2 && Mathf.Abs(reverseKm - forwardKm) < 1f
+                       && reverseCrossing >= 0f && reverseCrossing < 0.001f);
+
+                route.origin = forwardOrigin;
+                route.destination = forwardDestination;
+                flow.ApplyFloorRoute();
+            }
+
             // ── 두 거리가 갈렸는지, 그리고 균형값이 안 움직이는지 ──────────
             //
             // TotalSailedDistance(연료)를 걸음 크기가 아니라 실제 변위로 세게 바꿨다.

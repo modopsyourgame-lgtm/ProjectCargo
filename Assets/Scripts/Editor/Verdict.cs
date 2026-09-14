@@ -83,12 +83,21 @@ namespace ProjectCargo.VoyageEditor
         public static List<(string Head, float Value, float Tolerance)> FailedValues { get; } =
             new List<(string, float, float)>();
 
+        /// <summary>
+        /// 값을 넘긴 판정 중 <b>통과한</b> 줄의 앞머리. 기준선에서 줄을 지우는 근거는 이것뿐이다 —
+        /// "이번 실행에 안 나왔다"는 통과가 아니다. 검사가 그 줄에 닿기 전에 되돌아갔을 수 있고
+        /// (배가 안 움직여 도착 판정에 못 닿는 것이 ⑦의 회귀 그 모양이다), 그때 조용히 지우면
+        /// 회귀를 지나는 동안 값이 바뀐 것을 다음 실행이 못 본다. <see cref="RunAllChecks"/>가 읽는다.
+        /// </summary>
+        public static List<string> PassedValueHeads { get; } = new List<string>();
+
         /// <summary>검사 하나를 돌리기 전에 <see cref="RunAllChecks"/>가 부른다.</summary>
         public static void Reset()
         {
             Count = 0;
             Failed = 0;
             FailedValues.Clear();
+            PassedValueHeads.Clear();
         }
 
         /// <summary>
@@ -98,7 +107,8 @@ namespace ProjectCargo.VoyageEditor
         public static string Head(string message)
         {
             int cut = message.IndexOf(" — ", StringComparison.Ordinal);
-            return (cut > 0 ? message.Substring(0, cut) : message).Trim();
+            // '|' 는 기준선 파일의 칸 나눔표다. 앞머리에 들어오면 그 줄이 파싱에서 조용히 버려진다.
+            return (cut > 0 ? message.Substring(0, cut) : message).Trim().Replace('|', '/');
         }
 
         /// <summary>
@@ -115,7 +125,8 @@ namespace ProjectCargo.VoyageEditor
         /// 아래에서 막는다. 실패 세기까지 구조로 옮기면 이 막음도 지운다.
         ///
         /// <paramref name="value"/>는 <b>오래 갈 실패</b>에만 넘긴다 — 그 줄이 실패인 동안
-        /// 지켜볼 수 하나다. 통과한 줄에서는 아무 일도 안 한다. 208곳 전부에 넘기지 않는다;
+        /// 지켜볼 수 하나다. 통과한 줄에서는 앞머리만 남긴다(<see cref="PassedValueHeads"/> — 기준선에서
+        /// 그 줄을 빼도 된다는 증거). 208곳 전부에 넘기지 않는다;
         /// 새 실패가 오래 갈 것으로 보일 때 그 자리에 더한다.
         ///
         /// <paramref name="tolerance"/>는 그 수의 <b>실측 흔들림</b> 위에서 정한 문턱이다.
@@ -129,24 +140,43 @@ namespace ProjectCargo.VoyageEditor
             if (!passed)
             {
                 Failed++;
+            }
 
-                if (value.HasValue)
+            if (value.HasValue)
+            {
+                // 같은 검사 안에서 앞머리가 겹치면 " #2" 를 붙인다. 번호는 <b>그 앞머리가 이 실행에서 몇 번째로
+                // 값을 넘겼나</b>(통과·어긋남 모두)이지 어긋난 순번이 아니다 — 어긋난 순번이면 앞 줄 하나가
+                // 통과로 돌아서는 순간 뒷줄들이 한 칸씩 밀려 엉뚱한 기준선과 비교된다.
+                // 그래도 고리 순서가 바뀌면 밀린다. 값을 넘기는 자리는 앞머리를 겹치지 않게 적는 것이 먼저다.
+                string head = Head(message);
+                int same = 0;
+                foreach ((string seen, float _, float _) in FailedValues)
                 {
-                    string head = Head(message);
-                    int same = 0;
-                    foreach ((string seen, float _, float _) in FailedValues)
+                    if (seen == head || seen.StartsWith(head + " #", StringComparison.Ordinal))
                     {
-                        if (seen == head || seen.StartsWith(head + " #", StringComparison.Ordinal))
-                        {
-                            same++;
-                        }
+                        same++;
                     }
+                }
 
-                    if (same > 0)
+                foreach (string seen in PassedValueHeads)
+                {
+                    if (seen == head || seen.StartsWith(head + " #", StringComparison.Ordinal))
                     {
-                        head = $"{head} #{same + 1}";
+                        same++;
                     }
+                }
 
+                if (same > 0)
+                {
+                    head = $"{head} #{same + 1}";
+                }
+
+                if (passed)
+                {
+                    PassedValueHeads.Add(head);
+                }
+                else
+                {
                     FailedValues.Add((head, value.Value, tolerance));
                 }
             }

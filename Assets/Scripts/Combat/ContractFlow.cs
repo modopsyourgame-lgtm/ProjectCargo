@@ -114,7 +114,8 @@ namespace ProjectCargo.Combat
                 }
                 else if (!floor.IsStraight)
                 {
-                    route.SetWaypoints(floor.waypoints);
+                    // 반대 방향 계약이면 뒤집어 얹는다 — 담긴 순서 그대로면 지그재그가 된다 (Entry.WaypointsFrom).
+                    route.SetWaypoints(floor.WaypointsFrom(route.origin.portName));
                 }
             }
 

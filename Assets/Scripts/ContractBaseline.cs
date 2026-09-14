@@ -72,6 +72,32 @@ namespace ProjectCargo.Voyage
 
             /// <summary>직선이 곧 바닥인지. 경유점이 없으면 그렇다.</summary>
             public bool IsStraight => waypoints == null || waypoints.Count == 0;
+
+            /// <summary>
+            /// <paramref name="from"/>에서 출발하는 방향으로 놓은 경유점.
+            ///
+            /// 캐시는 쌍마다 한 줄이고 그 줄은 <see cref="origin"/>→<see cref="destination"/> 순서로 담겼다.
+            /// <see cref="ContractBaseline.Find"/>는 순서를 안 가리므로, 반대 방향 계약(예: Colombo→Singapore)에
+            /// 담긴 순서 그대로 얹으면 배가 도착항 앞 점으로 먼저 갔다가 출발항 앞 점으로 되돌아오는
+            /// <b>지그재그</b>가 된다. 경유점이 하나면 방향이 없어 안 드러나고, 둘 이상이면 드러난다.
+            /// 2026-09-14 검토가 잡았다 — 첫 계약은 늘 Singapore 출발이라 배치 검사가 못 봤다.
+            /// </summary>
+            public List<Vector3> WaypointsFrom(string from) => Oriented(waypoints, from);
+
+            /// <inheritdoc cref="WaypointsFrom"/>
+            public List<Vector3> FullDetourSeedFrom(string from) => Oriented(fullDetourSeed, from);
+
+            private List<Vector3> Oriented(List<Vector3> points, string from)
+            {
+                if (points == null || from == origin)
+                {
+                    return points;
+                }
+
+                var reversed = new List<Vector3>(points);
+                reversed.Reverse();
+                return reversed;
+            }
         }
 
         public List<Entry> entries = new List<Entry>();

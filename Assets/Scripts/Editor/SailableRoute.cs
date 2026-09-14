@@ -140,7 +140,7 @@ namespace ProjectCargo.VoyageEditor
 
             if (!entry.IsStraight)
             {
-                route.SetWaypoints(entry.waypoints);
+                route.SetWaypoints(entry.WaypointsFrom(route.origin.portName));
             }
 
             return entry;
@@ -203,12 +203,12 @@ namespace ProjectCargo.VoyageEditor
 
             if (entry.waypoints != null && entry.waypoints.Count > 0)
             {
-                seeds.Add(entry.waypoints);
+                seeds.Add(entry.WaypointsFrom(route.origin.portName));
             }
 
             if (entry.fullDetourSeed != null && entry.fullDetourSeed.Count > 0)
             {
-                seeds.Add(entry.fullDetourSeed);
+                seeds.Add(entry.FullDetourSeedFrom(route.origin.portName));
             }
 
             return seeds.Count > 0 ? seeds : null;

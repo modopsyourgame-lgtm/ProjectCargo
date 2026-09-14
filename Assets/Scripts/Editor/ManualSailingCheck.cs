@@ -268,7 +268,7 @@ namespace ProjectCargo.VoyageEditor
 
             // ㉪ 뒤로 실패 중이다 (바닥 항로가 경유점 5개를 다 써 SidePoint 가 끝에 붙는다 — ㉮ 대기).
             // 그동안 진행도를 기준선에 넘긴다. 문턱 0.005: 2026-09-14 다섯 번 재어 0.949 가
-            // 왕복 표기까지 같았다 (흔들림 0). 표시가 소수 셋째 자리라 그 반을 문턱으로 둔다.
+            // 표시 자리까지 같았다 (흔들림 0). 표시가 소수 셋째 자리라 그 반을 문턱으로 둔다.
             Verdict.Say(Tag,
                 $"폴리라인 진행도 — 도착 {ship.IsDocked} / 진행도 {ship.Progress:F3} / " +
                 $"최대 후퇴 {worstDip:F4} (한계 0.02) / " +
@@ -402,7 +402,7 @@ namespace ProjectCargo.VoyageEditor
 
             // ㉪ 뒤로 실패 중이다 — AddWaypoint 가 정원 관문(5/5)에서 되돌아가 ResumeAuto 에 못 닿는다 (㉮ 대기).
             // 그동안 항로 시작점과 배의 거리를 기준선에 넘긴다. 문턱 1 unit: 2026-09-14 다섯 번 재어
-            // 300 이 왕복 표기까지 같았다 (흔들림 0). 판정 자체가 0.5 unit 을 요구하므로 그 두 배를 둔다.
+            // 300.00 이 같았고 왕복 표기 299.999969 도 그 뒤 실행에서 같았다 (흔들림 0). 판정 자체가 0.5 unit 을 요구하므로 그 두 배를 둔다.
             Verdict.Say(Tag,
                 $"자동 재개 — 항로 시작점 ({newStart.x:F0}, {newStart.z:F0}) / " +
                 $"배 위치 ({shipPosition.x:F0}, {shipPosition.z:F0}) / 차이 {gap:F2} unit / " +

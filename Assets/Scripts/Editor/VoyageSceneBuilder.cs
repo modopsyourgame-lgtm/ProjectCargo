@@ -1535,16 +1535,38 @@ namespace ProjectCargo.VoyageEditor
                             // 뺀 뒤의 항로로 아래 km·구역·폭풍을 잰다 — 담기는 것은 뺀 항로다.
                             int had = best.Count;
                             float hadKm = route.Distance;
+                            float hadInside = zone.InsideDistance;
+                            float hadStorm = storm.MeasureInside(route.Points);
                             List<Vector3> pruned = PruneCollinear(route, land, best);
-                            entry.waypoints.Clear();
-                            entry.waypoints.AddRange(pruned);
                             route.ClearWaypoints();
                             route.SetWaypoints(pruned);
+
+                            // 길이만 지키는 것이 아니라 <b>노출도</b> 지켜야 한다 — 구역·폭풍 km 가 조우 수와
+                            // 수리비로 이어지는 균형 자료다. 길이 0.1 km 안이라도 점은 옆으로 몇 km 비켜 있을 수
+                            // 있어(1,000 km 변에서 0.1 km 짧아지는 점은 7 km 옆이다) 노출이 조금 움직인다 —
+                            // Singapore–Kolkata 5 → 1 이 구역 1540.15 → 1539.93 / 폭풍 1342.08 → 1342.17 이었다.
+                            // 조우 수는 같아야 하고, 노출은 <see cref="FloorPruneExposureKm"/> 안이어야 한다.
+                            bool exposureKept = zone.EventsFor(zone.InsideDistance) == zone.EventsFor(hadInside)
+                                                && Mathf.Abs(zone.InsideDistance - hadInside) <= FloorPruneExposureKm
+                                                && Mathf.Abs(storm.MeasureInside(route.Points) - hadStorm) <= FloorPruneExposureKm;
+                            if (!exposureKept)
+                            {
+                                Debug.Log($"[바닥항로]   {entry.origin}–{entry.destination} 공선 점 안 뺌 — " +
+                                          $"빼면 노출이 움직인다 (구역 {hadInside:F2} → {zone.InsideDistance:F2} km / " +
+                                          $"폭풍 {hadStorm:F2} → {storm.MeasureInside(route.Points):F2} km)");
+                                pruned = best;
+                                route.ClearWaypoints();
+                                route.SetWaypoints(pruned);
+                            }
+
+                            entry.waypoints.Clear();
+                            entry.waypoints.AddRange(pruned);
                             if (pruned.Count < had)
                             {
                                 Debug.Log($"[바닥항로]   {entry.origin}–{entry.destination} 공선 점 뺌 — " +
                                           $"경유점 {had} → {pruned.Count}개 / {hadKm:F2} → {route.Distance:F2} km " +
-                                          $"(+{route.Distance - hadKm:F2}, 허용 {FloorPruneKm:F2})");
+                                          $"({route.Distance - hadKm:+0.00;-0.00}, 허용 -{FloorPruneKm:F2}) / " +
+                                          $"구역 {zone.InsideDistance:F2} km · 폭풍 {storm.MeasureInside(route.Points):F2} km 그대로");
                             }
                         }
                     }
@@ -1649,7 +1671,7 @@ namespace ProjectCargo.VoyageEditor
         ///   <b>공선 점 빼기(이것)</b> — 바닥 km 가 0.1 km 안에서 그대로라 균형 자료가 한 줄도 안 움직인다.
         ///        바뀌는 것은 씬의 경유점 수뿐이다.
         ///
-        /// 허용 0.1 km 인 근거: 공선 점을 빼면 길이 차가 0.00~0.01 km 다(측정). 0.1 은 그 열 배이고,
+        /// 허용 0.1 km(짧아지는 쪽 — 빼면 길어질 수는 없다)인 근거: 공선 점을 빼면 길이 차가 0.00~0.01 km 다(측정). 0.1 은 그 열 배이고,
         /// 화면 표시(정수 km)와 계약 칸 정렬(가장 가까운 두 쌍의 간격 24 km)에 닿지 않는다.
         /// 수렴 대조 허용(<see cref="BaselineTolerance"/> 1 km)까지 열면 칸 정렬이 움직일 수 있어 안 연다.
         /// </summary>
@@ -1660,10 +1682,17 @@ namespace ProjectCargo.VoyageEditor
             route.SetWaypoints(kept);
             float baseKm = route.Distance;
 
+            // 경유점을 빼면 항로는 <b>짧아지거나 같아진다</b> — 두 변을 한 변으로 바꾸는 것이라(삼각 부등식)
+            // 길어지는 길이 없다. 그래서 물을 것은 "얼마나 길어지나"가 아니라 "얼마나 짧아지나"다:
+            // 공선 점은 0.00 km, 진짜 꺾인 점은 몇 km 다. 진짜 꺾인 점을 빼서 짧아지고도 육지를 안 지난다면
+            // 그건 탐색이 놓친 더 짧은 바닥이라는 뜻이고, 여기서 조용히 바꿔 담을 일이 아니다 —
+            // 바닥 km 를 지키는 것이 이 자리의 약속이다. 2026-09-14 첫 판은 "길어지는 한도"를 재고 있어
+            // 그 관문이 죽은 코드였다(검토가 잡았다). 결과는 같았다 — 꺾인 점은 전부 육지가 막았다.
             while (kept.Count > 0)
             {
-                int cheapest = -1;
-                float cheapestKm = float.PositiveInfinity;
+                // 빼도 가장 <b>덜 변하는</b> 점부터 — 공선에 가장 가까운 점이다.
+                int flattest = -1;
+                float flattestKm = float.NegativeInfinity;
 
                 for (int i = 0; i < kept.Count; i++)
                 {
@@ -1678,21 +1707,21 @@ namespace ProjectCargo.VoyageEditor
                         continue;
                     }
 
-                    if (route.Distance < cheapestKm)
+                    if (route.Distance > flattestKm)
                     {
-                        cheapestKm = route.Distance;
-                        cheapest = i;
+                        flattestKm = route.Distance;
+                        flattest = i;
                     }
                 }
 
                 // 누적으로 잰다 — 원래 길이에서 허용 안에 있어야 한다. 한 점씩의 차로 재면
                 // 0.09 씩 여럿을 빼서 합이 허용을 넘는 길이 열린다.
-                if (cheapest < 0 || cheapestKm - baseKm > FloorPruneKm)
+                if (flattest < 0 || baseKm - flattestKm > FloorPruneKm)
                 {
                     break;
                 }
 
-                kept.RemoveAt(cheapest);
+                kept.RemoveAt(flattest);
             }
 
             route.ClearWaypoints();
@@ -1700,8 +1729,17 @@ namespace ProjectCargo.VoyageEditor
             return kept;
         }
 
-        /// <summary>공선 점을 뺄 때 바닥 항로가 길어져도 되는 한도 (km). 근거는 <see cref="PruneCollinear"/>.</summary>
+        /// <summary>공선 점을 뺄 때 바닥 항로가 짧아져도 되는 한도 (km). 근거는 <see cref="PruneCollinear"/>.</summary>
         private const float FloorPruneKm = 0.1f;
+
+        /// <summary>
+        /// 공선 점을 뺄 때 구역·폭풍 노출이 움직여도 되는 한도 (km). 조우 수는 따로 같아야 한다.
+        ///
+        /// 1 km 인 근거: 구역 1 km 는 조우 한 회의 1/548(0.2%)이고 폭풍 1 km 는 수리비 $9 다 —
+        /// 계약 한 판의 수리비가 $6,000 대인 자리에서 표시(정수 km·정수 달러)에 안 닿는다.
+        /// 0.1 로 두었더니 Singapore–Kolkata 가 구역 0.22 km 차로 5점 그대로 남아 정원을 다시 다 먹었다(2026-09-14).
+        /// </summary>
+        private const float FloorPruneExposureKm = 1f;
 
         /// <summary>
         /// 바닥 항로를 구할 때 쓸 재시작 수. 얕게 도는 근거는 위 주석에 있다.

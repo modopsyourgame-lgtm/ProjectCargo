@@ -139,6 +139,10 @@ namespace ProjectCargo.VoyageEditor
         private static readonly Dictionary<string, List<(string Head, float Value, float Tolerance)>>
             failedValues = new Dictionary<string, List<(string, float, float)>>();
 
+        /// <summary>검사별로 값을 들고 <b>통과한</b> 줄의 앞머리 — 기준선에서 줄을 빼는 유일한 근거다.</summary>
+        private static readonly Dictionary<string, List<string>> passedValueHeads =
+            new Dictionary<string, List<string>>();
+
         /// <summary>그 검사의 실패 출처. 안 재 본 검사(고리 밖)는 전부 0이다.</summary>
         private static (int Verdict, int Own, int Engine, int Word) Split(string name)
         {
@@ -291,6 +295,7 @@ namespace ProjectCargo.VoyageEditor
                                             engineErrorLines - engineBefore,
                                             Mathf.Max(0, wordFailureLines - wordBefore - Verdict.Failed));
                     failedValues[name] = new List<(string, float, float)>(Verdict.FailedValues);
+                    passedValueHeads[name] = new List<string>(Verdict.PassedValueHeads);
                     results.Add((name, failureLines - failuresBefore, Verdict.Count,
                                  clock.Elapsed.TotalSeconds, error));
                 }
@@ -416,8 +421,9 @@ namespace ProjectCargo.VoyageEditor
         ///
         /// <b>문턱은 값마다 다르다.</b> 부르는 자리가 실측 흔들림 위에서 정해 넘긴다
         /// (<c>tolerance</c>). 20% 같은 비율은 감이다 — 계약 길이와 좌표 오차와 달러는
-        /// 흔들리는 폭이 다르다. 2026-09-14에 아홉 값을 다섯 번씩 다시 재 봤더니 왕복 표기까지
-        /// 같았다. 그래서 문턱은 "흔들림"이 아니라 "표시 단위 하나"에서 왔다 — 각 자리 주석에 있다.
+        /// 흔들리는 폭이 다르다. 2026-09-14에 아홉 값을 다섯 번씩 다시 재 봤더니 표시 자리까지 같았고,
+        /// 왕복 표기(R)로도 그 뒤 실행들에서 같은 값이 나왔다. 그래서 문턱은 "흔들림"이 아니라
+        /// "표시 단위 하나"에서 왔다 — 각 자리 주석에 있다.
         ///
         /// <b>움직임은 그 실행에서 한 번 실패로 난다.</b> 그 뒤 기준선은 새 값으로 갱신된다 —
         /// 안 갱신하면 다음 움직임을 옛 값과 견주게 된다. 대신 파일이 커밋 대상이라
@@ -489,14 +495,21 @@ namespace ProjectCargo.VoyageEditor
             var moved = new List<string>();
             var added = new List<string>();
             var gone = new List<string>();
+            var missing = new List<string>();
             var retuned = new List<string>();
             int measured = 0;
 
             foreach (KeyValuePair<string, List<(string Head, float Value, float Tolerance)>> ran in failedValues)
             {
                 string check = ran.Key;
+                passedValueHeads.TryGetValue(check, out List<string> passedHeads);
 
-                // 이 검사의 옛 줄 중 이번에 안 나온 것 — 통과로 돌아섰거나 값을 안 넘기게 됐다.
+                // 이 검사의 옛 줄 중 이번에 어긋난 줄로 안 나온 것. 둘로 가른다 —
+                //   통과로 돌아섰다  → 기준선에서 뺀다. 그 줄이 값을 들고 통과로 찍힌 것을 봤다.
+                //   아예 안 나왔다   → <b>빼지 않고 어긋남으로 낸다.</b> 검사가 그 줄에 닿기 전에 되돌아갔거나
+                //                      (배가 안 움직여 도착 판정에 못 닿는 것이 ⑦의 회귀 그 모양이다) 판정을 지운 것이다.
+                //                      조용히 빼면 회귀를 지나는 동안 값이 바뀐 것을 다음 실행이 못 본다.
+                //                      판정을 일부러 지웠으면 이 기준선의 줄도 같은 커밋에서 지운다.
                 for (int i = baseline.Count - 1; i >= 0; i--)
                 {
                     if (baseline[i].Check != check)
@@ -505,10 +518,19 @@ namespace ProjectCargo.VoyageEditor
                     }
 
                     string head = baseline[i].Head;
-                    if (!ran.Value.Exists(v => v.Head == head))
+                    if (ran.Value.Exists(v => v.Head == head))
+                    {
+                        continue;
+                    }
+
+                    if (passedHeads != null && passedHeads.Contains(head))
                     {
                         gone.Add($"{check}「{head}」 {R(baseline[i].Value)}");
                         baseline.RemoveAt(i);
+                    }
+                    else
+                    {
+                        missing.Add($"{check}「{head}」 (마지막 값 {R(baseline[i].Value)})");
                     }
                 }
 
@@ -524,7 +546,8 @@ namespace ProjectCargo.VoyageEditor
                     }
 
                     (string _, string _, float old, float oldTolerance) = baseline[at];
-                    if (Mathf.Abs(value - old) > tolerance)
+                    // NaN 은 어느 쪽이든 "움직임"이다 — NaN 과의 비교는 늘 거짓이라 조용히 눌러앉는다.
+                    if (float.IsNaN(value) || float.IsNaN(old) || Mathf.Abs(value - old) > tolerance)
                     {
                         moved.Add($"{check}「{head}」 {R(old)} → {R(value)} (문턱 ±{R(tolerance)})");
                     }
@@ -550,6 +573,15 @@ namespace ProjectCargo.VoyageEditor
                 "문턱은 값마다 실측 위에서 정했다. 움직였으면 그 줄의 검사를 열어 무엇이 바뀌었는지 볼 것 — " +
                 $"기준선은 이 실행의 값으로 갱신되고, 움직임은 {FailedValuesPath} 의 git 변경으로 남는다");
 
+            // 물음이 다르므로 줄을 따로 낸다 (⑦-ⓐ). 안 나온 줄은 ①-b 다 — 없으면 없다고 말해야 한다.
+            Verdict.Say(Tag,
+                $"지켜보던 어긋난 줄이 이번 실행에 다 나왔다 — 안 나온 줄 {missing.Count}개" +
+                (missing.Count > 0 ? $" [{string.Join(" · ", missing)}]" : string.Empty),
+                missing.Count == 0,
+                "어긋난 줄로도, 값을 들고 맞은 줄로도 안 찍혔다는 것은 검사가 그 줄에 닿기 전에 되돌아갔거나 판정을 지웠다는 뜻이다. " +
+                "되돌아간 것이면 그 검사의 오류 줄을 볼 것. 판정을 지운 것이면 기준선 파일에서 그 줄을 같이 지울 것 — " +
+                "지우기 전까지 이 줄은 계속 난다");
+
             if (added.Count > 0)
             {
                 Debug.Log($"[전체검증] 새로 지켜보는 줄 {added.Count}개 — {string.Join(" · ", added)}");
@@ -557,7 +589,7 @@ namespace ProjectCargo.VoyageEditor
 
             if (gone.Count > 0)
             {
-                Debug.Log($"[전체검증] 어긋남이 풀려(또는 값을 안 넘겨) 지켜보기를 그친 줄 {gone.Count}개 — " +
+                Debug.Log($"[전체검증] 통과로 돌아서서 지켜보기를 그친 줄 {gone.Count}개 — " +
                           string.Join(" · ", gone));
             }
 
@@ -572,14 +604,22 @@ namespace ProjectCargo.VoyageEditor
                 // 그게 맞다. 없는 것은 없다고 남긴다.
                 if (File.Exists(FailedValuesPath))
                 {
+                    // .meta 도 같이 지운다 — 남기면 Unity 가 고아 .meta 경고를 내고 guid 를 다시 만든다.
                     File.Delete(FailedValuesPath);
+                    if (File.Exists(FailedValuesPath + ".meta"))
+                    {
+                        File.Delete(FailedValuesPath + ".meta");
+                    }
+
                     Debug.Log($"[전체검증] 지켜볼 어긋난 줄이 없다 — {FailedValuesPath} 를 지웠다");
                 }
             }
             else
             {
                 var text = new StringBuilder();
-                text.Append("# 어긋난 채로 오래 가는 판정이 담은 수의 기준선. RunAllChecks가 만든다. 손으로 고치지 말 것.\n");
+                text.Append("# 어긋난 채로 오래 가는 판정이 담은 수의 기준선. RunAllChecks가 만든다.\n");
+                text.Append("# 값은 손으로 고치지 말 것. 줄이 빠지는 것은 그 판정이 통과로 찍힐 때뿐이다 —\n");
+                text.Append("# 판정 자체를 지웠으면 그 줄을 같은 커밋에서 손으로 지운다 (지우기 전까지 \"안 나온 줄\"로 난다).\n");
                 text.Append($"# {FailedValueRuleTag}\n");
                 text.Append("# 왜 필요한가: 어긋난 판정은 배경이 된다. 계약 길이가 11분 20초에서 60분 00초가 되는 동안\n");
                 text.Append("# 로그 12개가 그냥 지나갔다 (SilentShapes 7). 통과/어긋남만 세는 장치는 이걸 못 본다.\n");
