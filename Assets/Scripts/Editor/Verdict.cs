@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace ProjectCargo.VoyageEditor
@@ -65,11 +67,38 @@ namespace ProjectCargo.VoyageEditor
         /// </summary>
         public static int Failed { get; private set; }
 
+        /// <summary>
+        /// 실패한 판정이 담아 넘긴 수. <b>실패 줄 안의 수를 읽는 자리다</b> (SilentShapes ⑦).
+        ///
+        /// 판정이 한 번 실패로 자리 잡으면 그 줄은 배경이 되고, 안의 수가 다섯 배 뒤집혀도
+        /// 아무 장치도 안 운다 — 계약 길이가 11분 20초에서 60분 00초가 되는 동안 로그 12개가
+        /// 그냥 지나갔다. 그래서 오래 갈 실패는 <see cref="Say"/>에 <c>value</c>를 넘기고,
+        /// <see cref="RunAllChecks"/>가 검사마다 여기 것을 거둬 기준선과 견준다.
+        ///
+        /// 열쇠는 <b>메시지 앞머리</b>(" — " 앞)다. 이 저장소의 판정 문구는
+        /// "물음 — 값들" 꼴이라 앞머리에는 수가 안 들어간다. 낱말 정규식으로 수를 뽑는 길(㉡)을
+        /// 안 택한 이유가 그것이다 — 계약 길이 줄에는 수가 아홉 개라 어느 것이 뜻 있는 수인지
+        /// 글자로는 모른다. 부르는 자리가 <b>어느 수</b>인지 말해야 값마다 문턱을 둘 수 있다.
+        /// </summary>
+        public static List<(string Head, float Value, float Tolerance)> FailedValues { get; } =
+            new List<(string, float, float)>();
+
         /// <summary>검사 하나를 돌리기 전에 <see cref="RunAllChecks"/>가 부른다.</summary>
         public static void Reset()
         {
             Count = 0;
             Failed = 0;
+            FailedValues.Clear();
+        }
+
+        /// <summary>
+        /// 메시지에서 열쇠가 될 앞머리. " — " 앞까지다. 없으면 메시지 전부.
+        /// 같은 검사 안에서 앞머리가 겹치면 <see cref="Say"/>가 뒤에 " #2" 를 붙인다.
+        /// </summary>
+        public static string Head(string message)
+        {
+            int cut = message.IndexOf(" — ", StringComparison.Ordinal);
+            return (cut > 0 ? message.Substring(0, cut) : message).Trim();
         }
 
         /// <summary>
@@ -84,13 +113,42 @@ namespace ProjectCargo.VoyageEditor
         /// "여기서 실패면 자동으로 돌아가 버린다"라고 적었더니 <b>통과한 판정이</b>
         /// 실패 1줄로 세어져 전체 실패가 57 → 58이 됐다.
         /// 아래에서 막는다. 실패 세기까지 구조로 옮기면 이 막음도 지운다.
+        ///
+        /// <paramref name="value"/>는 <b>오래 갈 실패</b>에만 넘긴다 — 그 줄이 실패인 동안
+        /// 지켜볼 수 하나다. 통과한 줄에서는 아무 일도 안 한다. 208곳 전부에 넘기지 않는다;
+        /// 새 실패가 오래 갈 것으로 보일 때 그 자리에 더한다.
+        ///
+        /// <paramref name="tolerance"/>는 그 수의 <b>실측 흔들림</b> 위에서 정한 문턱이다.
+        /// 20% 같은 비율은 감이다 — 값마다 흔들림이 다르다. 넘기는 자리에 재 본 값을 적을 것.
+        /// 이 문턱보다 크게 움직이면 <see cref="RunAllChecks"/>가 요약에 실패로 낸다.
         /// </summary>
-        public static void Say(string tag, string message, bool passed, string why = null)
+        public static void Say(string tag, string message, bool passed, string why = null,
+                               float? value = null, float tolerance = 0f)
         {
             Count++;
             if (!passed)
             {
                 Failed++;
+
+                if (value.HasValue)
+                {
+                    string head = Head(message);
+                    int same = 0;
+                    foreach ((string seen, float _, float _) in FailedValues)
+                    {
+                        if (seen == head || seen.StartsWith(head + " #", StringComparison.Ordinal))
+                        {
+                            same++;
+                        }
+                    }
+
+                    if (same > 0)
+                    {
+                        head = $"{head} #{same + 1}";
+                    }
+
+                    FailedValues.Add((head, value.Value, tolerance));
+                }
             }
 
             if (!string.IsNullOrEmpty(why) && (why.Contains("통과") || why.Contains("실패")))

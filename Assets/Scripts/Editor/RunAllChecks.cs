@@ -132,6 +132,13 @@ namespace ProjectCargo.VoyageEditor
         private static readonly Dictionary<string, (int Verdict, int Own, int Engine, int Word)>
             failureSources = new Dictionary<string, (int, int, int, int)>();
 
+        /// <summary>
+        /// 검사별로 거둔 <b>실패 줄 안의 수</b> — <see cref="Verdict.FailedValues"/>를 검사가 끝날 때 옮겨 담는다.
+        /// <see cref="FailedValuesResult"/>가 기준선과 견준다. 이번 실행에서 안 돈 검사는 여기 없다.
+        /// </summary>
+        private static readonly Dictionary<string, List<(string Head, float Value, float Tolerance)>>
+            failedValues = new Dictionary<string, List<(string, float, float)>>();
+
         /// <summary>그 검사의 실패 출처. 안 재 본 검사(고리 밖)는 전부 0이다.</summary>
         private static (int Verdict, int Own, int Engine, int Word) Split(string name)
         {
@@ -283,6 +290,7 @@ namespace ProjectCargo.VoyageEditor
                                             ownErrorLines - ownBefore,
                                             engineErrorLines - engineBefore,
                                             Mathf.Max(0, wordFailureLines - wordBefore - Verdict.Failed));
+                    failedValues[name] = new List<(string, float, float)>(Verdict.FailedValues);
                     results.Add((name, failureLines - failuresBefore, Verdict.Count,
                                  clock.Elapsed.TotalSeconds, error));
                 }
@@ -296,6 +304,10 @@ namespace ProjectCargo.VoyageEditor
                 {
                     results.Add(RosterResult());
                 }
+
+                // 실패 줄 안의 수도 검사 하나로 센다. 일부만 돌 때도 센다 — 그래야 고치는 동안
+                // 그 검사의 값이 움직인 것을 그 자리에서 본다. 안 돈 검사의 기준선은 그대로 둔다.
+                results.Add(FailedValuesResult());
             }
             finally
             {
@@ -374,6 +386,238 @@ namespace ProjectCargo.VoyageEditor
             }
 
             return ("BalanceStamp", fresh ? 0 : 1, Verdict.Count, clock.Elapsed.TotalSeconds, null);
+        }
+
+        /// <summary>실패 줄 안의 수를 적어 두는 곳. 움직이면 무언가 바뀐 것이다.</summary>
+        private const string FailedValuesPath = "Assets/Editor/FailedValues.txt";
+
+        /// <summary>
+        /// 실패 줄의 수를 적는 규칙의 이름. 판정 수 기준선과 같은 이유로 파일에 함께 적는다 —
+        /// 규칙이 바뀌면 옛 수는 다른 자로 잰 수라 견줄 수 없다.
+        /// </summary>
+        private const string FailedValueRuleTag =
+            "규칙: 어긋난 판정이 Verdict.Say 에 넘긴 value 를 (검사·물음) 열쇠로 적는다 — 낱말은 안 본다 (v1)";
+
+        /// <summary>
+        /// <b>실패한 판정 안의 수가 움직였는가.</b> SilentShapes ⑦의 장치다.
+        ///
+        /// 판정 수 기준선은 "판정이 줄었나"를, 경고 수 기준선은 "경고가 늘었나"를 본다.
+        /// 둘 다 통과/실패만 센다. 그런데 <b>이미 실패한 줄</b>은 그 안의 수가 뒤집혀도
+        /// 통과/실패가 그대로라 아무 장치도 안 울었다 — 계약 길이가 11분 20초에서
+        /// 60분 00초가 되는 동안 로그 12개(2026-09-07 ~ 09-09)가 그냥 지나갔다.
+        /// 그 줄은 8월부터 실패 중이었고(목표값에 근거가 없다), 실패 목록에 계속 있었다.
+        ///
+        /// 그래서 오래 갈 실패는 <see cref="Verdict.Say"/>에 값을 넘기고, 여기서
+        /// (검사·물음) → 값을 기준선에 적어 다음 실행과 견준다.
+        ///
+        /// <b>양방향이다.</b> 판정 수 기준선은 한 방향(늘면 조용히 담고 줄면 실패)인데
+        /// 여기서는 늘어도 줄어도 문턱을 넘으면 실패다 — 어느 쪽이든 "무언가 바뀌었다"이고,
+        /// 좋아진 것인지 나빠진 것인지는 그 줄을 열어 봐야 안다.
+        ///
+        /// <b>문턱은 값마다 다르다.</b> 부르는 자리가 실측 흔들림 위에서 정해 넘긴다
+        /// (<c>tolerance</c>). 20% 같은 비율은 감이다 — 계약 길이와 좌표 오차와 달러는
+        /// 흔들리는 폭이 다르다. 2026-09-14에 아홉 값을 다섯 번씩 다시 재 봤더니 왕복 표기까지
+        /// 같았다. 그래서 문턱은 "흔들림"이 아니라 "표시 단위 하나"에서 왔다 — 각 자리 주석에 있다.
+        ///
+        /// <b>움직임은 그 실행에서 한 번 실패로 난다.</b> 그 뒤 기준선은 새 값으로 갱신된다 —
+        /// 안 갱신하면 다음 움직임을 옛 값과 견주게 된다. 대신 파일이 커밋 대상이라
+        /// 움직임은 git 의 파일 변경으로 남는다. 커밋할 때 그 변경 줄을 읽을 것.
+        ///
+        /// 줄이 통과로 돌아서면 기준선에서 빠진다. 다시 실패하면 새 줄로 든다 —
+        /// 그건 실패 줄 수가 늘어난 것이라 이미 요약에 보인다.
+        /// </summary>
+        private static (string, int, int, double, string) FailedValuesResult()
+        {
+            int failuresBefore = failureLines;
+            int engineBefore = engineErrorLines;
+            int ownBefore = ownErrorLines;
+            int wordBefore = wordFailureLines;
+            Verdict.Reset();
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+
+            // 열쇠는 (검사, 물음). 순서를 지키려고 목록으로 들고 사전으로 찾는다.
+            var baseline = new List<(string Check, string Head, float Value, float Tolerance)>();
+            bool sameRule = false;
+
+            if (File.Exists(FailedValuesPath))
+            {
+                foreach (string raw in File.ReadAllLines(FailedValuesPath))
+                {
+                    if (raw.Contains(FailedValueRuleTag))
+                    {
+                        sameRule = true;
+                        break;
+                    }
+                }
+
+                if (!sameRule)
+                {
+                    Debug.Log($"[전체검증] 어긋난 줄의 수를 적는 규칙이 바뀌었다 — 기준선을 새로 잡는다 " +
+                              $"({FailedValueRuleTag})");
+                }
+            }
+
+            if (sameRule)
+            {
+                foreach (string raw in File.ReadAllLines(FailedValuesPath))
+                {
+                    string line = raw.Trim();
+                    if (line.Length == 0 || line[0] == '#')
+                    {
+                        continue;
+                    }
+
+                    string[] parts = line.Split('|');
+                    if (parts.Length < 4
+                        || !float.TryParse(parts[2].Trim(), System.Globalization.NumberStyles.Float,
+                                           System.Globalization.CultureInfo.InvariantCulture, out float value)
+                        || !float.TryParse(parts[3].Trim(), System.Globalization.NumberStyles.Float,
+                                           System.Globalization.CultureInfo.InvariantCulture, out float tolerance))
+                    {
+                        continue;
+                    }
+
+                    baseline.Add((parts[0].Trim(), parts[1].Trim(), value, tolerance));
+                }
+            }
+
+            int Find(string check, string head) =>
+                baseline.FindIndex(b => b.Check == check && b.Head == head);
+
+            string R(float f) => f.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+
+            var moved = new List<string>();
+            var added = new List<string>();
+            var gone = new List<string>();
+            var retuned = new List<string>();
+            int measured = 0;
+
+            foreach (KeyValuePair<string, List<(string Head, float Value, float Tolerance)>> ran in failedValues)
+            {
+                string check = ran.Key;
+
+                // 이 검사의 옛 줄 중 이번에 안 나온 것 — 통과로 돌아섰거나 값을 안 넘기게 됐다.
+                for (int i = baseline.Count - 1; i >= 0; i--)
+                {
+                    if (baseline[i].Check != check)
+                    {
+                        continue;
+                    }
+
+                    string head = baseline[i].Head;
+                    if (!ran.Value.Exists(v => v.Head == head))
+                    {
+                        gone.Add($"{check}「{head}」 {R(baseline[i].Value)}");
+                        baseline.RemoveAt(i);
+                    }
+                }
+
+                foreach ((string head, float value, float tolerance) in ran.Value)
+                {
+                    measured++;
+                    int at = Find(check, head);
+                    if (at < 0)
+                    {
+                        added.Add($"{check}「{head}」 {R(value)} (문턱 ±{R(tolerance)})");
+                        baseline.Add((check, head, value, tolerance));
+                        continue;
+                    }
+
+                    (string _, string _, float old, float oldTolerance) = baseline[at];
+                    if (Mathf.Abs(value - old) > tolerance)
+                    {
+                        moved.Add($"{check}「{head}」 {R(old)} → {R(value)} (문턱 ±{R(tolerance)})");
+                    }
+
+                    // 문턱은 부르는 자리가 정한다. 파일의 문턱은 사본이라 코드가 이기되,
+                    // 바뀐 것은 적어 둔다 — 문턱을 넓혀 덮는 일이 조용히 지나가면 안 된다.
+                    if (!Mathf.Approximately(oldTolerance, tolerance))
+                    {
+                        retuned.Add($"{check}「{head}」 ±{R(oldTolerance)} → ±{R(tolerance)}");
+                    }
+
+                    baseline[at] = (check, head, value, tolerance);
+                }
+            }
+
+            // 낱말 세기에 안 걸리게 이 줄들에는 판정 낱말을 안 쓴다 — "어긋난 줄"이라 부른다.
+            Verdict.Say(Tag,
+                $"어긋난 판정 안의 수가 그대로다 — 지켜보는 줄 {baseline.Count}개 / " +
+                $"이번에 잰 줄 {measured}개 / 움직인 줄 {moved.Count}개" +
+                (moved.Count > 0 ? $" [{string.Join(" · ", moved)}]" : string.Empty),
+                moved.Count == 0,
+                "어긋난 채로 오래 가는 판정은 배경이 되어 안의 수가 뒤집혀도 아무도 안 읽는다. " +
+                "문턱은 값마다 실측 위에서 정했다. 움직였으면 그 줄의 검사를 열어 무엇이 바뀌었는지 볼 것 — " +
+                $"기준선은 이 실행의 값으로 갱신되고, 움직임은 {FailedValuesPath} 의 git 변경으로 남는다");
+
+            if (added.Count > 0)
+            {
+                Debug.Log($"[전체검증] 새로 지켜보는 줄 {added.Count}개 — {string.Join(" · ", added)}");
+            }
+
+            if (gone.Count > 0)
+            {
+                Debug.Log($"[전체검증] 어긋남이 풀려(또는 값을 안 넘겨) 지켜보기를 그친 줄 {gone.Count}개 — " +
+                          string.Join(" · ", gone));
+            }
+
+            if (retuned.Count > 0)
+            {
+                Debug.Log($"[전체검증] 문턱이 바뀐 줄 {retuned.Count}개 — {string.Join(" · ", retuned)}");
+            }
+
+            if (baseline.Count == 0)
+            {
+                // 지켜볼 줄이 없으면 파일도 없다. 빈 표를 두면 DataFileCheck 가 "자료 0줄"로 잡는다 —
+                // 그게 맞다. 없는 것은 없다고 남긴다.
+                if (File.Exists(FailedValuesPath))
+                {
+                    File.Delete(FailedValuesPath);
+                    Debug.Log($"[전체검증] 지켜볼 어긋난 줄이 없다 — {FailedValuesPath} 를 지웠다");
+                }
+            }
+            else
+            {
+                var text = new StringBuilder();
+                text.Append("# 어긋난 채로 오래 가는 판정이 담은 수의 기준선. RunAllChecks가 만든다. 손으로 고치지 말 것.\n");
+                text.Append($"# {FailedValueRuleTag}\n");
+                text.Append("# 왜 필요한가: 어긋난 판정은 배경이 된다. 계약 길이가 11분 20초에서 60분 00초가 되는 동안\n");
+                text.Append("# 로그 12개가 그냥 지나갔다 (SilentShapes 7). 통과/어긋남만 세는 장치는 이걸 못 본다.\n");
+                text.Append("# 양방향이다 — 늘어도 줄어도 문턱을 넘으면 그 실행의 요약에 어긋남으로 난다. 그 뒤 이 파일은\n");
+                text.Append("# 새 값으로 갱신되므로 움직임은 이 파일의 git 변경으로 남는다. 커밋할 때 그 변경 줄을 읽을 것.\n");
+                text.Append("# 줄이 통과로 돌아서면 여기서 빠진다. 값은 부동소수 왕복 표기(R).\n");
+                text.Append("# 문턱은 부르는 자리(Verdict.Say 의 tolerance)가 값마다 실측 위에서 정한다. 여기 적힌 것은 그 사본이다.\n");
+                text.Append("#\n");
+                text.Append("# 형식: 검사 | 물음 | 값 | 문턱\n");
+                text.Append("\n");
+
+                baseline.Sort((a, b) =>
+                {
+                    int byCheck = string.CompareOrdinal(a.Check, b.Check);
+                    return byCheck != 0 ? byCheck : string.CompareOrdinal(a.Head, b.Head);
+                });
+
+                foreach ((string check, string head, float value, float tolerance) in baseline)
+                {
+                    text.Append(check).Append(" | ").Append(head)
+                        .Append(" | ").Append(R(value))
+                        .Append(" | ").Append(R(tolerance))
+                        .Append('\n');
+                }
+
+                Directory.CreateDirectory(Path.GetDirectoryName(FailedValuesPath));
+                File.WriteAllText(FailedValuesPath, text.ToString(), new UTF8Encoding(false));
+            }
+
+            clock.Stop();
+            structuredVerdicts["FailedValues"] = Verdict.Count;
+            failureSources["FailedValues"] = (Verdict.Failed,
+                                              ownErrorLines - ownBefore,
+                                              engineErrorLines - engineBefore,
+                                              Mathf.Max(0, wordFailureLines - wordBefore - Verdict.Failed));
+
+            return ("FailedValues", failureLines - failuresBefore, Verdict.Count,
+                    clock.Elapsed.TotalSeconds, null);
         }
 
         /// <summary>

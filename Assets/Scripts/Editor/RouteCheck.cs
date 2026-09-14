@@ -324,10 +324,14 @@ namespace ProjectCargo.VoyageEditor
                 }
             }
 
+            // ㉪ 뒤로 실패 중이다 — Singapore–Colombo 직선이 육지를 576.6 km 지나 40번 다 거부된다 (㉮ 대기).
+            // 그동안 찍힌 개수를 기준선에 넘긴다. 정수라 문턱 0.5 — 하나라도 찍히면 움직인 것이다.
+            // 2026-09-14 다섯 번 재어 0 으로 같았다.
             Verdict.Say(Tag,
                 $"상한 — {before}개에서 {tries}번 찍음 → {route.waypoints.Count}개 " +
                 $"(상한 {editor.maxWaypoints})",
-                route.waypoints.Count == editor.maxWaypoints);
+                route.waypoints.Count == editor.maxWaypoints,
+                value: route.waypoints.Count, tolerance: 0.5f);
 
             // ④-2 지도 밖은 경계에서 멈추는지
             route.ClearWaypoints();
@@ -343,11 +347,14 @@ namespace ProjectCargo.VoyageEditor
             bool onEdge = Mathf.Abs(Mathf.Abs(placed.x) - half) < 0.01f
                           || Mathf.Abs(Mathf.Abs(placed.z) - half) < 0.01f;
 
+            // ㉪ 뒤로 실패 중이다 — 잘린 자리 (2096, −2096) 다음 구간이 스리랑카를 지나 거부된다 (㉮ 대기).
+            // 그동안 찍힌 개수를 기준선에 넘긴다 (지금 0). 정수라 문턱 0.5. 2026-09-14 다섯 번 재어 같았다.
             Verdict.Say(Tag,
                 $"지도 밖 경유점 — ({outside.x:F0}, {outside.z:F0}) 찍음 → " +
                 $"({placed.x:F0}, {placed.z:F0}) / 경계 ±{half:F0} / " +
                 $"읽기값 \"{editor.BuildReadout()}\"",
-                clamped && onEdge);
+                clamped && onEdge,
+                value: route.waypoints.Count, tolerance: 0.5f);
 
             route.ClearWaypoints();
             editor.AddWaypoint(Vector3.Lerp(start, end, 0.5f) + new Vector3(0f, 0f, 400f));

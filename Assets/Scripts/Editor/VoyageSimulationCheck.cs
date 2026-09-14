@@ -360,11 +360,16 @@ namespace ProjectCargo.VoyageEditor
             // 항구 링 반경 52.4 unit의 2%다.
             float tolerance = FixedStep * ship.baseSpeed * expectedMultiplier + 2f;
 
+            // 1x 는 ㉪ 뒤로 실패 중이다 — 바닥 항로가 경유점 5개라 도착 앞 꺾임에서 조타가 코너를 잘라
+            // 좌표 오차 2.60 unit 이 됐다 (허용 +2 는 옛 기하에서 잰 값, ㉮ 뒤에 다시 잰다).
+            // 그동안 좌표 오차를 기준선에 넘긴다. 문턱 0.01 unit: 2026-09-14 다섯 번 재어 2.6006 이
+            // 왕복 표기까지 같았다 (흔들림 0). 표시가 소수 넷째 자리, 옛 실측 잡음이 1.10 이라 그 사이에 둔다.
             Verdict.Say(Tag,
                 $"{expectedMultiplier}x 도착 — 경과 {ship.ElapsedVoyageTime:F2}초 " +
                 $"(기대 {expectedSeconds:F2}초, 오차 {error:F3}초) / " +
                 $"도착 좌표 오차 {positionError:F4} unit / 남은 거리 {ship.RemainingDistance:F4}",
-                error <= FixedStep + 0.001f && positionError <= tolerance);
+                error <= FixedStep + 0.001f && positionError <= tolerance,
+                value: positionError, tolerance: 0.01f);
         }
 
         /// <summary>HUD 본문 서식이 깨지지 않는지 항해 중간 시점에서 확인한다.</summary>

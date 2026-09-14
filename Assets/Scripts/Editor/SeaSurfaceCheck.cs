@@ -158,10 +158,14 @@ namespace ProjectCargo.VoyageEditor
                 Mathf.Abs(check.g - target.g),
                 Mathf.Abs(check.b - target.b)) * 255f;
 
+            // -nographics 에서는 늘 실패다 (RenderTexture 가 안 그려져 화면이 #CDCDCD 로 읽힌다 — 엔진 몫).
+            // 그 실패 안의 오차를 기준선에 넘긴다. 문턱 1/255: 화면을 읽는 자리라 한 눈금이 단위다.
+            // 2026-09-14 창 있는 배치 다섯 번에서는 5.7 로 같았고(통과), -nographics 둘에서는 191.0 으로 같았다.
             Verdict.Say(Tag,
                 $"확인 — albedo #{hex} → 화면 #{ColorUtility.ToHtmlStringRGB(check)} " +
                 $"(목표 {TargetHex}) / 최대 오차 {error:F1}/255",
-                error < 8f);
+                error < 8f,
+                value: error, tolerance: 1f);
             Debug.Log($"[수면검증] ★ SeaAlbedoHex를 \"#{hex}\"로 두면 된다");
         }
 

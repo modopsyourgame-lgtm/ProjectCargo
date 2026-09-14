@@ -266,11 +266,15 @@ namespace ProjectCargo.VoyageEditor
             float sailed = ship.TotalSailedDistance;
             bool passed = ship.IsDocked && ship.Progress > 0.99f && worstDip < 0.02f;
 
+            // ㉪ 뒤로 실패 중이다 (바닥 항로가 경유점 5개를 다 써 SidePoint 가 끝에 붙는다 — ㉮ 대기).
+            // 그동안 진행도를 기준선에 넘긴다. 문턱 0.005: 2026-09-14 다섯 번 재어 0.949 가
+            // 왕복 표기까지 같았다 (흔들림 0). 표시가 소수 셋째 자리라 그 반을 문턱으로 둔다.
             Verdict.Say(Tag,
                 $"폴리라인 진행도 — 도착 {ship.IsDocked} / 진행도 {ship.Progress:F3} / " +
                 $"최대 후퇴 {worstDip:F4} (한계 0.02) / " +
                 $"계획 {planned:F0} → 실제 {sailed:F0} unit (+{sailed - planned:F0}, 조타로 크게 돈 몫)",
-                passed);
+                passed,
+                value: ship.Progress, tolerance: 0.005f);
 
             route.ClearWaypoints();
         }
@@ -396,11 +400,15 @@ namespace ProjectCargo.VoyageEditor
             float gap = Vector2.Distance(
                 new Vector2(newStart.x, newStart.z), new Vector2(shipPosition.x, shipPosition.z));
 
+            // ㉪ 뒤로 실패 중이다 — AddWaypoint 가 정원 관문(5/5)에서 되돌아가 ResumeAuto 에 못 닿는다 (㉮ 대기).
+            // 그동안 항로 시작점과 배의 거리를 기준선에 넘긴다. 문턱 1 unit: 2026-09-14 다섯 번 재어
+            // 300 이 왕복 표기까지 같았다 (흔들림 0). 판정 자체가 0.5 unit 을 요구하므로 그 두 배를 둔다.
             Verdict.Say(Tag,
                 $"자동 재개 — 항로 시작점 ({newStart.x:F0}, {newStart.z:F0}) / " +
                 $"배 위치 ({shipPosition.x:F0}, {shipPosition.z:F0}) / 차이 {gap:F2} unit / " +
                 $"수동 해제 {!ship.IsManual} / 진행도 초기화 {ship.TraveledDistance:F1}",
-                gap < 0.5f && !ship.IsManual && ship.TraveledDistance < 0.5f);
+                gap < 0.5f && !ship.IsManual && ship.TraveledDistance < 0.5f,
+                value: gap, tolerance: 1f);
 
             Verdict.Say(Tag,
                 $"계약 거리 불변 — {route.ContractDistance:F1} unit " +
@@ -415,7 +423,11 @@ namespace ProjectCargo.VoyageEditor
                 guard += FixedStep;
             }
 
-            Verdict.Say(Tag, $"재개한 항로로 정박 — {ship.IsDocked} ({guard:F0}초)", ship.IsDocked);
+            // 위 줄의 곁가지라 함께 실패 중이다 (수동이 안 풀려 항로를 안 본다). 걸린 초를 기준선에 넘긴다 —
+            // 지금은 상한 6,000초 그대로다. 문턱 1초: 2026-09-14 다섯 번 재어 같았다 (흔들림 0).
+            // 값이 6,000 아래로 내려오면 배가 어떤 길로든 정박한 것이라 그 자체가 읽을 일이다.
+            Verdict.Say(Tag, $"재개한 항로로 정박 — {ship.IsDocked} ({guard:F0}초)", ship.IsDocked,
+                        value: guard, tolerance: 1f);
         }
 
         /// <summary>수동 상태로 목적지에 다가가면 정박하는지. 항로가 없어도 살아 있어야 한다.</summary>
