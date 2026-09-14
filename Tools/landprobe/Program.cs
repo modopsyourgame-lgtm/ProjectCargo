@@ -3054,6 +3054,40 @@ namespace LandProbeHarness
                 return seeds.Count > 0 ? seeds : null;
             }
 
+            // <b>구성으로 못 하는 보장은 대조로 한다.</b> 씨앗이 합격 띠(limit − epsilon) 경계에 있으면 Consider 가
+            // 떨어뜨릴 수 있고, 그러면 결과가 무작위 탐색의 더 긴 값이 된다. 그래서 적기 전에 이전 자료를
+            // 이 지도에서 다시 재 본다 — 아직 합법이고(육지 0, 노출 ≤ 한계) 지금 찾은 것보다 짧으면 이전 자료를 적는다.
+            // 이전 자료가 이 지도에서 불법이면 다른 세계의 값이라 지우는 것이 맞다.
+            List<Vector3> KeepPrevious(Setup setup, string from, string to, int events, List<Vector3> found, float limit)
+            {
+                if (!previous.TryGetValue(Key(from, to, events), out KnownRow old) || old.Points.Count == 0)
+                {
+                    return found;
+                }
+
+                setup.Route.SetWaypoints(old.Points);
+                bool legal = LandKm(setup) <= 0f && setup.Zone.InsideDistance <= limit;
+                float oldKm = setup.Route.Distance;
+                setup.Route.ClearWaypoints();
+
+                float foundKm = float.PositiveInfinity;
+                if (found != null)
+                {
+                    setup.Route.SetWaypoints(found);
+                    foundKm = setup.Route.Distance;
+                    setup.Route.ClearWaypoints();
+                }
+
+                if (legal && oldKm < foundKm - 0.01f)
+                {
+                    Console.WriteLine($"  {from}-{to,-12} {Kind(events),-8} 이전 자료를 지킨다 — " +
+                                      $"자료 {oldKm:F1} km < 탐색 {(found == null ? "못 찾음" : $"{foundKm:F1} km")}");
+                    return new List<Vector3>(old.Points);
+                }
+
+                return found;
+            }
+
             // 이전 자료와 같은 값이면 출처도 그대로 둔다 — 날짜만 새로 찍으면 "새로 찾았다"로 읽힌다.
             string SourceFor(string from, string to, int events, float km, string fresh)
             {
@@ -3087,6 +3121,7 @@ namespace LandProbeHarness
                         seeds: SeedsFor(from, to, 1, null));
 
                     clock.Stop();
+                    best = KeepPrevious(t, from, to, 1, best, EventLimit(1));
 
                     if (best == null)
                     {
@@ -3133,6 +3168,7 @@ namespace LandProbeHarness
                         seeds: SeedsFor(from, to, 0, best));
 
                     zClock.Stop();
+                    zero = KeepPrevious(z, from, to, 0, zero, 1f);
 
                     if (zero == null)
                     {
@@ -5032,7 +5068,7 @@ namespace LandProbeHarness
         }
 
         // ────────────────────────────────────────────────────────────────
-        // 바닥 항로 — 경유점 한도별 (임시 측정 모드, 커밋하지 않는다)
+        // 바닥 항로 — 경유점 한도별 (2026-09-14 ㉮ 측정 모드 — 값의 출처를 다시 돌릴 수 있게 담았다)
         // ────────────────────────────────────────────────────────────────
 
         /// <summary>
@@ -5350,7 +5386,7 @@ namespace LandProbeHarness
         }
 
         // ────────────────────────────────────────────────────────────────
-        // 임시 — 경유점 한도를 올리면 시간과 회귀 자료가 어떻게 되나 (커밋하지 않는다)
+        // 임시 — 경유점 한도를 올리면 시간과 회귀 자료가 어떻게 되나 (2026-09-14 ㉮ 측정 모드 — 값의 출처를 다시 돌릴 수 있게 담았다)
         // ────────────────────────────────────────────────────────────────
         private static string capsArg = "5,6,8,10";
         private static string rowsArg = "all";
