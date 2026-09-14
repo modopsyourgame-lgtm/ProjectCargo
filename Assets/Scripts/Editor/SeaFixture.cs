@@ -63,9 +63,36 @@ namespace ProjectCargo.VoyageEditor
                 return true;
             }
 
-            var points = new List<Vector3>(route.Points);
+            List<Vector3> points = InsertAtNearest(route.Points, candidate);
+            return !land.RouteCrossesLand(points) && !land.Contains(candidate);
+        }
 
-            // 가장 가까운 구간에 끼워 넣는다 — RouteEditor가 넣는 자리와 같게 본다.
+        /// <summary>
+        /// <see cref="SidePoint"/>를 <b>합법 판정과 같은 자리에 끼운</b> 경유점 목록.
+        ///
+        /// SidePoint 는 "가장 가까운 구간에 끼웠을 때" 합법인 점을 고르는데, 부르는 쪽이 그 점을
+        /// 목록 <b>끝</b>에 붙이면 다른 항로가 된다 — 바닥 항로 마지막 점(도착항 앞)까지 갔다가 항로
+        /// 중간의 옆 점으로 되돌아오는 되짚기다. 바닥이 경유점 1개일 때는 둘이 같아 안 드러났고,
+        /// ㉪ 뒤 3개가 되자 폴리라인 진행도 판정이 계획 5,611 → 실제 7,121 unit(+1,511)로 어긋났다.
+        /// 그래서 점만 주지 않고 <b>끼운 목록</b>을 준다. 부르는 쪽은 이걸 그대로 SetWaypoints 한다.
+        /// </summary>
+        public static List<Vector3> WithSidePoint(
+            VoyageRoute route, LandMass land, float fraction, float offset)
+        {
+            Vector3 candidate = SidePoint(route, land, fraction, offset);
+            List<Vector3> points = InsertAtNearest(route.Points, candidate);
+
+            // route.Points 는 출발·도착 항구를 양끝에 든다. 경유점 목록은 그 사이만이다.
+            points.RemoveAt(points.Count - 1);
+            points.RemoveAt(0);
+            return points;
+        }
+
+        /// <summary>가장 가까운 구간에 끼워 넣는다 — RouteEditor 가 넣는 자리와 같게 본다.</summary>
+        private static List<Vector3> InsertAtNearest(IReadOnlyList<Vector3> routePoints, Vector3 candidate)
+        {
+            var points = new List<Vector3>(routePoints);
+
             int best = 1;
             float bestDistance = float.PositiveInfinity;
             for (int i = 0; i < points.Count - 1; i++)
@@ -82,7 +109,7 @@ namespace ProjectCargo.VoyageEditor
             }
 
             points.Insert(best, candidate);
-            return !land.RouteCrossesLand(points) && !land.Contains(candidate);
+            return points;
         }
     }
 }

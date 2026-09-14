@@ -295,18 +295,58 @@ namespace ProjectCargo.VoyageEditor
                 "항로 순서 유지 ",
                 ordered);
 
-            // ④ 상한에서 막히는지
+            // ④ 상한에서 막히는지 / ④-2 지도 밖은 경계에서 멈추는지
             //
-            // <b>육지에 안 걸리는 자리에 찍는다.</b> 5-5에서 항로가 육지를 지나면 편집이
-            // 거부되는데, 예전 자리(축에서 +150)는 수마트라를 지나 전부 거부됐다.
-            // 그러면 "상한에서 막힌다"가 아니라 "육지라서 막힌다"를 재게 된다.
-            // 이 판정이 재려는 것은 상한이므로 자리를 바다로 옮긴다.
-            int before = route.waypoints.Count;
+            // <b>기준 쌍(Singapore–Colombo)에서는 둘 다 잴 수 없다.</b> 직선이 수마트라·스리랑카를 576.6 km
+            // 지나서, 어디에 점을 찍어도 나머지 구간이 육지를 지나 40번 다 거부됐다(㉪ 뒤 실패 2줄의 원인).
+            // 그러면 "상한에서 막힌다"가 아니라 "육지라서 막힌다"를 재게 된다. 지도 밖도 같다 —
+            // 잘린 자리 (2096, −2096) 다음 구간이 스리랑카를 111.8 km 지났다.
+            //
+            // 그래서 쌍을 바꿔 잰다. 재려는 것은 상한과 경계지 어느 쌍의 기하가 아니다.
+            //   상한   — Singapore–Chennai (직선 2,917 km, 육지 0). 벵골만을 가로질러 옆이 열려 있다.
+            //            Chennai–Colombo 는 안 된다 — 동쪽 어느 점이든 Colombo 로 가는 구간이 스리랑카를
+            //            224 km 넘게 지나고 서쪽은 인도다. SidePoint 가 ±1,600 km 를 훑어도 합법인 자리가 없었다(2026-09-15).
+            //   지도 밖 — Chennai–Colombo (직선 681 km, 육지 0). 경계 (−2056, −2096)이 항로를 합법으로 둔다.
+            // 앞 판정들의 AddWaypoint 가 RebaseRouteToShip 으로 출발점을 배 자리에 박아 뒀으므로, 쌍을 바꿀 때
+            // 그 덮어쓰기를 걷어내고 배도 새 출발항에 세운다 — 안 그러면 이름만 바뀌고 항로는 그대로다.
             var land = Object.FindFirstObjectByType<LandMass>();
+            var registry = Object.FindFirstObjectByType<PortRegistry>();
+            var shipForPair = Object.FindFirstObjectByType<ShipController>();
+            PortMarker keptOrigin = route.origin;
+            PortMarker keptDestination = route.destination;
+
+            bool UsePair(string from, string to)
+            {
+                PortMarker a = registry != null ? registry.ports.Find(port => port.portName == from) : null;
+                PortMarker b = registry != null ? registry.ports.Find(port => port.portName == to) : null;
+                if (a == null || b == null)
+                {
+                    return false;
+                }
+
+                route.origin = a;
+                route.destination = b;
+                route.ClearWaypoints();
+                route.ClearStartOverride();
+                route.Invalidate();
+                shipForPair?.ResetToStart();
+                return true;
+            }
+
+            // ── 상한 (Singapore–Chennai) ─────────────────────────────────
+            bool capPair = UsePair("Singapore", "Chennai");
+            float capStraightLand = land != null ? land.MeasureInside(route.Points) : 0f;
+            Verdict.Say(Tag,
+                $"상한 시험 쌍의 직선이 육지를 안 지난다 — {route.origin.portName}–{route.destination.portName} " +
+                $"{route.Distance:F0} km / 육지 {capStraightLand:F1} km",
+                capPair && capStraightLand < 0.001f,
+                "이 전제가 깨지면 아래 상한 판정은 상한이 아니라 육지를 재게 된다");
+
+            int before = route.waypoints.Count;
 
             // 자리를 <b>찾을 때까지</b> 훑는다. 한 자리를 넣으면 항로 모양이 바뀌어
             // 다음 자리의 합법 여부가 달라지므로, 넣어 보고 안 늘면 다른 자리를 시도한다.
-            // 열 번 넘게 시도해서 다섯이 안 차면 그건 이 쌍이 좁은 것이고, 아래 판정이 그걸 말한다.
+            // 마흔 번 시도해서 다섯이 안 차면 그건 이 쌍이 좁은 것이고, 아래 판정이 그걸 말한다.
             int tries = 0;
             while (route.waypoints.Count < editor.maxWaypoints + 2 && tries < 40)
             {
@@ -324,37 +364,93 @@ namespace ProjectCargo.VoyageEditor
                 }
             }
 
-            // ㉪ 뒤로 실패 중이다 — Singapore–Colombo 직선이 육지를 576.6 km 지나 40번 다 거부된다 (㉮ 대기).
-            // 그동안 찍힌 개수를 기준선에 넘긴다. 정수라 문턱 0.5 — 하나라도 찍히면 움직인 것이다.
-            // 2026-09-14 다섯 번 재어 0 으로 같았다.
             Verdict.Say(Tag,
                 $"상한 — {before}개에서 {tries}번 찍음 → {route.waypoints.Count}개 " +
-                $"(상한 {editor.maxWaypoints})",
+                $"(상한 {editor.maxWaypoints}, {route.origin.portName}–{route.destination.portName})",
                 route.waypoints.Count == editor.maxWaypoints,
                 value: route.waypoints.Count, tolerance: 0.5f);
 
-            // ④-2 지도 밖은 경계에서 멈추는지
-            route.ClearWaypoints();
-            float half = editor.MapHalfSize;
-            // 지도 밖 자리도 <b>잘린 뒤에 바다여야</b> 이 판정이 성립한다.
-            // (half*2, half*2)는 잘리면 (half, half)가 되고 그 자리는 육지를 지나 거부된다 —
-            // 그러면 "경계에서 잘린다"가 아니라 "육지라서 거부된다"를 재게 된다.
-            var outside = new Vector3(half * 2f, 0f, -half * 2f);
-            editor.AddWaypoint(outside);
-
-            Vector3 placed = route.waypoints.Count > 0 ? route.waypoints[0] : Vector3.zero;
-            bool clamped = Mathf.Abs(placed.x) <= half + 0.01f && Mathf.Abs(placed.z) <= half + 0.01f;
-            bool onEdge = Mathf.Abs(Mathf.Abs(placed.x) - half) < 0.01f
-                          || Mathf.Abs(Mathf.Abs(placed.z) - half) < 0.01f;
-
-            // ㉪ 뒤로 실패 중이다 — 잘린 자리 (2096, −2096) 다음 구간이 스리랑카를 지나 거부된다 (㉮ 대기).
-            // 그동안 찍힌 개수를 기준선에 넘긴다 (지금 0). 정수라 문턱 0.5. 2026-09-14 다섯 번 재어 같았다.
+            // ── 지도 밖 (Chennai–Colombo) ────────────────────────────────
+            // 물음이 둘이라 줄도 둘이다 (⑦-ⓐ):
+            //   (a) 지도 밖 좌표가 경계로 끌려오는가 — KeepAtSea 를 바로 본다. 육지와 무관한 성질이다.
+            //   (b) 지도 밖을 찍어도 경유점이 경계 안에 남는가 — 잘린 자리가 항로를 합법으로 두는 경계 점을
+            //       골라 찍는다. 경계를 8 unit 간격으로 전수 훑어 첫 합법 점을 쓴다. 없으면 없다고 말한다.
+            bool edgePair = UsePair("Chennai", "Colombo");
+            float edgeStraightLand = land != null ? land.MeasureInside(route.Points) : 0f;
             Verdict.Say(Tag,
-                $"지도 밖 경유점 — ({outside.x:F0}, {outside.z:F0}) 찍음 → " +
-                $"({placed.x:F0}, {placed.z:F0}) / 경계 ±{half:F0} / " +
-                $"읽기값 \"{editor.BuildReadout()}\"",
-                clamped && onEdge,
-                value: route.waypoints.Count, tolerance: 0.5f);
+                $"경계 시험 쌍의 직선이 육지를 안 지난다 — {route.origin.portName}–{route.destination.portName} " +
+                $"{route.Distance:F0} km / 육지 {edgeStraightLand:F1} km",
+                edgePair && edgeStraightLand < 0.001f,
+                "이 전제가 깨지면 아래 경계 판정은 경계가 아니라 육지를 재게 된다");
+
+            float half = editor.MapHalfSize;
+            var farOutside = new Vector3(half * 2f, 0f, -half * 2f);
+            Vector3 pulled = editor.KeepAtSea(farOutside);
+            bool pulledInside = Mathf.Abs(pulled.x) <= half + 0.01f && Mathf.Abs(pulled.z) <= half + 0.01f;
+            bool pulledOnEdge = Mathf.Abs(Mathf.Abs(pulled.x) - half) < 1f
+                                || Mathf.Abs(Mathf.Abs(pulled.z) - half) < 1f;
+            Verdict.Say(Tag,
+                $"지도 밖 좌표는 경계로 끌려온다 — ({farOutside.x:F0}, {farOutside.z:F0}) → " +
+                $"({pulled.x:F0}, {pulled.z:F0}) / 경계 ±{half:F0}",
+                pulledInside && pulledOnEdge,
+                "육지에 걸리면 PushToSea 가 0.5 unit 안쪽으로 되미므로 경계에서 1 unit 안이면 경계로 본다");
+
+            Vector3 legalEdge = Vector3.zero;
+            bool foundEdge = false;
+            int scanned = 0;
+            for (float t = -half; t <= half && !foundEdge; t += 8f)
+            {
+                foreach (Vector3 candidate in new[]
+                         {
+                             new Vector3(t, 0f, -half), new Vector3(t, 0f, half),
+                             new Vector3(-half, 0f, t), new Vector3(half, 0f, t),
+                         })
+                {
+                    scanned++;
+                    if (SeaFixture.IsLegal(route, land, candidate))
+                    {
+                        legalEdge = candidate;
+                        foundEdge = true;
+                        break;
+                    }
+                }
+            }
+
+            if (foundEdge)
+            {
+                // 그 경계 점을 지도 밖으로 두 배 밀어낸 자리를 찍는다. 잘리면 그 경계 점으로 돌아와야 한다.
+                var outside = new Vector3(
+                    Mathf.Abs(legalEdge.x) >= half - 0.01f ? legalEdge.x * 2f : legalEdge.x, 0f,
+                    Mathf.Abs(legalEdge.z) >= half - 0.01f ? legalEdge.z * 2f : legalEdge.z);
+                editor.AddWaypoint(outside);
+
+                Vector3 placed = route.waypoints.Count > 0 ? route.waypoints[0] : Vector3.zero;
+                bool clamped = route.waypoints.Count == 1
+                               && Mathf.Abs(placed.x) <= half + 0.01f && Mathf.Abs(placed.z) <= half + 0.01f;
+                bool onEdge = Vector3.Distance(placed, legalEdge) < 1f;
+
+                Verdict.Say(Tag,
+                    $"지도 밖 경유점 — ({outside.x:F0}, {outside.z:F0}) 찍음 → " +
+                    $"({placed.x:F0}, {placed.z:F0}) / 기대 경계 점 ({legalEdge.x:F0}, {legalEdge.z:F0}) / " +
+                    $"경계 ±{half:F0} / 경유점 {route.waypoints.Count}개 / 읽기값 \"{editor.BuildReadout()}\"",
+                    clamped && onEdge,
+                    value: route.waypoints.Count, tolerance: 0.5f);
+            }
+            else
+            {
+                Verdict.Say(Tag,
+                    $"지도 밖 경유점 — 경계 {scanned}점을 훑어도 항로를 합법으로 두는 경계 점이 없어 찍어 보지 못했다 " +
+                    $"({route.origin.portName}–{route.destination.portName})",
+                    false);
+            }
+
+            // 기준 쌍으로 되돌린다.
+            route.origin = keptOrigin;
+            route.destination = keptDestination;
+            route.ClearWaypoints();
+            route.ClearStartOverride();
+            route.Invalidate();
+            shipForPair?.ResetToStart();
 
             route.ClearWaypoints();
             editor.AddWaypoint(Vector3.Lerp(start, end, 0.5f) + new Vector3(0f, 0f, 400f));

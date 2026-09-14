@@ -330,11 +330,47 @@ namespace ProjectCargo.VoyageEditor
 
             ship.ResetToStart();
 
+            // ── 되밀림을 걸음마다 센다 ──────────────────────────────────────
+            //
+            // 도착 좌표 오차가 어디서 오는지 2026-09-15 에 걸음 단위로 되짚었다. 조타가 아니었다 —
+            // 이 검사는 바다 무대를 안 열어 조타가 없고, 뱃머리는 항로 방향 그대로다(각도 차 0.000°).
+            // <b>해안 되밀림이었다.</b> 바닥 항로는 기하학적 최단이라 해안에 접해 있고, 1x 의 잔걸음
+            // (0.0167 unit)이 부동소수 오차로 육지에 살짝 걸리면 PushToSea 가 0.5 unit 씩 되민다.
+            // 항로 진척(TraveledDistance)은 걸음만 세고 되밀림은 모르므로, 뒤로 밀린 만큼 배는 진척보다
+            // 뒤에 서 있고 항로 끝에서 그만큼 <b>일찍</b> 정박한다.
+            //   Singapore–Colombo 1x: 되밀림 9번 / 합 4.56 / 항로 방향 성분 −2.95 → 도착 오차 2.27 (옆 0.06)
+            //   같은 항로 8x:          되밀림 1번 / 합 0.11                          → 도착 오차 0.32
+            // 8x 가 작은 이유는 걸음이 여덟 배라 해안에 덜 걸리기 때문이지 조타가 달라서가 아니다.
+            //
+            // 진척이 되밀림을 따라가게 고쳐 봤다(2026-09-15) — 진척이 뱃머리를 정하고 뱃머리가 되밀림을
+            // 정하는 고리가 생겨, 해안에 한 번 걸리면 진척이 걸음당 0.5 씩 뛰어 2,030 unit 밖에서 "정박"했다.
+            // 되돌렸다. 진척은 항로 위 진행이고 되밀림은 연료 몫이라는 원래 갈래가 맞다.
+            //
+            // 그래서 허용치는 상수가 아니라 <b>같은 실행에서 잰 되밀림</b>이다: 배가 항로 끝에서 벗어날 수 있는
+            // 크기는 되밀린 변위의 합과, 꺾임마다 한 걸음(진척이 구간을 바꾸는 걸음에 뱃머리는 아직 옛 방향이다),
+            // 그리고 마지막 한 걸음뿐이다. 이보다 크게 벗어나면 배는 항로 아닌 다른 이유로 밀린 것이다.
+            int pushCount = 0;
+            float pushTotal = 0f;
+            float pushAlong = 0f;
+
             float guard = 0f;
             while (!ship.IsDocked && guard < GuardSeconds)
             {
+                Vector3 before = Flat(ship.transform.position);
+                Vector3 routeDirection = Flat(route.DirectionAtDistance(ship.TraveledDistance));
+                float stepLength = ship.CurrentSpeed * FixedStep;
                 ship.Advance(FixedStep);
                 guard += FixedStep;
+
+                // 뱃머리 방향으로 한 걸음에서 벗어난 변위가 되밀림이다. 마지막 걸음은 항로 끝에 맞춰
+                // 잘리므로(remainingRoute) 되밀림으로 안 센다 — 그건 아래 "마지막 한 걸음" 몫이다.
+                Vector3 pushed = Flat(ship.transform.position) - before - Flat(ship.transform.forward) * stepLength;
+                if (pushed.magnitude > 1e-4f && !ship.IsDocked)
+                {
+                    pushCount++;
+                    pushTotal += pushed.magnitude;
+                    pushAlong += Vector3.Dot(pushed, routeDirection);
+                }
             }
 
             if (!ship.IsDocked)
@@ -346,31 +382,29 @@ namespace ProjectCargo.VoyageEditor
             float expectedSeconds = route.Distance / (ship.baseSpeed * expectedMultiplier);
             float error = Mathf.Abs(ship.ElapsedVoyageTime - expectedSeconds);
             Vector3 destination = route.EndPoint;
-            float positionError = Vector3.Distance(
-                new Vector3(ship.transform.position.x, 0f, ship.transform.position.z),
-                new Vector3(destination.x, 0f, destination.z));
+            float positionError = Vector3.Distance(Flat(ship.transform.position), Flat(destination));
 
-            // 한 스텝(1/60초)만큼은 넘어갈 수 있으므로 그만큼을 허용 오차로 둔다.
-            //
-            // 여기에 2 unit을 더 얹는다. 자동 항해가 조타를 거치면서 배가 좌표를 스스로 쌓게 됐고,
-            // 항해 한 판(1x에서 16만 스텝)이면 부동소수 반올림이 그만큼 누적된다.
-            // 전에는 좌표를 항로에서 되짚어 냈기에(PointAtDistance) 누적이 없었다 —
-            // 0에 가까웠던 것은 배가 정확해서가 아니라 배를 항로에 얹어 두었기 때문이다.
-            // 1x 전 구간 실측 1.10 unit / 8x 0.12 unit. 항로 2730 unit의 0.04%,
-            // 항구 링 반경 52.4 unit의 2%다.
-            float tolerance = FixedStep * ship.baseSpeed * expectedMultiplier + 2f;
+            float step = FixedStep * ship.baseSpeed * expectedMultiplier;
+            float allowed = pushTotal + step * (route.waypoints.Count + 1);
 
-            // 1x 는 ㉪ 뒤로 실패 중이다 — 바닥 항로가 경유점 5개라 도착 앞 꺾임에서 조타가 코너를 잘라
-            // 좌표 오차 2.60 unit 이 됐다 (허용 +2 는 옛 기하에서 잰 값, ㉮ 뒤에 다시 잰다).
-            // 그동안 좌표 오차를 기준선에 넘긴다. 문턱 0.01 unit: 2026-09-14 다섯 번 재어 2.6006 이
-            // 표시 자리(2.6006)까지 같았다 (흔들림 0). 표시가 소수 넷째 자리, 옛 실측 잡음이 1.10 이라 그 사이에 둔다.
+            Debug.Log($"[시뮬] {expectedMultiplier}x 되밀림 — {pushCount}번 / 합 {pushTotal:F3} unit / " +
+                      $"항로 방향 성분 {pushAlong:+0.000;-0.000} (음수면 배가 진척보다 뒤) / " +
+                      $"실제 지나간 {ship.TotalSailedDistance:F2} vs 항로 {route.Distance:F2} " +
+                      $"({ship.TotalSailedDistance - route.Distance:+0.00;-0.00})");
+
             Verdict.Say(Tag,
                 $"{expectedMultiplier}x 도착 — 경과 {ship.ElapsedVoyageTime:F2}초 " +
                 $"(기대 {expectedSeconds:F2}초, 오차 {error:F3}초) / " +
-                $"도착 좌표 오차 {positionError:F4} unit / 남은 거리 {ship.RemainingDistance:F4}",
-                error <= FixedStep + 0.001f && positionError <= tolerance,
+                $"도착 좌표 오차 {positionError:F4} unit ≤ 허용 {allowed:F3} " +
+                $"(= 되밀림 합 {pushTotal:F3} + 걸음 {step:F3} × 꺾임 {route.waypoints.Count}+1) / " +
+                $"남은 거리 {ship.RemainingDistance:F4}",
+                error <= FixedStep + 0.001f && positionError <= allowed,
+                "허용치는 상수가 아니라 같은 실행에서 잰 되밀림이다. 배는 해안에 되밀린 만큼과 꺾임마다 " +
+                "한 걸음만큼만 항로 끝에서 벗어날 수 있다 — 그보다 크면 항로 아닌 다른 이유로 밀린 것이다",
                 value: positionError, tolerance: 0.01f);
         }
+
+        private static Vector3 Flat(Vector3 v) => new Vector3(v.x, 0f, v.z);
 
         /// <summary>HUD 본문 서식이 깨지지 않는지 항해 중간 시점에서 확인한다.</summary>
         private static void CheckHudText(

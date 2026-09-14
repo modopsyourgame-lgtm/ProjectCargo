@@ -231,11 +231,10 @@ namespace ProjectCargo.VoyageEditor
             route.destination = keptDestination;
             Object.FindFirstObjectByType<ContractFlow>()?.ApplyFloorRoute();
 
+            // 옆 점은 <b>합법 판정과 같은 자리</b>(가장 가까운 구간)에 끼운다. 목록 끝에 붙이면 바닥 항로의
+            // 마지막 점까지 갔다가 되돌아오는 항로가 되어 계획 대 실제가 +1,511 unit 벌어졌다(㉪ 뒤, 바닥 3점).
             var landForPolyline = Object.FindFirstObjectByType<LandMass>();
-            var polyline = new List<Vector3>(route.waypoints)
-            {
-                SeaFixture.SidePoint(route, landForPolyline, 0.5f, 500f),
-            };
+            List<Vector3> polyline = SeaFixture.WithSidePoint(route, landForPolyline, 0.5f, 500f);
 
             route.SetWaypoints(polyline);
             ship.ResetToStart();
