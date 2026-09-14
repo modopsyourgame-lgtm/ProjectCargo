@@ -41,6 +41,23 @@ namespace ProjectCargo.VoyageEditor
             public string Destination;
             public int Events;
             public List<Vector3> Waypoints = new List<Vector3>();
+
+            /// <summary>
+            /// <paramref name="from"/>에서 출발하는 방향으로 놓은 경유점. Find 는 순서를 안 가리는데
+            /// 경유점 목록은 순서가 있다 — 반대 방향 계약에 담긴 순서 그대로 넘기면 뒤집힌 씨앗(또는 지그재그)이 된다.
+            /// ContractBaseline.Entry.WaypointsFrom 과 같은 모양이다 (2026-09-15).
+            /// </summary>
+            public List<Vector3> WaypointsFrom(string from)
+            {
+                if (from == Origin)
+                {
+                    return Waypoints;
+                }
+
+                var reversed = new List<Vector3>(Waypoints);
+                reversed.Reverse();
+                return reversed;
+            }
         }
 
         private static List<Entry> cache;

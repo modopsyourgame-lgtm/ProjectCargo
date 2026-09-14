@@ -188,7 +188,7 @@ namespace ProjectCargo.VoyageEditor
 
             if (shape != null && shape.Waypoints.Count > 0)
             {
-                seeds.Add(shape.Waypoints);
+                seeds.Add(shape.WaypointsFrom(route.origin.portName));
             }
 
             // 알려진 최선이 있으면 그다음에 넣는다. 이게 오늘 탐색이 그 골짜기를 다시
@@ -198,7 +198,7 @@ namespace ProjectCargo.VoyageEditor
 
             if (known != null && known.Waypoints.Count > 0)
             {
-                seeds.Add(known.Waypoints);
+                seeds.Add(known.WaypointsFrom(route.origin.portName));
             }
 
             if (entry.waypoints != null && entry.waypoints.Count > 0)
