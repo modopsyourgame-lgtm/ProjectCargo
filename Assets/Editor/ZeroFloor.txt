@@ -17,18 +17,18 @@
 #
 # 형식: 출발|도착|기하km|꺾인수|경유점한도안에드는가(1/0)
 
-Singapore|Penang|5434.41|23|0
-Singapore|Yangon|4680.0605|18|0
-Singapore|Kolkata|5075.236|3|1
-Singapore|Chennai|4569.385|19|0
-Singapore|Colombo|4234.8647|10|0
-Penang|Yangon|1444.3269|7|0
-Penang|Kolkata|2362.1665|7|0
-Penang|Chennai|2708.6567|14|0
-Penang|Colombo|3709.593|23|0
-Yangon|Kolkata|1278.1676|9|0
-Yangon|Chennai|1941.9424|9|0
-Yangon|Colombo|2955.2437|18|0
-Kolkata|Chennai|2310.8616|21|0
-Kolkata|Colombo|3218.375|3|1
-Chennai|Colombo|2648.88|28|0
+Singapore|Penang|5426.836|83|0
+Singapore|Yangon|4675.0747|70|0
+Singapore|Kolkata|5072.321|3|1
+Singapore|Chennai|4564.777|66|0
+Singapore|Colombo|4231.446|32|0
+Penang|Yangon|1443.4341|27|0
+Penang|Kolkata|2361.412|23|0
+Penang|Chennai|2705.5403|43|0
+Penang|Colombo|3704.4504|83|0
+Yangon|Kolkata|1276.8899|37|0
+Yangon|Chennai|1940.778|35|0
+Yangon|Colombo|2952.689|70|0
+Kolkata|Chennai|2307.994|85|0
+Kolkata|Colombo|3215.1038|3|1
+Chennai|Colombo|2644.3706|131|0

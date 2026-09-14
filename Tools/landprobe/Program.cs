@@ -3263,7 +3263,14 @@ namespace LandProbeHarness
             // 30줄로 늘려 재니 <b>아니었다</b> — 16.1 / 3.7 / 2.5 / 1.7 / 1.7 / 1.4 / 1.3 / 1.2 / 1.1 km.
             // +1.7 둘은 우연이었다. 크기가 흩어져 있으므로 "재시작 N이면 얕음이 사라진다"는
             // 못 쓴다. 등급은 그대로 필요하다.
-            const float Tolerance = 20.8f;
+            // <b>㉪ 로 균형이 바뀌어 20.8 -> 72.7 이 됐다</b> (2026-09-09).
+            // Unity 쪽 DeriveTolerance 의 식 그대로 — 부분 우회 3,196.0 km, 바닥 2,832 km 이라
+            // 추가 비용이 (3196-2832) x 5.5 = $2,000 이고, 그 1/5 인 $400 을 연료 단가 5.5 로 나눈다.
+            //
+            // 이 값을 여기 손으로 적어 두는 것은 사본이다. 그래서 도장에 함께 적고 대조한다 —
+            // 이번에 <b>그 대조가 실제로 잡았다</b>: 균형 검사가 "도장 20.8 km / 여기 72.7 km" 로 실패를 냈다.
+            // 등급 자체는 안 바뀐다 (얕음 셋이 1.3~7.9 km, 다른 골짜기 하나가 105.3 km).
+            const float Tolerance = 72.7f;
             const float Recovered = 1f;
 
             var clockAll = Stopwatch.StartNew();
@@ -3766,7 +3773,16 @@ namespace LandProbeHarness
             Console.WriteLine();
 
             const int Around = 180;   // 원 하나를 몇 점으로 나눌지
-            const float Push = 1.5f;  // 경계에서 바깥으로 밀어내는 양 (km)
+            // <b>밀어냄은 필요한 만큼만.</b> 180각형 꼭짓점을 반지름 r+p 에 두면
+            // 변 중점이 (r+p)cos(pi/180) 이라, 원을 다 덮으려면 p >= r(sec(pi/180)-1) 이다 —
+            // 가장 큰 원(r=380)에서 0.058 km. 예전 1.5 km 는 그 26배였다.
+            //
+            // 원을 각도 th 만큼 감아 돌면 여분이 p x th 로 붙는다. 실측으로
+            // Singapore-Kolkata 가 3.0 km, Kolkata-Colombo 가 3.5 km 길게 나왔고
+            // (되짚으면 감은 각도 2.00 / 2.33 rad) 그게 허용치 2 km 를 넘겨 판정이 걸렸다.
+            // 0.10 km 로 내리면 여분이 0.23 km 가 된다 — 허용치를 늘려 덮는 대신 자를 고친다.
+            // 이산화(점 수) 오차는 원래 0.05 km 라 여기서 손댈 것이 아니었다.
+            const float Push = 0.10f; // 경계에서 바깥으로 밀어내는 양 (km)
 
             LandMass land = world.BuildLand();
             PortRegistry ports = world.BuildPorts();
@@ -4086,7 +4102,7 @@ namespace LandProbeHarness
             Console.WriteLine();
 
             const int Around = 180;
-            const float Push = 1.5f;
+            const float Push = 0.10f;  // Exact 와 같은 자를 쓴다
 
             LandMass land = world.BuildLand();
             PortRegistry ports = world.BuildPorts();
