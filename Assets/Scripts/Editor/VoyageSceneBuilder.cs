@@ -1529,6 +1529,23 @@ namespace ProjectCargo.VoyageEditor
 
                             route.ClearWaypoints();
                             route.SetWaypoints(best);
+
+                            // 공선 점을 뺀다. 탐색이 낸 5점 중 둘이 거의 한 직선 위에 있어도 소수점
+                            // 둘째 자리가 내려가면 5점이 이기고, 그 5점이 플레이어의 정원(5)을 통째로 먹는다.
+                            // 뺀 뒤의 항로로 아래 km·구역·폭풍을 잰다 — 담기는 것은 뺀 항로다.
+                            int had = best.Count;
+                            float hadKm = route.Distance;
+                            List<Vector3> pruned = PruneCollinear(route, land, best);
+                            entry.waypoints.Clear();
+                            entry.waypoints.AddRange(pruned);
+                            route.ClearWaypoints();
+                            route.SetWaypoints(pruned);
+                            if (pruned.Count < had)
+                            {
+                                Debug.Log($"[바닥항로]   {entry.origin}–{entry.destination} 공선 점 뺌 — " +
+                                          $"경유점 {had} → {pruned.Count}개 / {hadKm:F2} → {route.Distance:F2} km " +
+                                          $"(+{route.Distance - hadKm:F2}, 허용 {FloorPruneKm:F2})");
+                            }
                         }
                     }
 
@@ -1606,6 +1623,85 @@ namespace ProjectCargo.VoyageEditor
 
             return baseline;
         }
+
+        /// <summary>
+        /// 바닥 항로에서 <b>빼도 되는 점</b>을 뺀다 — 빼도 육지를 안 지나고 길이가 <see cref="FloorPruneKm"/>
+        /// 안에서 같은 점. 한 번에 하나씩, 빼서 가장 덜 길어지는 점부터, 더 뺄 것이 없을 때까지.
+        ///
+        /// ── 왜 있는가 (2026-09-14, ㉮ 경유점 정원) ────────────────────────
+        ///
+        /// ㉪ 뒤 씬에 구운 바닥 항로 셋(Singapore–Kolkata · Singapore–Colombo · Kolkata–Chennai)이
+        /// 경유점 5개였다. <c>RouteEditor.maxWaypoints</c>가 5라 그 계약에서는 <b>플레이어가 경유점을
+        /// 한 개도 못 찍었다</b> — 항로를 그리는 것이 이 게임의 조작인데 그 여지가 0이었다.
+        ///
+        /// 5개가 필요해서가 아니었다. <see cref="RouteOptimizer.Minimise"/>는 개수 1..한도를 따로
+        /// 탐색해 <b>엄격 부등호</b>로 가장 짧은 것을 고르므로, 공선에 가까운 점을 얹어 0.01 km 라도
+        /// 내려가면 그 개수가 이긴다. Tools/landprobe 로 15쌍을 한도 1~8·재시작 100~6400 에서 전수로
+        /// 재 봤더니(--floors) <b>한도 3이면 15쌍 전부 한도 5와 0.08 km 안에서 같고</b>, 한도 6·8로 늘려도
+        /// 더 짧아지는 쌍이 없었다. Singapore–Colombo 의 구운 5점 중 앞 셋은 거의 한 직선 위다 —
+        /// 부분집합 {1,4,5}가 2,832.44 km 로 <b>정확히 같은 값</b>이다.
+        ///
+        /// 세 길을 값으로 견줬다:
+        ///   한도를 8·10 으로 올리기 — 바닥은 안 짧아지고, KnownRoutes 29줄 중 22줄이 5개 포화라
+        ///        그 자료가 낡는다(--known 82분 + 균형 2시간 47분). 우회가 싸지는 쪽으로 균형이 움직인다.
+        ///   바닥 점을 정원에서 빼기 — VoyageRoute.waypoints 가 한 목록이라 "바닥 몫" 표를 여섯 변이
+        ///        자리에서 유지해야 하고, 균형이 잰 공간(총 5)과 플레이어 공간(바닥 n + 5)이 어긋난다.
+        ///   <b>공선 점 빼기(이것)</b> — 바닥 km 가 0.1 km 안에서 그대로라 균형 자료가 한 줄도 안 움직인다.
+        ///        바뀌는 것은 씬의 경유점 수뿐이다.
+        ///
+        /// 허용 0.1 km 인 근거: 공선 점을 빼면 길이 차가 0.00~0.01 km 다(측정). 0.1 은 그 열 배이고,
+        /// 화면 표시(정수 km)와 계약 칸 정렬(가장 가까운 두 쌍의 간격 24 km)에 닿지 않는다.
+        /// 수렴 대조 허용(<see cref="BaselineTolerance"/> 1 km)까지 열면 칸 정렬이 움직일 수 있어 안 연다.
+        /// </summary>
+        private static List<Vector3> PruneCollinear(VoyageRoute route, LandMass land, List<Vector3> best)
+        {
+            var kept = new List<Vector3>(best);
+            route.ClearWaypoints();
+            route.SetWaypoints(kept);
+            float baseKm = route.Distance;
+
+            while (kept.Count > 0)
+            {
+                int cheapest = -1;
+                float cheapestKm = float.PositiveInfinity;
+
+                for (int i = 0; i < kept.Count; i++)
+                {
+                    var trial = new List<Vector3>(kept);
+                    trial.RemoveAt(i);
+                    route.ClearWaypoints();
+                    route.SetWaypoints(trial);
+
+                    // 빼서 육지를 지나게 되면 그 점은 모양을 지고 있는 점이다.
+                    if (land.MeasureInside(route.Points) > 0f)
+                    {
+                        continue;
+                    }
+
+                    if (route.Distance < cheapestKm)
+                    {
+                        cheapestKm = route.Distance;
+                        cheapest = i;
+                    }
+                }
+
+                // 누적으로 잰다 — 원래 길이에서 허용 안에 있어야 한다. 한 점씩의 차로 재면
+                // 0.09 씩 여럿을 빼서 합이 허용을 넘는 길이 열린다.
+                if (cheapest < 0 || cheapestKm - baseKm > FloorPruneKm)
+                {
+                    break;
+                }
+
+                kept.RemoveAt(cheapest);
+            }
+
+            route.ClearWaypoints();
+            route.SetWaypoints(kept);
+            return kept;
+        }
+
+        /// <summary>공선 점을 뺄 때 바닥 항로가 길어져도 되는 한도 (km). 근거는 <see cref="PruneCollinear"/>.</summary>
+        private const float FloorPruneKm = 0.1f;
 
         /// <summary>
         /// 바닥 항로를 구할 때 쓸 재시작 수. 얕게 도는 근거는 위 주석에 있다.

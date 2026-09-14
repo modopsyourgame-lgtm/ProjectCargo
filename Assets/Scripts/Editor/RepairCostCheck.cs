@@ -27,6 +27,35 @@ namespace ProjectCargo.VoyageEditor
     ///     적어서 생기는 모양이라 배치 문제다.
     ///   - "중간" 칸이 "먼 고위험"보다 폭풍을 더 자주 만난다(67% 대 58%). 평균 수리비 순서는
     ///     지켜지므로 아래 판정은 통과하지만, 배치가 만든 우연이지 설계가 아니다.
+    ///
+    /// ── ㉯ 칸 순서 판정을 접었다 (2026-09-14) ─────────────────────────
+    ///
+    /// ㉪ 뒤에 "칸 이름이 위험 순서를 지킨다"가 실패했다 — 가까움 -$1,630 &lt; 중간 -$6,318 &gt; 먼 고위험 -$4,543.
+    /// 값으로 가르니(Tools/landprobe --slots, 같은 씨앗 4242 × 250회 × 6항구로 이 검사의 수를 글자까지 되찾는다):
+    ///
+    ///   폭풍 값은 15쌍 전수 그대로다. 바뀐 것은 Penang 출발 한 곳 — Penang–Colombo 바닥이 스리랑카를 돌아
+    ///   2,280 → 2,338 km 가 되며 거리 순위에서 Penang–Kolkata(2,314, 폭풍 1,344 km)와 24 km 차로 자리를 바꿨다.
+    ///   중간 칸은 후보 [2] 고정이라 Penang 250회 전부가 Colombo(폭풍 0)에서 Kolkata 로 갔다:
+    ///   +1,344 × 250 / 1,500 = +224 km/계약 × $9 = +$2,016 → 중간 -$4,302 → -$6,318. 합이 정확히 맞는다.
+    ///
+    ///   그리고 <b>판정이 통과하던 때도 같은 우연 위에 있었다</b> — ㉪ 전 씬으로 돌리면 -$4,302 / -$5,478 인데,
+    ///   그건 "Penang 에서 Colombo 직선이 Kolkata 보다 34 km 짧다"는 반대 방향의 우연이다.
+    ///
+    /// 뽑기가 "고위험"으로 뜻하는 것은 <b>화물</b>이다(ContractBoard: 약탈 손실 $24k/$40k 짜리 후보를 고른다).
+    /// 폭풍은 뽑기의 입력에 없다. 이 판정은 뽑기가 한 적 없는 약속을 재고 있었다.
+    ///
+    /// 세 길을 값으로 견줬다:
+    ///   (a) 고위험 칸을 폭풍 최대로 고르기 — 수리비 순서는 통과(-$1,630 &lt; -$2,996 &lt; -$9,339)하지만
+    ///       <b>조우 순서가 깨진다</b>(중간 3.24 &gt; 고위험 2.33). ContractDrawCheck 의 칸 성격 판정이 실패로 간다.
+    ///       이 지도에서 먼 쌍들은 폭풍과 조우가 반대로 가서, 거리 칸 하나에 두 위험 축의 순서를 같이 못 건다.
+    ///   (b) 이름은 두고 값 바꾸기 — 먼 고위험 후보에 폭풍 걸린 쪽 우선(b1)은 -$5,588 로 중간 -$6,318 에 못 닿고,
+    ///       정렬 열쇠를 직선 km 로 되돌리기(b2)는 일부러 바닥 km 로 바꾼 설계를 되돌려 반대 우연에 다시 얹는 것이다.
+    ///   (c) <b>판정을 접는다 — 이것으로 했다.</b> 칸별 평균은 값으로 계속 남긴다(로그). 칸 이름은 화면에 안 오르고
+    ///       그 사실을 ContractSelectCheck 가 판정으로 지키므로 플레이어가 잃는 것은 없다.
+    ///
+    /// 함께 고친 것(b3): 뽑힌 계약의 수리비를 <b>직선</b> 폭풍이 아니라 화면이 적는 바닥 항로의 폭풍
+    /// (<see cref="ContractOffer.StormKm"/>)으로 잰다. 직선은 플레이어가 서 본 적 없는 항로다 —
+    /// Singapore–Colombo 는 직선 폭풍 669 km / 바닥 0 km 다. 쌍 전수(<see cref="CheckEveryPair"/>)는 이름대로 직선 그대로 둔다.
     /// </summary>
     public static class RepairCostCheck
     {
@@ -174,7 +203,9 @@ namespace ProjectCargo.VoyageEditor
                         route.destination = offer.Contract.destination;
                         route.ClearWaypoints();
 
-                        float cost = storm.MeasureInside(route.Points)
+                        // 바닥 항로의 폭풍이다 — 화면이 적고 플레이어가 실제로 출항하는 항로.
+                        // 직선(storm.MeasureInside(route.Points))으로 재던 것을 (b3)에서 바꿨다.
+                        float cost = offer.StormKm
                                      * trigger.damagePerInsideKm * ledger.repairPerHullDamage;
 
                         drawn++;
@@ -210,8 +241,9 @@ namespace ProjectCargo.VoyageEditor
                           $"폭풍 걸린 비율 {stormy * 100f / pair.Value:F0}%");
             }
 
-            // 칸 이름이 실제 위험과 어긋나면 항구 화면이 거짓말을 하는 셈이다.
-            // 지금은 칸 이름을 화면에 안 띄우므로 당장 거짓말은 아니지만, 값으로 감시해 둔다.
+            // 칸 이름은 거리(바닥 km)로 붙고 "고위험"은 화물이다. 폭풍은 뽑기의 입력에 없다 —
+            // 그래서 칸별 폭풍 수리비의 순서는 <b>판정이 아니라 값</b>이다 (위 ㉯ 주석).
+            // 2026-09-14 까지 여기 있던 "칸 이름이 위험 순서를 지킨다" 판정은 뽑기가 한 적 없는 약속을 재고 있었다.
             perSlot.TryGetValue(ContractBoard.SlotNear, out float near);
             perSlot.TryGetValue(ContractBoard.SlotMiddle, out float middle);
             perSlot.TryGetValue(ContractBoard.SlotFarRisky, out float far);
@@ -223,11 +255,10 @@ namespace ProjectCargo.VoyageEditor
             float middleAvg = middleN > 0 ? middle / middleN : 0f;
             float farAvg = farN > 0 ? far / farN : 0f;
 
-            Report($"칸 이름이 위험 순서를 지킨다 — 가까움 {ContractLedger.FormatAmount(-nearAvg)} " +
-                   $"< 중간 {ContractLedger.FormatAmount(-middleAvg)} " +
-                   $"<= 먼 고위험 {ContractLedger.FormatAmount(-farAvg)}",
-                   nearN > 0 && middleN > 0 && farN > 0
-                   && nearAvg < middleAvg && middleAvg <= farAvg);
+            Debug.Log($"[수리비] 칸별 평균 (바닥 항로 폭풍, 판정 아님) — 가까움 {ContractLedger.FormatAmount(-nearAvg)} / " +
+                      $"중간 {ContractLedger.FormatAmount(-middleAvg)} / " +
+                      $"먼 고위험 {ContractLedger.FormatAmount(-farAvg)} " +
+                      "(칸 이름은 거리와 화물로 붙는다. 폭풍 순서를 약속한 적이 없어 여기서 판정하지 않는다)");
 
             Debug.Log($"[수리비] 뽑힌 계약 {drawn}개 — 평균 수리비 " +
                       $"{ContractLedger.FormatAmount(-total / Mathf.Max(1, drawn))} / " +
