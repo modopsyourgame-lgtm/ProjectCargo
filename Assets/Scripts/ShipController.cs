@@ -168,7 +168,12 @@ namespace ProjectCargo.Voyage
 
         // 정지 명령 뒤 감속이 끝났을 때만 지도도 멈춘다. 양의 순항 속도와 배속은 유지한다.
         // 무대만 0 m/s인데 지도는 1 km/s로 계속 움직여 해안선이 흐르던 원인이었다.
-        private bool IsHelmStopped => helm != null && helm.CurrentSpeed <= 0f && helm.TargetSpeed <= 0f;
+        //
+        // 조타가 <b>물린 뒤의</b> 0만 정지로 본다 (IsEngaged). 초기화도 안 된 조타는 값이 같아도
+        // 정지가 아니다 — 배치에서 Start 가 안 돌아 조타가 0인 채 남고, 그걸 정지로 읽어
+        // 지도 배가 얼어붙은 채 계약이 3,600초 상한에 닿았다 (ae33ac8, 2026-09-07 ~ 09-09).
+        private bool IsHelmStopped =>
+            helm != null && helm.IsEngaged && helm.CurrentSpeed <= 0f && helm.TargetSpeed <= 0f;
 
         /// <summary>현재 배속을 유지했을 때 도착까지 남은 실시간 초. 정박했으면 0.</summary>
         public float EstimatedSecondsRemaining

@@ -14,13 +14,13 @@ CargoCheck | 4 | 구조
 CheckRosterCheck | 3 | 구조
 CombatSimulationCheck | 24 | 구조
 CompilerWarningCheck | 10 | 구조
-ContractCheck | 1 | 구조
+ContractCheck | 2 | 구조
 ContractDataCheck | 11 | 구조
 ContractDrawCheck | 80 | 구조
 ContractSelectCheck | 23 | 구조
 DangerZoneCheck | 29 | 구조
 DataFileCheck | 16 | 구조
-EncounterSkipCheck | 4 | 구조
+EncounterSkipCheck | 6 | 구조
 FundsCheck | 17 | 구조
 HookSteeringCheck | 8 | 구조
 HullCheck | 6 | 구조

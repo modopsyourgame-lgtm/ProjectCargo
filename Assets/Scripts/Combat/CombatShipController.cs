@@ -127,10 +127,28 @@ namespace ProjectCargo.Combat
             CurrentSpeed = TargetSpeed;
             CurrentRudder = 0f;
             TargetRudder = 0f;
+            IsEngaged = true;
 
             Debug.Log($"[조타] 전투 시작 — 속도 단계 {SpeedStage} ({CurrentSpeed:F1} m/s), " +
                       $"타 중앙 / 선체 {HullIntegrity:F0}/{maxHullIntegrity:F0}");
         }
+
+        /// <summary>
+        /// 조타가 한 번이라도 <see cref="ResetToCruise"/>로 세워졌는가.
+        ///
+        /// ── 왜 필요한가 (2026-09-10) ──────────────────────────────
+        ///
+        /// "사용자가 스로틀을 0으로 내린 것"과 "조타가 초기화조차 안 된 것"은 다른 상태인데
+        /// 값으로는 같다 — 둘 다 <c>SpeedStage 0 / CurrentSpeed 0 / TargetSpeed 0</c>이다.
+        /// <c>SpeedStage</c>는 직렬화되지 않아 씬을 열면 늘 0이고, 재생에서는 <see cref="Start"/>가
+        /// 첫 프레임에 순항으로 세우지만 <b>배치에서는 Start가 안 돈다.</b>
+        ///
+        /// 그래서 지도 배가 "조타가 멈췄으니 나도 멈춘다"(<c>ShipController.IsHelmStopped</c>)를
+        /// 볼 때, 초기화도 안 된 조타를 멈춘 조타로 읽었다. 무대 씬을 얹고 항해를 도는 배치 검사는
+        /// 배가 한 걸음도 안 나가 3,600초 상한에 걸렸고, 그게 "계약 60분 / 전투 0분"으로
+        /// 하루 반 동안 보였다(ae33ac8 이후 로그 12개). 조타가 물린 뒤의 0만 정지다.
+        /// </summary>
+        public bool IsEngaged { get; private set; }
 
         /// <summary>
         /// 최고 속도에 걸리는 상한. 1이면 제한 없음.

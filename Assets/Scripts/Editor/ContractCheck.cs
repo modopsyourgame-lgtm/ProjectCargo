@@ -229,6 +229,10 @@ namespace ProjectCargo.VoyageEditor
             // 선체는 계약 단위 자원이다. 전투마다가 아니라 여기서 한 번만 채운다 —
             // 전투 시작마다 채우면 폭풍·전투 손상이 다음 사건에서 지워져 누적을 잴 수 없다.
             stage.Helm.RestoreHull();
+            // 조타를 순항으로 세운다 — 다른 항해 검사(StormBalanceCheck·ManualSailingCheck)와 같다.
+            // 배치는 Start 가 안 돌아 조타가 0인 채 남고, 지도 배가 그걸 정지로 읽어 한 걸음도
+            // 안 나간 채 3,600초 상한에 닿은 적이 있다 — "계약 60분 / 전투 0분"이 그 자국이었다.
+            stage.Helm.ResetToCruise();
             summary.helm = stage.Helm;
             summary.ResetContract();
             accelerator.SelectStep(accelerator.steps.Length - 1);
@@ -305,6 +309,24 @@ namespace ProjectCargo.VoyageEditor
                         slowWhileSailing += FixedStep;
                     }
                 }
+            }
+
+            // <b>항해 고리가 돌면 배가 실제로 나아가 정박한다.</b> LandCheck 가 "육지 안에 항구가
+            // 없다"를 못 박는 것과 같은 모양이다 — 이 고리의 전제를 값으로 잡아 둔다.
+            //
+            // 2026-09-07 ae33ac8 뒤로 조타가 안 물린 채 IsHelmStopped 가 참이 되어 배가 한 걸음도
+            // 안 나갔고, 3,600초 상한이 "계약 60분 / 전투 0분"으로 로그 12개에 찍혔는데 아무도
+            // 안 읽었다 — 이 검사가 이미 다른 줄(목표값 근거)로 실패 중이라 그 안의 수가 배경이
+            // 됐기 때문이다. 정박 여부는 별도 판정으로 낸다. 실패 중인 줄에 묻히지 않게.
+            if (trial == 0)
+            {
+                Verdict.Say(Tag,
+                    $"항해 고리가 돌면 배가 실제로 나아가 정박한다 — 정박 {ship.IsDocked} / " +
+                    $"{guard:F0}초 (상한 3600) / 지나온 {ship.TraveledDistance:F0} unit / " +
+                    $"조우 {orders.Count}회",
+                    ship.IsDocked && guard < 3600f,
+                    "정박 못 하고 상한에 닿으면 배가 안 움직인 것이다 — 조타(IsEngaged)·정박·일시정지 중 " +
+                    "무엇이 CruiseSpeed 를 0으로 만들었는지 볼 것");
             }
 
             return new Contract

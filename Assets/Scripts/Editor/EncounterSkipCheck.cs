@@ -138,6 +138,7 @@ namespace ProjectCargo.VoyageEditor
             StormTrigger stormTrigger, int count)
         {
             var order = new List<string>();
+            float startedAt = ship.TraveledDistance;
 
             for (int i = 0; i < count; i++)
             {
@@ -169,6 +170,18 @@ namespace ProjectCargo.VoyageEditor
                     scheduler.ConsumeOneTrigger();
                 }
             }
+
+            // <b>이 걸음에서 배가 실제로 나아갔는가.</b> 이 검사는 순서만 봤고 순서는 항로 거리에서
+            // 나오므로, 배가 한 걸음도 안 가도 통과였다 — 2026-09-07~09 에 실제로 그랬다
+            // (조타가 안 물린 채 IsHelmStopped 가 참, 진행도 16%·16%·16% 다음 0%·0%·0%).
+            // 값은 로그에 찍혔는데 판정이 없어 아무도 안 읽었다. 걸음 전체를 하나로 판정한다 —
+            // 지점마다 재면 사건 소비 뒤 한 지점이 0 unit 인 경우가 있어(사건이 자리를 옮긴다)
+            // 그건 얼어붙음이 아니다. 얼어붙음은 걸음 전체가 0 이다.
+            float walked = ship.TraveledDistance - startedAt;
+            Verdict.Say(Tag,
+                $"걸음 동안 배가 실제로 나아갔다 — 사건 {order.Count}개 / 간 {walked:F0} unit",
+                order.Count == 0 || walked > 0f,
+                "0 unit 이면 순서는 맞아도 배가 얼어 있는 것이다 — CruiseSpeed 를 0으로 만든 조건을 볼 것");
 
             return order;
         }
