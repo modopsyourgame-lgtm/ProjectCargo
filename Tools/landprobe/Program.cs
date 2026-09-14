@@ -24,7 +24,7 @@ namespace LandProbeHarness
     ///   --prefilter  바운딩 원 선거르기가 시간을 얼마나 줄이는지
     ///   --map        배치를 SVG로 (눈으로 볼 것)
     /// </summary>
-    public static class Program
+    public static partial class Program
     {
         /// <summary>
         /// 목을 이루는 원들. <b>이름 앞머리로 고르지 않는다.</b>
@@ -59,6 +59,14 @@ namespace LandProbeHarness
                 if (a.StartsWith("--restarts=")) { restarts = int.Parse(a["--restarts=".Length..]); }
                 else if (a.StartsWith("--seed=")) { seed = int.Parse(a["--seed=".Length..]); }
                 else if (a == "--record") { record = true; }
+                else if (a.StartsWith("--depths=")) { floorDepths = a["--depths=".Length..].Split(',').Select(int.Parse).ToArray(); }
+                // --caps= 는 --floors 와 --capscan/--cappar 가 같이 읽는다. 둘 다 "한도 목록"이다.
+                else if (a.StartsWith("--caps=")) { capsArg = a["--caps=".Length..]; floorCaps = capsArg.Split(',').Select(int.Parse).ToArray(); }
+                else if (a.StartsWith("--only=")) { floorOnly = a["--only=".Length..]; }
+                else if (a.StartsWith("--cap=")) { capArg = int.Parse(a["--cap=".Length..]); }
+                else if (a.StartsWith("--rows=")) { rowsArg = a["--rows=".Length..]; }
+                else if (a.StartsWith("--kinds=")) { kindsArg = a["--kinds=".Length..]; }
+                else if (a.StartsWith("--scene=")) { sceneOverride = a["--scene=".Length..]; }
                 else if (a.StartsWith("--")) { mode = a[2..]; }
             }
 
@@ -97,6 +105,7 @@ namespace LandProbeHarness
                 "income" => Income(),
                 "weave" => Weave(),
                 "waypoints" => Waypoints(),
+                "floors" => Floors(),
                 "map" => Map(),
                 "converge" => Converge(),
                 "seeddepth" => SeedDepth(),
@@ -118,6 +127,10 @@ namespace LandProbeHarness
                 "rcsp" => Rcsp(),
                 "exact" => Exact(),
                 "budget" => Budget(),
+                "capscan" => CapScan(),
+                "cappar" => CapPar(),
+                "capseed" => CapSeed(),
+                "slots" => Slots(),
                 _ => Unknown(mode),
             };
 
@@ -331,7 +344,7 @@ namespace LandProbeHarness
             new("세계", "직선의 폭풍 통과", 669.328f, 0.5f, "km"),
             new("세계", "폭풍 통과 수리비", 6023.953f, 6f, "$"),
             new("세계", "직선의 구역 통과", 1584.487f, 0.5f, "km"),
-            new("세계", "구역을 가장 많이 지나는 쌍", 2097.094f, 10f, "km"),
+            new("세계", "구역을 가장 많이 지나는 쌍", 2222.867f, 10f, "km"),
 
             // ── 재는 자가 안 움직였는가 (얼려 둔 옛 세계) ────────────────
             // 직선 통과는 최적화가 안 들어가므로 좁게, 나머지는 2%로 둔다.
@@ -343,17 +356,26 @@ namespace LandProbeHarness
             new("자", "옛 세계·원 여섯 완전 우회", 1224.5f, 25f, "$"),
             new("자", "옛 세계·원 여섯 칸 폭", 0.054f, 0.004f, "회"),
 
+            // ── 2026-09-14 갱신 — 세계가 움직였다 (㉪ d59ac8c: 서쪽 육지 다섯 + 목 원 셋) ──
+            //
+            // ㉪ 뒤로 아래 여섯 줄이 실패였다 (09-08 ~ 09-14, 아무도 --regress 를 안 돌렸다).
+            // "자" 일곱 줄은 전부 통과 — 재는 자는 그대로고 세계만 움직인 것이다. 그래서 --record 값으로
+            // 옮긴다: 구역을 가장 많이 지나는 쌍 2097.1 → 2222.9 (Singapore–Chennai 직선, 씬 구운 값과 같다) /
+            // 갈 수 있는 최단 2774.6 → 2831.6 (씬 바닥 2832.4 와 0.8 km) / 최단이 지나는 구역 1970.9 → 2160.1 /
+            // 부분 우회 $576.5 → $2,028.7 / 완전 우회 $7,658.6 → $7,370.4 / 칸 폭 0.813 → 0.414.
+            // 최적화 줄의 오차는 위 규칙대로 2%로 다시 잡았다 (41 / 147 / 0.010).
+            // "고쳐서 통과시키지 말 것"의 예외가 아니다 — 지도를 바꾼 커밋이 있고, 자가 안 움직였음을 값으로 봤다.
             // ── 지금 세계, 재시작 1600에서 (갈 수 있는 최단을 0으로) ─────
             //
             // <b>이건 균형의 진짜 값이 아니다.</b> 완전 우회는 1600에서 수렴하지 않는다 —
             // 6400에서 4,029.5 km로 137 km 더 내려간다(RouteOptimizerCheck가 판정으로 잡는다).
             // 여기 박아 둔 7,658.6은 그 <b>덜 파인 골짜기</b>의 값이고, 그래서 재현이 잘 된다.
             // 이 줄이 답하는 것은 "균형이 얼마인가"가 아니라 "어제의 이 하네스와 같은가"다.
-            new("하네스 1600", "갈 수 있는 최단", 2774.582f, 5f, "km"),
-            new("하네스 1600", "최단이 지나는 구역", 1970.912f, 10f, "km"),
-            new("하네스 1600", "부분 우회 (조우 2회)", 576.5f, 12f, "$"),
-            new("하네스 1600", "완전 우회 (조우 1회)", 7658.6f, 155f, "$"),
-            new("하네스 1600", "부분 우회 칸 폭", 0.813f, 0.020f, "회"),
+            new("하네스 1600", "갈 수 있는 최단", 2831.600f, 5f, "km"),
+            new("하네스 1600", "최단이 지나는 구역", 2160.136f, 10f, "km"),
+            new("하네스 1600", "부분 우회 (조우 2회)", 2028.665f, 41f, "$"),
+            new("하네스 1600", "완전 우회 (조우 1회)", 7370.443f, 147f, "$"),
+            new("하네스 1600", "부분 우회 칸 폭", 0.414f, 0.010f, "회"),
         };
 
         private static int Regress(bool record)
@@ -2997,6 +3019,58 @@ namespace LandProbeHarness
             PortRegistry ports = world.BuildPorts();
             var clockAll = Stopwatch.StartNew();
 
+            // <b>이 파일은 한 방향으로만 자란다.</b> 머리에 "지금까지 발견된 것은 전부"라고 적어 두고도
+            // 2026-09-14 까지는 무작위 재시작만 돌려 통째로 덮어썼다 — --recover 가 씨앗으로 찾은
+            // Singapore–Chennai 조우1 4,493.8 km(자료 4,572.2 보다 78 km 낫다)를 --known 이 다시 돌려도
+            // 4,572.2 그대로 냈다(Logs/known2.txt, 09-14 — 파일이 한 글자도 안 바뀌었다).
+            // 그래서 이전 자료와 기하가 낸 모양(SeedShapes)을 씨앗으로 넘긴다. Minimise 는 씨앗을 다듬어
+            // min 으로만 합치므로(Refine 은 합법인 씨앗을 짧게만 만든다) 결과는 이전 자료보다 나빠질 수 없다.
+            // 자료를 씨앗으로 쓰면 "되찾는가"라는 물음은 죽지만, 그 물음은 --recover 의 것이지 여기 것이 아니다 —
+            // 여기는 발견된 최선을 <b>적는</b> 자리다.
+            Dictionary<string, KnownRow> previous = LoadKnown();
+            Dictionary<string, List<Vector3>> shapes = LoadSeedShapes();
+            string today = DateTime.Now.ToString("yyyy-MM-dd");
+            int kept = 0;
+            int bettered = 0;
+
+            List<List<Vector3>> SeedsFor(string from, string to, int events, List<Vector3> extra)
+            {
+                var seeds = new List<List<Vector3>>();
+                if (shapes.TryGetValue(Key(from, to, events), out List<Vector3> shape) && shape.Count > 0)
+                {
+                    seeds.Add(shape);
+                }
+
+                if (previous.TryGetValue(Key(from, to, events), out KnownRow old) && old.Points.Count > 0)
+                {
+                    seeds.Add(old.Points);
+                }
+
+                if (extra != null && extra.Count > 0)
+                {
+                    seeds.Add(extra);
+                }
+
+                return seeds.Count > 0 ? seeds : null;
+            }
+
+            // 이전 자료와 같은 값이면 출처도 그대로 둔다 — 날짜만 새로 찍으면 "새로 찾았다"로 읽힌다.
+            string SourceFor(string from, string to, int events, float km, string fresh)
+            {
+                if (previous.TryGetValue(Key(from, to, events), out KnownRow old))
+                {
+                    if (Mathf.Abs(km - old.Km) <= 0.01f && !string.IsNullOrEmpty(old.Source))
+                    {
+                        kept++;
+                        return old.Source;
+                    }
+
+                    if (km < old.Km - 0.01f) { bettered++; }
+                }
+
+                return fresh;
+            }
+
             for (int a = 0; a < ports.ports.Count; a++)
             {
                 for (int b = a + 1; b < ports.ports.Count; b++)
@@ -3009,7 +3083,8 @@ namespace LandProbeHarness
 
                     List<Vector3> best = RouteOptimizer.Minimise(
                         t.Route, () => t.Zone.InsideDistance + LandPenalty(t), EventLimit(1),
-                        world.MaxWaypoints, restarts: Depth, seed: seed);
+                        world.MaxWaypoints, restarts: Depth, seed: seed,
+                        seeds: SeedsFor(from, to, 1, null));
 
                     clock.Stop();
 
@@ -3032,13 +3107,14 @@ namespace LandProbeHarness
                     }
 
                     text.Append($"{from}|{to}|1|{km:R}|{inside:R}|");
-                    text.Append($"landprobe --known 무작위 재시작 {Depth} (2026-08-28)|");
+                    text.Append(SourceFor(from, to, 1, km,
+                                    $"landprobe --known 무작위 재시작 {Depth} + 씨앗(기하 모양·이전 자료) ({today})") + "|");
                     text.Append(string.Join(";", points));
                     text.Append("\n");
 
                     Console.WriteLine($"  {from}-{to,-12} 조우 1회 {km,8:F1} km / 구역 {inside,6:F0} km / " +
                                       $"육지 {land:F1} km / 경유점 {best.Count} / " +
-                                      $"{clock.Elapsed.TotalSeconds:F0}초");
+                                      $"{clock.Elapsed.TotalSeconds:F0}초 [{RouteOptimizer.LastSeeds}]");
 
                     // ── 노출 0 ──────────────────────────────────────────────
                     //
@@ -3054,7 +3130,7 @@ namespace LandProbeHarness
                     List<Vector3> zero = RouteOptimizer.Minimise(
                         z.Route, () => z.Zone.InsideDistance + LandPenalty(z), 1f,
                         world.MaxWaypoints, restarts: Depth, seed: seed,
-                        seeds: new List<List<Vector3>> { best });
+                        seeds: SeedsFor(from, to, 0, best));
 
                     zClock.Stop();
 
@@ -3077,7 +3153,8 @@ namespace LandProbeHarness
                     }
 
                     text.Append($"{from}|{to}|0|{zKm:R}|{zInside:R}|");
-                    text.Append($"landprobe --known 노출 0, 재시작 {Depth}, 조우1회를 씨앗으로 (2026-08-28)|");
+                    text.Append(SourceFor(from, to, 0, zKm,
+                                    $"landprobe --known 노출 0, 재시작 {Depth} + 씨앗(기하 모양·이전 자료·조우1회) ({today})") + "|");
                     text.Append(string.Join(";", zPoints));
                     text.Append("\n");
 
@@ -3095,7 +3172,8 @@ namespace LandProbeHarness
             System.IO.File.WriteAllText(path, text.ToString(), new System.Text.UTF8Encoding(false));
 
             Console.WriteLine();
-            Console.WriteLine($"  {path} 에 기록 / 총 {clockAll.Elapsed.TotalMinutes:F1}분");
+            Console.WriteLine($"  {path} 에 기록 / 총 {clockAll.Elapsed.TotalMinutes:F1}분 / " +
+                              $"이전 자료 그대로 {kept}줄 · 더 나아진 줄 {bettered}줄");
             return 0;
         }
 
@@ -4303,6 +4381,7 @@ namespace LandProbeHarness
         {
             public float Km;
             public float InsideKm;
+            public string Source;
             public List<Vector3> Points = new List<Vector3>();
         }
 
@@ -4331,6 +4410,7 @@ namespace LandProbeHarness
                 {
                     Km = float.Parse(parts[3], System.Globalization.CultureInfo.InvariantCulture),
                     InsideKm = float.Parse(parts[4], System.Globalization.CultureInfo.InvariantCulture),
+                    Source = parts[5],
                 };
 
                 foreach (string pair in parts[6].Split(';'))
@@ -4951,6 +5031,216 @@ namespace LandProbeHarness
             return 0;
         }
 
+        // ────────────────────────────────────────────────────────────────
+        // 바닥 항로 — 경유점 한도별 (임시 측정 모드, 커밋하지 않는다)
+        // ────────────────────────────────────────────────────────────────
+
+        /// <summary>
+        /// 15쌍 × 한도 {1,2,3,4,5,6,8} 의 바닥 항로 (구역·폭풍 무시, 육지만 피하는 최단).
+        ///
+        /// VoyageSceneBuilder.BakeContractBaseline 과 같은 식이다:
+        ///   RouteOptimizer.Minimise(route, () => land.MeasureInside(route.Points) * ImpassablePenalty, 1f, cap, restarts)
+        /// 직선이 육지에 안 닿는 쌍은 탐색하지 않고 직선을 바닥으로 적는다 (굽는 자리와 같다).
+        ///
+        /// --depths=100,400 으로 재시작 수를 여럿 준다. 경유점 개수마다 난수열이 따로라
+        /// 같은 seed 에서 400 의 답은 100 의 답보다 나쁠 수 없다 — 같으면 100 이 충분하다.
+        /// --caps=1,2,3 으로 한도를 고른다. --only=Singapore-Colombo 로 쌍을 좁힌다.
+        /// </summary>
+        private static int[] floorDepths = { 100, 400 };
+        private static int[] floorCaps = { 1, 2, 3, 4, 5, 6, 8 };
+        private static string floorOnly;
+
+        private static int Floors()
+        {
+            Console.WriteLine("══ 바닥 항로 — 경유점 한도별 (육지만 피하는 최단) ══");
+            Console.WriteLine($"   재시작 {string.Join(",", floorDepths)} / 한도 {string.Join(",", floorCaps)} / seed {seed}");
+            Console.WriteLine();
+
+            var pairs = AllPairs();
+            if (!string.IsNullOrEmpty(floorOnly))
+            {
+                pairs = pairs.Where(p => $"{p.A}-{p.B}" == floorOnly || $"{p.B}-{p.A}" == floorOnly).ToList();
+            }
+
+            // 직선이 육지에 닿는가 — 굽는 자리와 같은 판정 (land.MeasureInside(route.Points) > 0)
+            var straightKm = new float[pairs.Count];
+            var straightLand = new float[pairs.Count];
+            for (int i = 0; i < pairs.Count; i++)
+            {
+                Setup s = Build(pairs[i].A, pairs[i].B, useLand: true);
+                s.Route.ClearWaypoints();
+                straightKm[i] = s.Route.ContractDistance;
+                straightLand[i] = s.Land.MeasureInside(s.Route.Points);
+            }
+
+            var jobs = new List<(int Pair, int Cap, int Depth)>();
+            for (int i = 0; i < pairs.Count; i++)
+            {
+                if (straightLand[i] <= 0f) { continue; }
+                foreach (int depth in floorDepths)
+                {
+                    foreach (int cap in floorCaps)
+                    {
+                        jobs.Add((i, cap, depth));
+                    }
+                }
+            }
+
+            // 비싼 일부터 — 꼬리를 줄인다
+            jobs = jobs.OrderByDescending(j => j.Depth * j.Cap * (j.Cap + 1)).ToList();
+
+            var results = new ConcurrentDictionary<(int, int, int), (float Km, int Count, double Sec, List<Vector3> Points)>();
+            var clock = Stopwatch.StartNew();
+            int done = 0;
+
+            Parallel.ForEach(jobs, new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount }, job =>
+            {
+                Setup s = Build(pairs[job.Pair].A, pairs[job.Pair].B, useLand: true);
+                s.Route.ClearWaypoints();
+                Func<float> passable = () => s.Land.MeasureInside(s.Route.Points) * LandMass.ImpassablePenalty;
+
+                var sw = Stopwatch.StartNew();
+                List<Vector3> best = RouteOptimizer.Minimise(
+                    s.Route, passable, 1f, job.Cap, restarts: job.Depth, seed: seed);
+                sw.Stop();
+
+                if (best == null)
+                {
+                    results[(job.Pair, job.Cap, job.Depth)] = (float.PositiveInfinity, 0, sw.Elapsed.TotalSeconds, null);
+                }
+                else
+                {
+                    s.Route.SetWaypoints(best);
+                    float km = s.Route.Distance;
+                    float landAfter = s.Land.MeasureInside(s.Route.Points);
+                    s.Route.ClearWaypoints();
+                    if (landAfter > 0f)
+                    {
+                        Console.WriteLine($"   !! {pairs[job.Pair].A}-{pairs[job.Pair].B} 한도 {job.Cap} 재시작 {job.Depth}: 답이 육지 {landAfter:F2} km 를 지난다");
+                    }
+                    results[(job.Pair, job.Cap, job.Depth)] = (km, best.Count, sw.Elapsed.TotalSeconds, best);
+                }
+
+                int n = System.Threading.Interlocked.Increment(ref done);
+                if (n % 10 == 0 || n == jobs.Count)
+                {
+                    Console.WriteLine($"   … {n}/{jobs.Count} ({clock.Elapsed.TotalMinutes:F1}분)");
+                }
+            });
+
+            Console.WriteLine();
+            Console.WriteLine($"   탐색 {jobs.Count}건 / {clock.Elapsed.TotalMinutes:F1}분 (병렬 {Environment.ProcessorCount})");
+            Console.WriteLine();
+
+            // ── 표: 쌍 × 한도, 재시작마다 ────────────────────────────────
+            foreach (int depth in floorDepths)
+            {
+                Console.WriteLine($"── 재시작 {depth}  (칸: km / 쓴 경유점 수)");
+                Console.Write($"   {"쌍",-22} {"직선",9}");
+                foreach (int cap in floorCaps) { Console.Write($" | {"한도" + cap,13}"); }
+                Console.WriteLine();
+                for (int i = 0; i < pairs.Count; i++)
+                {
+                    Console.Write($"   {pairs[i].A + "-" + pairs[i].B,-22} {straightKm[i],9:F1}");
+                    if (straightLand[i] <= 0f)
+                    {
+                        foreach (int cap in floorCaps) { Console.Write($" | {"직선",12}"); }
+                        Console.WriteLine("   (직선이 육지에 안 닿음)");
+                        continue;
+                    }
+
+                    foreach (int cap in floorCaps)
+                    {
+                        var r = results[(i, cap, depth)];
+                        Console.Write(float.IsPositiveInfinity(r.Km)
+                            ? $" | {"못 찾음",13}"
+                            : $" | {r.Km,9:F2}/{r.Count,1}");
+                    }
+
+                    Console.WriteLine($"   (직선이 육지 {straightLand[i]:F0} km)");
+                }
+
+                Console.WriteLine();
+            }
+
+            // ── 재시작 간 대조 ─────────────────────────────────────────
+            if (floorDepths.Length >= 2)
+            {
+                int d0 = floorDepths[0];
+                Console.WriteLine($"── 재시작 {d0} 대비 더 깊은 재시작에서 내려간 칸 (km 차 > 0.05)");
+                int moved = 0;
+                for (int i = 0; i < pairs.Count; i++)
+                {
+                    if (straightLand[i] <= 0f) { continue; }
+                    foreach (int cap in floorCaps)
+                    {
+                        var a = results[(i, cap, d0)];
+                        foreach (int depth in floorDepths.Skip(1))
+                        {
+                            var b = results[(i, cap, depth)];
+                            if (Math.Abs(a.Km - b.Km) > 0.05f || a.Count != b.Count)
+                            {
+                                moved++;
+                                Console.WriteLine($"   {pairs[i].A}-{pairs[i].B,-14} 한도 {cap}: {d0}회 {a.Km:F2}/{a.Count} -> {depth}회 {b.Km:F2}/{b.Count}  ({a.Km - b.Km:+0.00;-0.00} km)");
+                            }
+                        }
+                    }
+                }
+                Console.WriteLine(moved == 0 ? "   없음 — 모든 칸이 같다" : $"   {moved}칸");
+                Console.WriteLine();
+            }
+
+            // ── 한도 5 기준 요약 ──────────────────────────────────────
+            int deepest = floorDepths[^1];
+            if (floorCaps.Contains(5))
+            {
+                Console.WriteLine($"── 한도 5 (재시작 {deepest}) — 정원을 다 쓰는 쌍");
+                for (int i = 0; i < pairs.Count; i++)
+                {
+                    if (straightLand[i] <= 0f) { continue; }
+                    var r5 = results[(i, 5, deepest)];
+                    string fewer = string.Join("  ", floorCaps.Where(c => c < 5).Select(c =>
+                    {
+                        var r = results[(i, c, deepest)];
+                        return float.IsPositiveInfinity(r.Km) ? $"한도{c}: 못 찾음" : $"한도{c}: +{r.Km - r5.Km:F2}";
+                    }));
+                    string more = string.Join("  ", floorCaps.Where(c => c > 5).Select(c =>
+                    {
+                        var r = results[(i, c, deepest)];
+                        return $"한도{c}: {r.Km - r5.Km:+0.00;-0.00}/{r.Count}";
+                    }));
+                    Console.WriteLine($"   {pairs[i].A}-{pairs[i].B,-14} 한도5 {r5.Km,8:F2} km / 경유점 {r5.Count}{(r5.Count >= 5 ? " (정원)" : "")}   {fewer}   {more}");
+                }
+                Console.WriteLine();
+            }
+
+            // ── 경유점 좌표 (한도 5, 재시작 첫째) — 씬과 대조용 ─────────
+            int d = floorDepths[0];
+            if (floorCaps.Contains(5))
+            {
+                Console.WriteLine($"── 한도 5 재시작 {d} 의 경유점 (씬 ContractBaseline 과 대조)");
+                for (int i = 0; i < pairs.Count; i++)
+                {
+                    if (straightLand[i] <= 0f) { continue; }
+                    var r = results[(i, 5, d)];
+                    if (r.Points == null) { continue; }
+                    Console.WriteLine($"   {pairs[i].A}-{pairs[i].B} {r.Km:F4} km: " +
+                                      string.Join(" ", r.Points.Select(p => $"({p.x:F1},{p.z:F1})")));
+                }
+                Console.WriteLine();
+            }
+
+            // ── 시간 ──────────────────────────────────────────────────
+            Console.WriteLine("── 탐색 시간 (초) — 재시작별 스레드 합");
+            foreach (int depth in floorDepths)
+            {
+                double sum = results.Where(kv => kv.Key.Item3 == depth).Sum(kv => kv.Value.Sec);
+                Console.WriteLine($"   재시작 {depth}: {sum:F0}초");
+            }
+
+            return 0;
+        }
+
         /// <summary>바운딩 원 선거르기가 시간을 얼마나 줄이는지. 값이 같은지도 함께 본다.</summary>
         private static int Prefilter()
         {
@@ -5056,6 +5346,268 @@ namespace LandProbeHarness
             string path = Path.Combine(repoRoot, "Tools", "landprobe", "map.svg");
             File.WriteAllText(path, svg.ToString());
             Console.WriteLine($"  {path}");
+            return 0;
+        }
+
+        // ────────────────────────────────────────────────────────────────
+        // 임시 — 경유점 한도를 올리면 시간과 회귀 자료가 어떻게 되나 (커밋하지 않는다)
+        // ────────────────────────────────────────────────────────────────
+        private static string capsArg = "5,6,8,10";
+        private static string rowsArg = "all";
+        private static string kindsArg = "both";
+        private static int capArg = 8;
+
+        private static int[] ParseCaps() =>
+            capsArg.Split(',').Select(s => int.Parse(s.Trim())).ToArray();
+
+        private sealed class Timed
+        {
+            public int Cap;
+            public string Kind;
+            public double Seconds;
+            public float Km;
+            public float ZoneKm;
+            public float LandKm;
+            public int Waypoints;
+            public bool Found;
+            public List<Vector3> Points;
+        }
+
+        private static Timed TimeOne(int cap, string kind, string from, string to, int events)
+        {
+            int saved = world.MaxWaypoints;
+            world.MaxWaypoints = cap;
+            Setup t = Build(from, to, useLand: true);
+            var clock = Stopwatch.StartNew();
+            Result r = events < 0
+                ? Minimise(t, () => 0f, 1f)   // 갈 수 있는 최단 (육지만 피한다)
+                : Minimise(t, () => t.Zone.InsideDistance, events == 0 ? 1f : EventLimit(events));
+            clock.Stop();
+            world.MaxWaypoints = saved;
+            return new Timed
+            {
+                Cap = cap, Kind = kind, Seconds = clock.Elapsed.TotalSeconds,
+                Km = r.Km, ZoneKm = r.ZoneKm, LandKm = r.LandKm, Waypoints = r.Waypoints, Found = r.Found,
+                Points = r.Points,
+            };
+        }
+
+        /// <summary>한 스레드: 한도마다 Singapore–Colombo 완전 우회(조우 1) · 노출 0 을 차례로.</summary>
+        private static int CapScan()
+        {
+            int[] caps = ParseCaps();
+            Console.WriteLine($"══ 한도 {string.Join("·", caps)} — Singapore–Colombo 한 스레드 (재시작 {restarts}) ══");
+            Console.WriteLine();
+
+            var rows = new List<Timed>();
+            foreach (int cap in caps)
+            {
+                foreach ((string kind, int events) in new[] { ("완전 우회(조우1)", 1), ("노출 0", 0), ("갈 수 있는 최단", -1) })
+                {
+                    if (kindsArg == "full" && events != 1) { continue; }
+                    if (kindsArg == "zero" && events != 0) { continue; }
+                    if (kindsArg == "free" && events != -1) { continue; }
+                    if (kindsArg == "both" && events == -1) { continue; }
+                    Timed t = TimeOne(cap, kind, "Singapore", "Colombo", events);
+                    rows.Add(t);
+                    Console.WriteLine($"  한도 {cap,2} {kind,-14} {t.Seconds,7:F1}초  " +
+                                      (t.Found ? $"{t.Km,8:F1} km / 구역 {t.ZoneKm,6:F1} / 육지 {t.LandKm:F1} / 경유점 {t.Waypoints}" : "못 찾음"));
+                    if (t.Found && t.Points != null)
+                    {
+                        Console.WriteLine("           경유점 " + string.Join(";",
+                            t.Points.Skip(1).Take(t.Points.Count - 2).Select(p => $"{p.x:F0},{p.z:F0}")));
+                    }
+                }
+            }
+
+            if (kindsArg != "both") { return 0; }
+            Console.WriteLine();
+            Console.WriteLine("  한도 | 완전우회 초 | 완전우회 km | 노출0 초 | 노출0 km | 시간비(첫 한도=1)");
+            double base1 = rows.First(r => r.Cap == caps[0] && r.Kind.StartsWith("완전")).Seconds;
+            double base0 = rows.First(r => r.Cap == caps[0] && r.Kind.StartsWith("노출")).Seconds;
+            foreach (int cap in caps)
+            {
+                Timed f = rows.First(r => r.Cap == cap && r.Kind.StartsWith("완전"));
+                Timed z = rows.First(r => r.Cap == cap && r.Kind.StartsWith("노출"));
+                Console.WriteLine($"  {cap,4} | {f.Seconds,11:F1} | {f.Km,11:F1} | {z.Seconds,8:F1} | {z.Km,8:F1} | " +
+                                  $"{f.Seconds / base1:F2} / {z.Seconds / base0:F2}");
+            }
+
+            return 0;
+        }
+
+        /// <summary>병렬: 한도마다 15쌍 완전 우회를 Parallel.For 로 — --known/--recover 가 도는 꼴.</summary>
+        private static int CapPar()
+        {
+            int[] caps = ParseCaps();
+            var pairs = AllPairs();
+            Console.WriteLine($"══ 한도 {string.Join("·", caps)} — 15쌍 완전 우회(조우1) 병렬 (재시작 {restarts}, 코어 {Environment.ProcessorCount}) ══");
+            Console.WriteLine();
+
+            foreach (int cap in caps)
+            {
+                int saved = world.MaxWaypoints;
+                world.MaxWaypoints = cap;
+                var per = new ConcurrentDictionary<int, (double Sec, float Km, int Wp, bool Found)>();
+                var wall = Stopwatch.StartNew();
+                Parallel.For(0, pairs.Count, i =>
+                {
+                    Setup t = Build(pairs[i].A, pairs[i].B, useLand: true);
+                    var clock = Stopwatch.StartNew();
+                    Result r = Minimise(t, () => t.Zone.InsideDistance, EventLimit(1));
+                    clock.Stop();
+                    per[i] = (clock.Elapsed.TotalSeconds, r.Km, r.Waypoints, r.Found);
+                });
+                wall.Stop();
+                world.MaxWaypoints = saved;
+
+                double sum = per.Values.Sum(v => v.Sec);
+                double max = per.Values.Max(v => v.Sec);
+                Console.WriteLine($"  한도 {cap,2} — 벽시계 {wall.Elapsed.TotalSeconds,6:F1}초 / 작업 합 {sum,7:F1}초 / 가장 긴 작업 {max,6:F1}초");
+                for (int i = 0; i < pairs.Count; i++)
+                {
+                    var v = per[i];
+                    Console.WriteLine($"      {pairs[i].A + "-" + pairs[i].B,-20} {v.Sec,6:F1}초 " +
+                                      (v.Found ? $"{v.Km,8:F1} km / 경유점 {v.Wp}" : "못 찾음"));
+                }
+            }
+
+            return 0;
+        }
+
+        /// <summary>가장 긴 마디를 반으로 갈라 경유점을 하나 늘린다 (씨앗을 한도까지 펼치는 용도).</summary>
+        private static List<Vector3> Split(List<Vector3> waypoints, Vector3 start, Vector3 end)
+        {
+            var full = new List<Vector3> { start };
+            full.AddRange(waypoints);
+            full.Add(end);
+            int at = 0;
+            float longest = -1f;
+            for (int i = 0; i + 1 < full.Count; i++)
+            {
+                float d = Vector3.Distance(full[i], full[i + 1]);
+                if (d > longest) { longest = d; at = i; }
+            }
+
+            var result = new List<Vector3>(waypoints);
+            Vector3 mid = (full[at] + full[at + 1]) * 0.5f;
+            result.Insert(at, new Vector3(mid.x, 0f, mid.z));
+            return result;
+        }
+
+        /// <summary>
+        /// KnownRoutes 의 줄을 씨앗 삼아 한도 cap 에서 다듬는다 — --recover 와 같은 길(seeds:)로 넘긴다.
+        /// 씨앗은 자료 그대로 하나와, 가장 긴 마디를 갈라 (자료+1)..cap 점으로 펼친 것들이다.
+        /// </summary>
+        private static int CapSeed()
+        {
+            int cap = capArg;
+
+            // 방향을 지킨다. LoadKnown 의 Key 는 이름을 정렬해 출발·도착 순서를 잃는데,
+            // 경유점은 파일에 적힌 출발→도착 순서다. 뒤집어 넣으면 다른 항로가 된다
+            // (실제로 그렇게 넘겨 씨앗이 전부 무동작이었다).
+            var known = new Dictionary<string, KnownRow>();
+            string knownPath = System.IO.Path.Combine(repoRoot, "Assets", "Editor", "KnownRoutes.txt");
+            foreach (string raw in System.IO.File.ReadAllLines(knownPath))
+            {
+                string line = raw.Trim();
+                if (line.Length == 0 || line[0] == 35) { continue; }
+                string[] parts = line.Split('|');
+                if (parts.Length < 7) { continue; }
+                var row = new KnownRow
+                {
+                    Km = float.Parse(parts[3], System.Globalization.CultureInfo.InvariantCulture),
+                    InsideKm = float.Parse(parts[4], System.Globalization.CultureInfo.InvariantCulture),
+                };
+                foreach (string pair in parts[6].Split(';'))
+                {
+                    if (pair.Length == 0) { continue; }
+                    string[] xz = pair.Split(',');
+                    row.Points.Add(new Vector3(
+                        float.Parse(xz[0], System.Globalization.CultureInfo.InvariantCulture), 0f,
+                        float.Parse(xz[1], System.Globalization.CultureInfo.InvariantCulture)));
+                }
+                known[parts[0] + "|" + parts[1] + "|" + parts[2]] = row;
+            }
+
+            var keys = new List<string>(known.Keys);
+            if (rowsArg != "all")
+            {
+                // "Penang-Colombo-1,Singapore-Kolkata-0" 꼴도 받는다 (셸이 | ; 를 싫어한다).
+                var want = new HashSet<string>(rowsArg.Replace('-', '|').Replace(',', ';').Split(';'));
+                keys = keys.Where(k => want.Contains(k)).ToList();
+            }
+
+            Console.WriteLine($"══ KnownRoutes {keys.Count}줄을 씨앗 삼아 한도 {cap} 에서 다듬는다 (재시작 {restarts}, 병렬) ══");
+            Console.WriteLine();
+
+            int saved = world.MaxWaypoints;
+            world.MaxWaypoints = cap;
+
+            var outRows = new ConcurrentDictionary<string, string>();
+            var gains = new ConcurrentDictionary<string, float>();
+            var wall = Stopwatch.StartNew();
+
+            Parallel.ForEach(keys, key =>
+            {
+                string[] k = key.Split('|');
+                string from = k[0], to = k[1];
+                int events = int.Parse(k[2]);
+                KnownRow row = known[key];
+
+                Setup t = Build(from, to, useLand: true);
+                var seeds = new List<List<Vector3>> { new List<Vector3>(row.Points) };
+                List<Vector3> grown = new List<Vector3>(row.Points);
+                while (grown.Count < cap)
+                {
+                    grown = Split(grown, t.Route.StartPoint, t.Route.EndPoint);
+                    seeds.Add(new List<Vector3>(grown));
+                }
+
+                var clock = Stopwatch.StartNew();
+                List<Vector3> found = RouteOptimizer.Minimise(
+                    t.Route, () => t.Zone.InsideDistance + LandPenalty(t),
+                    events == 0 ? 1f : EventLimit(events),
+                    cap, restarts: restarts, seed: seed, seeds: seeds);
+                clock.Stop();
+                string seedReport = RouteOptimizer.LastSeeds.ToString();
+
+                float got = float.PositiveInfinity;
+                float zoneKm = float.NaN, landKm = float.NaN;
+                int wp = 0;
+                if (found != null)
+                {
+                    t.Route.SetWaypoints(found);
+                    got = t.Route.Distance;
+                    zoneKm = t.Zone.InsideDistance;
+                    landKm = LandKm(t);
+                    wp = found.Count;
+                    t.Route.ClearWaypoints();
+                }
+
+                float gap = got - row.Km;
+                gains[key] = gap;
+                outRows[key] = $"  {from + "-" + to,-20} {Kind(events),-7} 자료 {row.Km,8:F1} ({row.Points.Count}점) / " +
+                               $"한도 {cap} {got,8:F1} ({wp}점) / {gap,+8:F1} km / 구역 {zoneKm,6:F1} 육지 {landKm:F1} / " +
+                               $"{clock.Elapsed.TotalSeconds,6:F1}초 [{seedReport}]";
+                if (found != null && gap < -1f)
+                {
+                    outRows[key] += "\n           경유점 " + string.Join(";", found.Select(p => $"{p.x:F0},{p.z:F0}"));
+                }
+            });
+
+            wall.Stop();
+            world.MaxWaypoints = saved;
+
+            foreach (string key in keys) { Console.WriteLine(outRows[key]); }
+
+            int better = gains.Values.Count(g => g < -1f);
+            int same = gains.Values.Count(g => g >= -1f && g <= 1f);
+            int worse = gains.Values.Count(g => g > 1f);
+            float biggest = gains.Values.Min();
+            Console.WriteLine();
+            Console.WriteLine($"  자료보다 나은 것 {better} / 같은 것 {same} / 못 미친 것 {worse} / 가장 큰 개선 {biggest:F1} km / " +
+                              $"벽시계 {wall.Elapsed.TotalSeconds:F1}초");
             return 0;
         }
 

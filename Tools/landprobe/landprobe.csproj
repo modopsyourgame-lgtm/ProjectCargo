@@ -35,6 +35,7 @@
     <Compile Include="Snapshot.cs" />
     <Compile Include="Legacy.cs" />
     <Compile Include="Program.cs" />
+    <Compile Include="Slots.cs" />
 
     <!-- 저장소의 진짜 소스. 베끼지 않는다 — 여기서 바로 컴파일한다 -->
     <Compile Include="$(Repo)\Assets\Scripts\DangerZone.cs" Link="repo\DangerZone.cs" />
