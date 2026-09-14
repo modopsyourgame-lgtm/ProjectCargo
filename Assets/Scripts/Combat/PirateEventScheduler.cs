@@ -209,8 +209,15 @@ namespace ProjectCargo.Combat
             return Mathf.Clamp01(numerator / denominator);
         }
 
-        /// <summary>눈금에 섞는 거리의 무게. 타이를 깨는 데 필요한 만큼만이다.</summary>
-        private const float DistanceWeight = 0.001f;
+        /// <summary>
+        /// 눈금에 섞는 거리의 무게. 타이를 깨는 데 필요한 만큼만이다.
+        ///
+        /// 공개인 이유: DangerZoneCheck 가 "노출 0" 항로에서 위 식을 <b>실제 노출</b>로 다시 세워
+        /// 눈금과 견준다. 탐색이 낸 항로는 노출이 정확히 0 이 아니라 0.1 km 안팎일 수 있고,
+        /// 그 몫이 중간 지점 눈금을 0.485 까지 민다 — 기대값을 0.500 으로 박아 두면 그 줄이
+        /// 씨앗 자료에 따라 통과와 실패를 오간다 (2026-09-09 실패, 09-14 통과, 같은 코드).
+        /// </summary>
+        public const float DistanceWeight = 0.001f;
 
         /// <summary>
         /// 이미 지나온 위험·거리. <b>항로를 다시 그려도 살아남는다.</b>

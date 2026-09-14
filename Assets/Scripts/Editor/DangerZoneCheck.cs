@@ -847,8 +847,12 @@ namespace ProjectCargo.VoyageEditor
         {
             route.ClearWaypoints();
 
+            // 한계값을 탐색과 판정이 <b>같은 수</b>로 쓴다 (<see cref="ZeroExposureKm"/>).
+            // 전에는 탐색에 1 km 를 주고 판정은 중간 눈금 ±0.01 을 요구했다 — 그 요구를 노출로
+            // 되짚으면 0.0865 km 라 탐색 합격 띠(0.99 km)의 11.4배 어긋났다. 탐색은 0.13 km 짜리를
+            // 합격시키고 판정은 그것을 떨어뜨렸다.
             List<Vector3> clear = RouteOptimizer.Minimise(
-                route, SailableRoute.Measure(land, () => zone.InsideDistance), 1f,
+                route, SailableRoute.Measure(land, () => zone.InsideDistance), ZeroExposureKm,
                 editor.maxWaypoints, restarts: SailableRoute.ShallowRestarts,
                 seeds: SailableRoute.Seeds(baseline, route));
 
@@ -868,7 +872,18 @@ namespace ProjectCargo.VoyageEditor
 
             // 출항 자리(항로 거리 0)의 눈금. 여기서 이미 임계값을 넘으면 즉시 발동이다.
             float atStart = scheduler.EncounterMeter(0f);
-            float half = scheduler.EncounterMeter(route.Distance * 0.5f);
+            float halfKm = route.Distance * 0.5f;
+            float half = scheduler.EncounterMeter(halfKm);
+
+            // 중간 눈금의 기대값을 <b>실제 노출</b>로 세운다 — EncounterMeter 주석의 식 그대로,
+            // 지나온 위험·거리 이월은 0 인 자리다:
+            //     (앞 절반의 노출 + w × 절반 거리) / (전체 노출 + w × 전체 거리)
+            // 노출이 정확히 0 이면 0.500 이고, 0.13 km 가 뒤 절반에 있으면 0.485 다.
+            // 기대를 0.500 으로 박아 두면 그 0.015 가 씨앗 자료에 따라 통과와 실패를 오가게 한다 —
+            // 같은 코드가 2026-09-09 에는 실패(0.485), 09-14 에는 통과(0.500)였다.
+            float weight = PirateEventScheduler.DistanceWeight;
+            float expected = (zone.MeasureInsideUpTo(route, halfKm) + weight * halfKm)
+                             / (inside + weight * route.Distance);
 
             Debug.Log($"[위험구역] 노출 0 — 항행 {route.Distance:F0} km / 구역 {inside:F2} km / " +
                       $"정원 {planned}회 / 지점 {triggers.Length}개 " +
@@ -888,14 +903,41 @@ namespace ProjectCargo.VoyageEditor
                 $"(폴백이 없으면 임계값이 0이 되어 출항과 동시에 열린다)",
                 triggers.Length > 0 && !firesAtStart);
 
+            // 물음 둘을 따로 낸다 (SilentShapes ⑦-ⓐ) — "눈금이 식대로 나오는가"와 "노출이 정말 0인가"는
+            // 다른 물음이고, 한 줄에 담으면 앞 것이 어긋난 순간 뒤 것이 사라진다.
             Verdict.Say(Tag,
                 $"노출 0에서는 눈금이 항로 거리 몫이다 — " +
-                $"중간 지점에서 {half:F3} (기대 0.500)",
-                Mathf.Abs(half - 0.5f) < 0.01f);
+                $"중간 지점에서 {half:F3} (기대 {expected:F3} — 남은 노출 {inside:F2} km 를 셈에 넣은 값, " +
+                $"노출이 정확히 0이면 0.500)",
+                Mathf.Abs(half - expected) < 0.001f,
+                "눈금 = (지나온 위험 + w×지나온 거리) / (전체 위험 + w×전체 거리). 노출이 0이면 거리 몫이 된다");
+
+            Verdict.Say(Tag,
+                $"노출 0 항로의 노출이 정말 0이다 — 구역 {inside:F3} km / 한계 {ZeroExposureKm:F2} km " +
+                "(탐색이 합격시키는 값과 같은 수)",
+                inside < ZeroExposureKm,
+                "탐색과 판정이 다른 수를 요구하면 탐색이 합격시킨 항로를 판정이 떨어뜨린다 — " +
+                "그 틈이 씨앗 자료에 따라 이 줄을 오가게 했다");
 
             route.ClearWaypoints();
             scheduler.ResetTriggers();
         }
+
+        /// <summary>
+        /// "노출 0" 항로를 찾을 때 탐색에 주는 한계이자, 찾은 항로가 정말 노출 0 인지 판정하는 문턱.
+        ///
+        /// <b>둘이 같은 수여야 한다.</b> 탐색이 1 km 를 합격 띠로 쓰고 판정이 0.0865 km 를 요구하던
+        /// 동안(11.4배) 이 자리는 씨앗 자료에 따라 흔들렸다 — 옛 씨앗(지도 3b23ccbd)에서는 탐색이
+        /// 접선 안쪽 0.13 km 짜리 항로를 골라 실패, 새 씨앗에서는 바깥 0.00 km 를 골라 통과.
+        ///
+        /// 0.08 인 근거: 항행 4,236 km 에서 중간 눈금을 0.500 ±0.01 안에 두려면 노출이
+        /// 0.0865 km 아래여야 한다. 그 아래의 둥근 수다. 이 값이 잡히면 기대값을 실제 노출로
+        /// 세우는 위 판정과 함께, 접선 어느 쪽에 떨어지든 판정이 같은 답을 낸다.
+        /// 반지름 325 km 원에서 통과 거리 0.08 km 는 침투 깊이로 2.5 mm 다(c²/8R) — 그 좌표(|x|≈1300)의
+        /// float32 한 눈금(약 120 mm)보다 곱다. 그래서 여기서 "0"은 "식이 0 을 냈다"이지
+        /// "기하가 mm 로 맞았다"가 아니다.
+        /// </summary>
+        private const float ZeroExposureKm = 0.08f;
 
         /// <summary>발동 지점이 예전과 같은 자리에 깔리는지. 3회일 때 25/50/75%여야 한다.</summary>
         private static void CheckSchedule(
