@@ -12,7 +12,3 @@
 # 형식: 검사 | 물음 | 값 | 문턱
 
 ContractCheck | 계약 길이 목표값에 근거가 있다 | 680.250244 | 1
-ManualSailingCheck | 폴리라인 진행도 | 0.987246931 | 0.005
-RouteCheck | 상한 | 0 | 0.5
-RouteCheck | 지도 밖 경유점 | 0 | 0.5
-VoyageSimulationCheck | 1x 도착 | 2.26671433 | 0.01
