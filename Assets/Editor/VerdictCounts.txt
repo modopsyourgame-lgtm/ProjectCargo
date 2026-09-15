@@ -14,6 +14,7 @@ CargoCheck | 4 | 구조
 CheckRosterCheck | 3 | 구조
 CombatSimulationCheck | 24 | 구조
 CompilerWarningCheck | 10 | 구조
+ContractChainSimulationCheck | 24 | 구조
 ContractCheck | 2 | 구조
 ContractDataCheck | 11 | 구조
 ContractDrawCheck | 80 | 구조
@@ -33,8 +34,8 @@ OperatingCostCheck | 1 | 구조
 PlayCheckStampCheck | 8 | 구조
 RepairCostCheck | 3 | 구조
 RouteCheck | 22 | 구조
-RouteRebaseCheck | 17 | 구조
-SceneDefaultsCheck | 12 | 구조
+RouteRebaseCheck | 24 | 구조
+SceneDefaultsCheck | 13 | 구조
 SceneReferenceCheck | 1 | 구조
 SeaCoastlineCheck | 19 | 구조
 SeaFollowCheck | 2 | 구조
@@ -44,5 +45,5 @@ StormTriggerCheck | 4 | 구조
 StormZoneCheck | 4 | 구조
 UiLayoutCheck | 8 | 구조
 UiRenderCheck | 4 | 구조
-VoyageSimulationCheck | 13 | 구조
+VoyageSimulationCheck | 15 | 구조
 WorldRuleCheck | 6 | 구조
