@@ -15,6 +15,15 @@ namespace ProjectCargo.VoyageEditor
     /// 경유점을 하나 찍으면 같은 누적 거리가 다른 자리로 풀려 배가 순간이동했다.
     ///
     /// 그래서 "좌표 오차 0"을 항해 10 · 50 · 90% 지점에서, 자동과 수동 양쪽에서 잰다.
+    ///
+    /// ── 바닥 항로 위에서 잰다 (2026-09-15) ────────────────────────────
+    ///
+    /// 처음에는 경유점 없는 직선(Singapore→Colombo)에서 쟀다. 그 직선은 수마트라를 577 km 지나므로
+    /// <b>어디에 찍어도 편집이 거부됐고</b>(항로 전체가 육지를 지나니 어떤 삽입도 합법이 못 된다), 여덟 판정이
+    /// "배가 안 움직였다 / 진행도 그대로"를 <b>경유점을 하나도 못 넣은 채</b> 통과하고 있었다 — 안 움직인 것이
+    /// 아니라 아무 일도 안 일어난 것이다. 그리고 "정리 알림"은 지울 점이 없어 늘 실패였다.
+    /// RouteCheck 상한(2026-09-15)과 같은 뿌리다. 이제 계약이 실제로 서는 바닥 항로에서 출발하고,
+    /// 경유점이 <b>실제로 들어갔는지</b>를 먼저 판정한다 — 그 판정 없이는 나머지가 빈 통과다(SilentShapes ①-b).
     /// </summary>
     public static class RouteRebaseCheck
     {
@@ -22,6 +31,10 @@ namespace ProjectCargo.VoyageEditor
         private const string Tag = "재기준검증";
         private const string VoyageScenePath = "Assets/Scenes/Voyage.unity";
         private static readonly float[] Fractions = { 0.10f, 0.50f, 0.90f };
+
+        /// <summary>계약이 시작될 때 항로를 바닥으로 세우는 쪽. SailTo 가 매번 이걸로 되돌린다.</summary>
+        private static ContractFlow flow;
+        private static LandMass land;
 
         [MenuItem("Tools/Voyage/Run Route Rebase Check")]
         public static void Run()
@@ -33,10 +46,14 @@ namespace ProjectCargo.VoyageEditor
             var editor = Object.FindFirstObjectByType<RouteEditor>();
             var hud = Object.FindFirstObjectByType<VoyageHud>();
             var accelerator = Object.FindFirstObjectByType<TimeAccelerator>();
+            flow = Object.FindFirstObjectByType<ContractFlow>();
+            land = Object.FindFirstObjectByType<LandMass>();
 
-            if (ship == null || route == null || editor == null || hud == null || accelerator == null)
+            if (ship == null || route == null || editor == null || hud == null || accelerator == null
+                || flow == null || land == null)
             {
-                Debug.LogError("[재기준검증] 컴포넌트를 찾지 못했다.");
+                Debug.LogError("[재기준검증] 컴포넌트를 찾지 못했다 — " +
+                               $"흐름 {flow != null} / 육지 {land != null}");
                 return;
             }
 
@@ -45,8 +62,25 @@ namespace ProjectCargo.VoyageEditor
             CheckManual(ship, route, editor);
             CheckPassedWaypoints(ship, route, editor);
 
-            route.ClearWaypoints();
+            flow.ApplyFloorRoute();
             ship.ResetToStart();
+        }
+
+        /// <summary>
+        /// 경유점이 <b>실제로 들어갔는지</b>. 편집이 거부되면 그 뒤의 "안 움직였다"는 빈 통과다.
+        /// 지나온 바닥 점은 재설정이 버리므로 개수로는 못 잰다 — 찍은 점이 목록에 있는지로 잰다.
+        /// </summary>
+        private static bool Inserted(VoyageRoute route, Vector3 point)
+        {
+            foreach (Vector3 waypoint in route.waypoints)
+            {
+                if (Vector3.Distance(new Vector3(waypoint.x, 0f, waypoint.z), new Vector3(point.x, 0f, point.z)) < 0.01f)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>배속을 올려도 선속 표기는 그대로여야 하고, 남은 시간은 줄어야 한다.</summary>
@@ -103,13 +137,20 @@ namespace ProjectCargo.VoyageEditor
 
                 Vector3 before = ship.transform.position;
                 float progressBefore = ship.Progress;
+                int countBefore = route.waypoints.Count;
 
-                editor.AddWaypoint(SidePoint(route, fraction, 400f));
+                Vector3 point = SeaFixture.SidePoint(route, land, ship, fraction, 400f);
+                editor.AddWaypoint(point);
 
                 Vector3 after = ship.transform.position;
                 float moved = Vector3.Distance(before, after);
                 float progressAfter = ship.Progress;
 
+                Verdict.Say(Tag,
+                    $"자동 {fraction * 100:F0}% 경유점이 실제로 들어갔다 — ({point.x:F0}, {point.z:F0}) / " +
+                    $"경유점 {countBefore} → {route.waypoints.Count}개 / 항행 {route.Distance:F0} unit",
+                    Inserted(route, point),
+                    "거부됐으면 아래 판정들은 아무 일도 안 일어난 채 통과한다 — 직선 위에서 쟀을 때 그랬다");
                 Verdict.Say(Tag,
                     $"자동 {fraction * 100:F0}% — " +
                     $"경유점 찍기 전 ({before.x:F1}, {before.z:F1}) / " +
@@ -141,10 +182,18 @@ namespace ProjectCargo.VoyageEditor
 
                 Vector3 before = ship.transform.position;
                 float progressBefore = ship.Progress;
+                int countBefore = route.waypoints.Count;
 
-                editor.AddWaypoint(SidePoint(route, fraction, 400f));
+                Vector3 point = SeaFixture.SidePoint(route, land, ship, fraction, 400f);
+                editor.AddWaypoint(point);
 
                 float moved = Vector3.Distance(before, ship.transform.position);
+
+                Verdict.Say(Tag,
+                    $"수동 {fraction * 100:F0}% 경유점이 실제로 들어갔다 — ({point.x:F0}, {point.z:F0}) / " +
+                    $"경유점 {countBefore} → {route.waypoints.Count}개",
+                    Inserted(route, point),
+                    "거부됐으면 아래 판정은 아무 일도 안 일어난 채 통과한다");
 
                 Verdict.Say(Tag,
                     $"수동 {fraction * 100:F0}% — " +
@@ -162,14 +211,18 @@ namespace ProjectCargo.VoyageEditor
             ShipController ship, VoyageRoute route, RouteEditor editor)
         {
             // 30% 지점 옆에 하나 찍고, 그 점을 지나칠 때까지 계속 항해한다.
-            // SailTo는 경유점을 지우고 출발점으로 되돌리므로 여기서 다시 부르면 안 된다.
+            // SailTo는 항로를 바닥으로 되돌리고 출발점으로 되돌리므로 여기서 다시 부르면 안 된다.
             SailTo(ship, route, 0.20f, manual: false);
 
             // <b>합법인 자리</b>에 찍는다. 고정 좌표(축에서 300 옆)는 5-5에서 육지가 되어
             // 편집이 거부됐고, 그러면 지울 경유점이 없어 "정리 알림"이 안 뜬다 —
-            // 이 판정이 재려는 것은 알림이지 육지가 아니다.
-            var landForFixture = Object.FindFirstObjectByType<LandMass>();
-            editor.AddWaypoint(SeaFixture.SidePoint(route, landForFixture, 0.30f, 300f));
+            // 이 판정이 재려는 것은 알림이지 육지가 아니다. 직선 위에서는 합법인 자리 자체가 없었다(위 주석).
+            var landForFixture = land;
+            Vector3 early = SeaFixture.SidePoint(route, landForFixture, ship, 0.30f, 300f);
+            editor.AddWaypoint(early);
+            Verdict.Say(Tag,
+                $"지나칠 경유점이 실제로 들어갔다 — ({early.x:F0}, {early.z:F0}) / 경유점 {route.waypoints.Count}개",
+                Inserted(route, early), "안 들어갔으면 지울 점이 없어 정리 알림을 잴 수 없다");
 
             int guard = 0;
             while (ship.Progress < 0.60f && !ship.IsDocked && guard++ < 100000)
@@ -190,7 +243,7 @@ namespace ProjectCargo.VoyageEditor
             }
 
             Vector3 before = shipPosition;
-            editor.AddWaypoint(SeaFixture.SidePoint(route, landForFixture, 0.80f, 300f));
+            editor.AddWaypoint(SeaFixture.SidePoint(route, landForFixture, ship, 0.80f, 300f));
             float moved = Vector3.Distance(before, ship.transform.position);
 
             // 첫 구간이 목적지에서 멀어지는 방향이면 배가 뒤로 갔다 온다는 뜻이다.
@@ -231,16 +284,20 @@ namespace ProjectCargo.VoyageEditor
         }
 
         /// <summary>배를 항로 위 지정 비율까지 실제로 항해시킨다. 좌표를 직접 찍지 않는다.</summary>
+        /// <summary>
+        /// 계약이 서는 항로(바닥)로 되돌리고 그 위 <paramref name="fraction"/>까지 보낸다.
+        /// 비율은 <b>항로 길이</b> 기준이다 — 바닥은 꺾여 있어 직선 진행도와 다르다.
+        /// </summary>
         private static void SailTo(
             ShipController ship, VoyageRoute route, float fraction, bool manual)
         {
-            route.ClearWaypoints();
+            flow.ApplyFloorRoute();
             ship.ResetToStart();
             ship.SetManual(false);
 
-            float target = route.ContractDistance * fraction;
+            float target = route.Distance * fraction;
             int guard = 0;
-            while (ship.Progress * route.ContractDistance < target && guard++ < 100000)
+            while (ship.TraveledDistance < target && !ship.IsDocked && guard++ < 100000)
             {
                 ship.Advance(1f);
             }
@@ -249,17 +306,6 @@ namespace ProjectCargo.VoyageEditor
             {
                 ship.SetManual(true);
             }
-        }
-
-        /// <summary>항로 위 지정 비율에서 옆으로 벗어난 지점. 경유점을 찍을 자리다.</summary>
-        private static Vector3 SidePoint(VoyageRoute route, float fraction, float offset)
-        {
-            Vector3 start = route.origin.Position;
-            Vector3 end = route.EndPoint;
-            Vector3 axis = (end - start).normalized;
-            Vector3 side = new Vector3(-axis.z, 0f, axis.x);
-            Vector3 point = start + axis * (Vector3.Distance(start, end) * fraction) + side * offset;
-            return new Vector3(point.x, 0f, point.z);
         }
     }
 }

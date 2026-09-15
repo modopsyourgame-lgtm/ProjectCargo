@@ -26,13 +26,28 @@ namespace ProjectCargo.VoyageEditor
         /// 끝내 못 찾으면 원래 자리를 낸다 — 못 찾았다는 사실은 부르는 쪽 판정이 드러낸다.
         /// </summary>
         public static Vector3 SidePoint(
-            VoyageRoute route, LandMass land, float fraction, float offset)
+            VoyageRoute route, LandMass land, float fraction, float offset) =>
+            SidePoint(route, land, null, fraction, offset);
+
+        /// <summary>
+        /// <see cref="SidePoint(VoyageRoute, LandMass, float, float)"/>와 같되, <b>항해 중인 배</b>가 찍을 자리다.
+        ///
+        /// RouteEditor.AddWaypoint 는 점을 끼우기 <b>전에</b> 항로를 배 자리에서 다시 잇는다(출발점 = 배, 지나온 경유점
+        /// 버림). 그러니 합법인지도 그 항로에서 물어야 한다 — 편집과 같은 항로, 같은 구간 규칙(RouteEditor.NearestSegment)으로.
+        /// 자가 다르면 검사가 재려던 것 대신 자의 차이를 잰다 (2026-09-15 바닥 항로 10% 에서 셋이 한꺼번에 갈렸다 —
+        /// 닻이 직선 위·구간 규칙이 다름·재설정 전 항로로 물음 — 그래서 예측은 합법인데 편집은 377 km 로 거부했다).
+        /// </summary>
+        public static Vector3 SidePoint(
+            VoyageRoute route, LandMass land, ShipController ship, float fraction, float offset)
         {
-            Vector3 start = route.StartPoint;
-            Vector3 end = route.EndPoint;
-            Vector3 axis = (end - start).normalized;
+            // 닻은 <b>항로 위</b> 지점이다 — 두 항구를 잇는 직선의 지점이 아니다. 바닥 항로는 꺾여 있어 직선의 10% 는
+            // 수마트라 위이고, 거기서 옆으로 1,600 까지 훑어도 합법인 자리가 없었다(RouteRebaseCheck 10%, 2026-09-15).
+            // 경유점이 없는 항로에서는 둘이 같다.
+            float along = route.Distance * fraction;
+            Vector3 anchor = route.PointAtDistance(along);
+            Vector3 axis = route.DirectionAtDistance(along).normalized;
             var side = new Vector3(-axis.z, 0f, axis.x);
-            Vector3 anchor = Vector3.Lerp(start, end, fraction);
+            anchor = new Vector3(anchor.x, 0f, anchor.z);
 
             Vector3 first = anchor + side * offset;
             if (land == null)
@@ -40,12 +55,21 @@ namespace ProjectCargo.VoyageEditor
                 return first;
             }
 
-            foreach (float sign in new[] { 1f, -1f })
+            IReadOnlyList<Vector3> points = ship != null ? PointsAfterRebase(route, ship) : route.Points;
+
+            // 바깥으로 훑고, 없으면 안쪽으로도 훑는다. 말라카 해협에서는 항로 옆 400 이 양쪽 다 육지라(수마트라·말레이 반도)
+            // 바깥으로만 훑으면 합법인 자리가 없다(바닥 항로 10%, 2026-09-15). 옆으로 얼마나 벗어났는지는 이 자리들이
+            // 재는 것이 아니다 — 재는 것은 "합법인 점을 하나 찍었을 때"다.
+            var reaches = new List<float>();
+            for (float reach = Mathf.Abs(offset); reach <= 1600f; reach += 80f) { reaches.Add(reach); }
+            for (float reach = Mathf.Abs(offset) - 40f; reach >= 40f; reach -= 40f) { reaches.Add(reach); }
+
+            foreach (float reach in reaches)
             {
-                for (float reach = Mathf.Abs(offset); reach <= 1600f; reach += 80f)
+                foreach (float sign in new[] { 1f, -1f })
                 {
                     Vector3 candidate = anchor + side * (sign * reach);
-                    if (IsLegal(route, land, candidate))
+                    if (IsLegal(points, land, candidate))
                     {
                         return candidate;
                     }
@@ -56,15 +80,41 @@ namespace ProjectCargo.VoyageEditor
         }
 
         /// <summary>이 점을 항로에 넣어도 항로가 육지를 안 지나는가.</summary>
-        public static bool IsLegal(VoyageRoute route, LandMass land, Vector3 candidate)
+        public static bool IsLegal(VoyageRoute route, LandMass land, Vector3 candidate) =>
+            IsLegal(route.Points, land, candidate);
+
+        private static bool IsLegal(IReadOnlyList<Vector3> routePoints, LandMass land, Vector3 candidate)
         {
             if (land == null)
             {
                 return true;
             }
 
-            List<Vector3> points = InsertAtNearest(route.Points, candidate);
+            List<Vector3> points = InsertAtNearest(routePoints, candidate);
             return !land.RouteCrossesLand(points) && !land.Contains(candidate);
+        }
+
+        /// <summary>
+        /// 배 자리에서 다시 이은 뒤의 항로 점들 — [배, 아직 안 지난 경유점…, 도착점].
+        /// ShipController.RebaseRouteToShip 과 같은 자로 지나온 점을 가른다(누적 거리 ≤ 진척이면 지나온 것).
+        /// </summary>
+        private static IReadOnlyList<Vector3> PointsAfterRebase(VoyageRoute route, ShipController ship)
+        {
+            Vector3 here = ship.transform.position;
+            var points = new List<Vector3> { new Vector3(here.x, 0f, here.z) };
+            IReadOnlyList<float> cumulative = route.CumulativeDistances;
+            for (int j = 0; j < route.waypoints.Count; j++)
+            {
+                if (j + 1 < cumulative.Count && cumulative[j + 1] <= ship.TraveledDistance)
+                {
+                    continue;
+                }
+
+                points.Add(route.waypoints[j]);
+            }
+
+            points.Add(route.EndPoint);
+            return points;
         }
 
         /// <summary>
@@ -88,27 +138,15 @@ namespace ProjectCargo.VoyageEditor
             return points;
         }
 
-        /// <summary>가장 가까운 구간에 끼워 넣는다 — RouteEditor 가 넣는 자리와 같게 본다.</summary>
+        /// <summary>
+        /// 가장 가까운 구간에 끼워 넣는다 — <b>RouteEditor 와 같은 자</b>(<see cref="RouteEditor.NearestSegment"/>).
+        /// 처음에는 여기서 "우회가 가장 적게 느는 구간"으로 골랐는데 편집은 "수직 거리가 가장 짧은 구간"에 넣는다.
+        /// 둘이 갈리는 점에서 예측은 합법, 편집은 거부가 났다(RouteRebaseCheck 10%, 2026-09-15). 자를 하나로 모은다.
+        /// </summary>
         private static List<Vector3> InsertAtNearest(IReadOnlyList<Vector3> routePoints, Vector3 candidate)
         {
             var points = new List<Vector3>(routePoints);
-
-            int best = 1;
-            float bestDistance = float.PositiveInfinity;
-            for (int i = 0; i < points.Count - 1; i++)
-            {
-                float d = Vector3.Distance(points[i], candidate)
-                          + Vector3.Distance(candidate, points[i + 1])
-                          - Vector3.Distance(points[i], points[i + 1]);
-
-                if (d < bestDistance)
-                {
-                    bestDistance = d;
-                    best = i + 1;
-                }
-            }
-
-            points.Insert(best, candidate);
+            points.Insert(RouteEditor.NearestSegment(points, candidate) + 1, candidate);
             return points;
         }
     }

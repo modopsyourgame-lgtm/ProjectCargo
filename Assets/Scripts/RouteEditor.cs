@@ -268,12 +268,15 @@ namespace ProjectCargo.Voyage
             // 되돌리는 이유를 말해 주지 않으면 조작이 씹힌 것으로 읽힌다.
             if (land != null && land.RouteCrossesLand(route.Points))
             {
+                // 얼마나 지나는지는 <b>빼기 전에</b> 잰다 — 뺀 뒤에 재면 되돌린 항로(합법)의 0 km 가 찍힌다.
+                // 실제로 "육지를 0 km 지난다"고 찍혀 몇백 m 스친 거부와 구별이 안 됐다(2026-09-15).
+                float crossing = land.MeasureInside(route.Points);
                 route.waypoints.RemoveAt(segment);
                 RebuildRoute();
                 Refuse("육지를 가로지른다");
                 Debug.Log($"[항로] 경유점 거부 — ({groundPoint.x:F0}, {groundPoint.z:F0})를 " +
-                          $"구간 {segment}에 넣으면 항로가 육지를 " +
-                          $"{land.MeasureInside(route.Points):F0} km 지난다");
+                          $"구간 {segment}에 넣으면 항로가 육지를 {crossing:F2} km 지난다 " +
+                          $"(항로 점 {route.Points.Count + 1}개 중)");
                 return;
             }
 
@@ -316,9 +319,15 @@ namespace ProjectCargo.Voyage
         }
 
         /// <summary>이 점에서 가장 가까운 구간의 인덱스. 그 구간 앞에 끼워 넣으면 된다.</summary>
-        public int FindNearestSegment(Vector3 groundPoint)
+        public int FindNearestSegment(Vector3 groundPoint) => NearestSegment(route.Points, groundPoint);
+
+        /// <summary>
+        /// <b>끼울 구간을 정하는 자 — 한 자리.</b> 선분까지의 수직 거리가 가장 짧은 구간이다.
+        /// 검사 쪽(SeaFixture)이 "이 점을 넣으면 합법인가"를 미리 물을 때도 이걸 쓴다 — 저쪽이 다른 자
+        /// (우회 길이가 가장 적게 느는 구간)를 쓰고 있어 같은 점을 놓고 예측은 합법, 편집은 거부가 났다(2026-09-15).
+        /// </summary>
+        public static int NearestSegment(IReadOnlyList<Vector3> points, Vector3 groundPoint)
         {
-            IReadOnlyList<Vector3> points = route.Points;
             float best = float.PositiveInfinity;
             int bestIndex = 0;
 
