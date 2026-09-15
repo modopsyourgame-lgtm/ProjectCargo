@@ -96,10 +96,13 @@ namespace ProjectCargo.VoyageEditor
                 foreach ((string name, Action run) in Checks)
                 {
                     Debug.Log($"[균형검증] ── {name} ──");
+                    Verdict.Reset();
                     var clock = System.Diagnostics.Stopwatch.StartNew();
                     run();
                     clock.Stop();
-                    Debug.Log($"[균형검증] {name} — {clock.Elapsed.TotalSeconds:F1}초");
+                    FailureCounter.TakeVerdicts(name);
+                    Debug.Log($"[균형검증] {name} — {clock.Elapsed.TotalSeconds:F1}초 / " +
+                              $"판정 {Verdict.Count}줄 / 어긋남 {Verdict.Failed}줄");
                 }
             }
             finally
@@ -253,7 +256,10 @@ namespace ProjectCargo.VoyageEditor
     }
 
     /// <summary>
-    /// "실패"가 적힌 로그 줄을 센다. 빠른 쪽과 느린 쪽이 같은 자를 쓰게 하려고 밖으로 뺐다.
+    /// 느린 쪽의 실패 세기. <see cref="RunAllChecks"/>와 같은 자다 — <b>어긋난 판정은 구조로</b>
+    /// (<see cref="Verdict.Failed"/>·<see cref="Verdict.FailedLines"/>), <b>오류는 로그 종류로.</b>
+    /// 2026-09-15 까지는 "실패"가 적힌 로그 줄을 셌고, 그 자로는 통과한 판정의 문구("…실패로 둔다")와
+    /// 검사 끝의 되울림 줄("끝 — 실패 N건")이 실패로 세어져 도장의 실패 수가 판정보다 늘 컸다(8줄 중 3줄).
     /// </summary>
     public static class FailureCounter
     {
@@ -272,16 +278,24 @@ namespace ProjectCargo.VoyageEditor
 
         public static void End() => Application.logMessageReceived -= Count;
 
+        /// <summary>
+        /// 검사 하나가 끝난 자리에서 어긋난 판정을 거둔다. 판정이 하나도 없으면 그것도 실패다 —
+        /// 대상에 닿지 않은 검사는 통과가 아니다(빠른 쪽의 "판정 없음"과 같은 자).
+        /// </summary>
+        public static void TakeVerdicts(string name)
+        {
+            Total += Verdict.Failed;
+            Failures.AddRange(Verdict.FailedLines);
+            if (Verdict.Count == 0)
+            {
+                Total++;
+                Failures.Add($"[균형검증] {name} 판정 없음 — 대상에 닿지 않았다");
+            }
+        }
+
         private static void Count(string condition, string stackTrace, LogType type)
         {
             if (type == LogType.Error || type == LogType.Exception || type == LogType.Assert)
-            {
-                Total++;
-                Failures.Add(condition);
-                return;
-            }
-
-            if (Verdict.CountsAsFailureLine(condition))
             {
                 Total++;
                 Failures.Add(condition);

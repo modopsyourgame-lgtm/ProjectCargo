@@ -85,8 +85,6 @@ namespace ProjectCargo.VoyageEditor
             }
         }
 
-        private static int failureLines;
-
         /// <summary>
         /// 검사별 판정 수 — <see cref="Verdict.Say"/>가 불린 횟수다.
         ///
@@ -114,23 +112,23 @@ namespace ProjectCargo.VoyageEditor
         /// 그 50 중 49가 Unity 자신이 내는 RenderTexture 오류다. 검사가 잡은 것은 1줄.
         /// 그러니 57이라는 수는 실제 위험을 가리는 쪽으로 움직인다.
         ///
-        /// 네 갈래로 나눠 센다:
-        ///   판정   — <see cref="Verdict.Say"/>가 어긋났다고 찍은 줄. 진짜 잡은 것.
+        /// 세 갈래로 나눠 센다 — 실패 줄은 이 셋의 합이고, 다른 데서는 안 온다:
+        ///   판정   — <see cref="Verdict.Say"/>가 어긋났다고 찍은 줄. 진짜 잡은 것. 구조로 센다.
         ///   내 오류 — 우리 코드가 낸 LogError. 자취에 저장소 이름이 있다.
         ///   엔진   — Unity가 낸 오류. 배치·화면 없음 같은 환경 탓이 대부분이다.
-        ///   낱말   — 판정도 오류도 아닌데 "실패"가 적힌 줄. 남아 있으면 안 되는 것이다.
+        ///
+        /// 넷째 갈래 "낱말"(판정도 오류도 아닌데 "실패"가 적힌 줄)은 2026-09-15 에 없앴다. 그 갈래가 있는 동안
+        /// 실패 수는 판정보다 늘 컸다 — 검사 끝의 "끝 — 실패 N건" 되울림 줄이 매번 한 줄씩 더 세어졌고,
+        /// 통과한 판정의 문구에 든 "실패"도 세어졌다. 판정보다 큰 실패 수는 아무도 안 믿게 된다.
         /// </summary>
         private static int engineErrorLines;
 
         /// <inheritdoc cref="engineErrorLines"/>
         private static int ownErrorLines;
 
-        /// <inheritdoc cref="engineErrorLines"/>
-        private static int wordFailureLines;
-
-        /// <summary>검사별 실패 출처 — (판정, 내 오류, 엔진, 낱말).</summary>
-        private static readonly Dictionary<string, (int Verdict, int Own, int Engine, int Word)>
-            failureSources = new Dictionary<string, (int, int, int, int)>();
+        /// <summary>검사별 실패 출처 — (판정, 내 오류, 엔진).</summary>
+        private static readonly Dictionary<string, (int Verdict, int Own, int Engine)>
+            failureSources = new Dictionary<string, (int, int, int)>();
 
         /// <summary>
         /// 검사별로 거둔 <b>실패 줄 안의 수</b> — <see cref="Verdict.FailedValues"/>를 검사가 끝날 때 옮겨 담는다.
@@ -144,15 +142,31 @@ namespace ProjectCargo.VoyageEditor
             new Dictionary<string, List<string>>();
 
         /// <summary>그 검사의 실패 출처. 안 재 본 검사(고리 밖)는 전부 0이다.</summary>
-        private static (int Verdict, int Own, int Engine, int Word) Split(string name)
+        private static (int Verdict, int Own, int Engine) Split(string name)
         {
-            return failureSources.TryGetValue(name, out var found) ? found : (0, 0, 0, 0);
+            return failureSources.TryGetValue(name, out var found) ? found : (0, 0, 0);
+        }
+
+        /// <summary>
+        /// 검사 하나가 끝난 자리에서 실패를 거둔다 — <b>판정은 구조로, 오류는 로그 종류로.</b>
+        /// 실패 줄 = 어긋난 판정(<see cref="Verdict.Failed"/>) + 내 오류 + 엔진 오류. 낱말은 안 본다.
+        /// 고리 안의 검사도, 명단·기준선·도장 같은 합성 줄도 전부 이 하나로 닫는다 — 자가 하나여야
+        /// 요약의 "실패 N줄 (판정 a / 내 오류 b / 엔진 c)"에서 N = a + b + c 가 늘 성립한다.
+        /// </summary>
+        private static (string, int, int, double, string) Close(
+            string name, int ownBefore, int engineBefore, double seconds, string error)
+        {
+            int own = ownErrorLines - ownBefore;
+            int engine = engineErrorLines - engineBefore;
+            structuredVerdicts[name] = Verdict.Count;
+            failureSources[name] = (Verdict.Failed, own, engine);
+            return (name, Verdict.Failed + own + engine, Verdict.Count, seconds, error);
         }
 
         /// <summary>실패 줄 옆에 붙는 출처 쪽지. 0인 갈래는 안 적는다.</summary>
         private static string Sources(string name)
         {
-            (int fromVerdict, int own, int engine, int word) = Split(name);
+            (int fromVerdict, int own, int engine) = Split(name);
             var parts = new List<string>();
             if (fromVerdict > 0)
             {
@@ -167,11 +181,6 @@ namespace ProjectCargo.VoyageEditor
             if (engine > 0)
             {
                 parts.Add($"엔진 {engine}");
-            }
-
-            if (word > 0)
-            {
-                parts.Add($"낱말 {word}");
             }
 
             return parts.Count == 0 ? string.Empty : "(" + string.Join(" / ", parts) + ")";
@@ -265,10 +274,8 @@ namespace ProjectCargo.VoyageEditor
                         continue;
                     }
 
-                    int failuresBefore = failureLines;
                     int engineBefore = engineErrorLines;
                     int ownBefore = ownErrorLines;
-                    int wordBefore = wordFailureLines;
                     Verdict.Reset();
                     string error = null;
 
@@ -289,15 +296,9 @@ namespace ProjectCargo.VoyageEditor
 
                     clock.Stop();
 
-                    structuredVerdicts[name] = Verdict.Count;
-                    failureSources[name] = (Verdict.Failed,
-                                            ownErrorLines - ownBefore,
-                                            engineErrorLines - engineBefore,
-                                            Mathf.Max(0, wordFailureLines - wordBefore - Verdict.Failed));
                     failedValues[name] = new List<(string, float, float)>(Verdict.FailedValues);
                     passedValueHeads[name] = new List<string>(Verdict.PassedValueHeads);
-                    results.Add((name, failureLines - failuresBefore, Verdict.Count,
-                                 clock.Elapsed.TotalSeconds, error));
+                    results.Add(Close(name, ownBefore, engineBefore, clock.Elapsed.TotalSeconds, error));
                 }
 
                 // 검사 명단도 검사 하나로 센다. 아무도 안 돌리는 검사가 있으면 여기서 걸린다 —
@@ -313,17 +314,20 @@ namespace ProjectCargo.VoyageEditor
                 // 실패 줄 안의 수도 검사 하나로 센다. 일부만 돌 때도 센다 — 그래야 고치는 동안
                 // 그 검사의 값이 움직인 것을 그 자리에서 본다. 안 돈 검사의 기준선은 그대로 둔다.
                 results.Add(FailedValuesResult());
+
+                // 도장 판정을 요약 **앞에** 둔다. 뒤에 두면 "전부 통과"가 먼저 눈에 들어오고,
+                // 그 아래 줄의 실패는 안 읽힌다 — 가른 검사에서 가장 위험한 오해가 그것이다.
+                // 판정 수 기준선도 검사 하나로 센다 — 요약 안에서 찍던 때는 "실패"라고 적혀도 어느 수에도
+                // 안 들어갔다. 둘 다 오류 구독이 살아 있는 동안 닫는다.
+                if (!partial_run)
+                {
+                    results.Add(BalanceStampResult());
+                    results.Add(VerdictCountsResult(results));
+                }
             }
             finally
             {
                 Application.logMessageReceived -= Count;
-            }
-
-            // 도장 판정을 요약 **앞에** 둔다. 뒤에 두면 "전부 통과"가 먼저 눈에 들어오고,
-            // 그 아래 줄의 실패는 안 읽힌다 — 가른 검사에서 가장 위험한 오해가 그것이다.
-            if (!partial_run)
-            {
-                results.Add(BalanceStampResult());
             }
 
             Summarise(results);
@@ -332,24 +336,15 @@ namespace ProjectCargo.VoyageEditor
         /// <summary>검사 명단. 아무도 안 돌리는 검사가 있는지 센다.</summary>
         private static (string, int, int, double, string) RosterResult()
         {
-            int failuresBefore = failureLines;
             int engineBefore = engineErrorLines;
             int ownBefore = ownErrorLines;
-            int wordBefore = wordFailureLines;
             Verdict.Reset();
             var clock = System.Diagnostics.Stopwatch.StartNew();
 
             Debug.Log("[전체검증] ── CheckRosterCheck ──");
             CheckRosterCheck.Run();
             clock.Stop();
-            structuredVerdicts["CheckRosterCheck"] = Verdict.Count;
-            failureSources["CheckRosterCheck"] = (Verdict.Failed,
-                                                  ownErrorLines - ownBefore,
-                                                  engineErrorLines - engineBefore,
-                                                  Mathf.Max(0, wordFailureLines - wordBefore - Verdict.Failed));
-
-            return ("CheckRosterCheck", failureLines - failuresBefore,
-                    Verdict.Count, clock.Elapsed.TotalSeconds, null);
+            return Close("CheckRosterCheck", ownBefore, engineBefore, clock.Elapsed.TotalSeconds, null);
         }
 
         /// <summary>
@@ -363,21 +358,12 @@ namespace ProjectCargo.VoyageEditor
         {
             int engineBefore = engineErrorLines;
             int ownBefore = ownErrorLines;
-            int wordBefore = wordFailureLines;
             Verdict.Reset();
             var clock = System.Diagnostics.Stopwatch.StartNew();
             bool fresh = BalanceChecks.StampMatches(out string detail);
             clock.Stop();
 
             Verdict.Say(Tag, $"균형 도장 — {(fresh ? "지금 내용과 맞는다" : detail)}", fresh);
-            structuredVerdicts["BalanceStamp"] = Verdict.Count;
-            // 낱말 몫이 <b>음수</b>가 될 수 있다. 이 자리는 로그 구독을 뗀 뒤에 돌기 때문이다 —
-            // Verdict.Failed 는 올라가는데 wordFailureLines 는 안 올라간다.
-            // 안 막았더니 "우리 것 7"이라고 찍혔다. 실제로는 8이다.
-            failureSources["BalanceStamp"] = (Verdict.Failed,
-                                              ownErrorLines - ownBefore,
-                                              engineErrorLines - engineBefore,
-                                              Mathf.Max(0, wordFailureLines - wordBefore - Verdict.Failed));
 
             if (!fresh)
             {
@@ -390,7 +376,7 @@ namespace ProjectCargo.VoyageEditor
                 Debug.Log($"[전체검증] 마지막 균형 검증 기록 —\n{BalanceChecks.StampNotes()}");
             }
 
-            return ("BalanceStamp", fresh ? 0 : 1, Verdict.Count, clock.Elapsed.TotalSeconds, null);
+            return Close("BalanceStamp", ownBefore, engineBefore, clock.Elapsed.TotalSeconds, null);
         }
 
         /// <summary>실패 줄 안의 수를 적어 두는 곳. 움직이면 무언가 바뀐 것이다.</summary>
@@ -434,10 +420,8 @@ namespace ProjectCargo.VoyageEditor
         /// </summary>
         private static (string, int, int, double, string) FailedValuesResult()
         {
-            int failuresBefore = failureLines;
             int engineBefore = engineErrorLines;
             int ownBefore = ownErrorLines;
-            int wordBefore = wordFailureLines;
             Verdict.Reset();
             var clock = System.Diagnostics.Stopwatch.StartNew();
 
@@ -563,7 +547,7 @@ namespace ProjectCargo.VoyageEditor
                 }
             }
 
-            // 낱말 세기에 안 걸리게 이 줄들에는 판정 낱말을 안 쓴다 — "어긋난 줄"이라 부른다.
+            // 이 줄들은 판정 낱말을 안 쓰고 "어긋난 줄"이라 부른다 — 낱말로 세던 때 붙인 이름인데 뜻이 더 맞아 남긴다.
             Verdict.Say(Tag,
                 $"어긋난 판정 안의 수가 그대로다 — 지켜보는 줄 {baseline.Count}개 / " +
                 $"이번에 잰 줄 {measured}개 / 움직인 줄 {moved.Count}개" +
@@ -650,26 +634,21 @@ namespace ProjectCargo.VoyageEditor
             }
 
             clock.Stop();
-            structuredVerdicts["FailedValues"] = Verdict.Count;
-            failureSources["FailedValues"] = (Verdict.Failed,
-                                              ownErrorLines - ownBefore,
-                                              engineErrorLines - engineBefore,
-                                              Mathf.Max(0, wordFailureLines - wordBefore - Verdict.Failed));
-
-            return ("FailedValues", failureLines - failuresBefore, Verdict.Count,
-                    clock.Elapsed.TotalSeconds, null);
+            return Close("FailedValues", ownBefore, engineBefore, clock.Elapsed.TotalSeconds, null);
         }
 
         /// <summary>
-        /// 실패 줄을 센다. 로그를 나중에 훑는 대신 여기서 세는 이유는,
+        /// 오류 줄을 센다. 로그를 나중에 훑는 대신 여기서 세는 이유는,
         /// 요약과 판정이 같은 자에서 나와야 둘이 어긋나지 않기 때문이다.
+        ///
+        /// <b>여기서 세는 것은 오류 종류(LogType)뿐이다.</b> 어긋난 판정은 <see cref="Verdict.Failed"/>가
+        /// 구조로 세고, 로그 글자는 안 본다 — 2026-09-15 까지 "실패"라는 낱말이 든 줄을 여기서 함께 셌는데,
+        /// 그 자로는 검사 끝의 "끝 — 실패 N건" 되울림 줄과 통과한 판정의 문구까지 실패로 세어졌다.
         /// </summary>
         private static void Count(string condition, string stackTrace, LogType type)
         {
             if (type == LogType.Error || type == LogType.Exception || type == LogType.Assert)
             {
-                failureLines++;
-
                 // <b>우리가 낸 오류인지 엔진이 낸 오류인지 가른다.</b>
                 // 이걸 안 가르면 -nographics 의 RenderTexture 오류가 실패 수를 지배한다 —
                 // 실제로 57줄 중 49줄이 그것이었다.
@@ -689,20 +668,6 @@ namespace ProjectCargo.VoyageEditor
                 {
                     engineErrorLines++;
                 }
-
-                return;
-            }
-
-            // <b>실패 줄은 아직 낱말로 센다.</b> 판정 수는 구조로 옮겼지만 이쪽은 안 옮겼다.
-            // 그래서 <see cref="Verdict.Say"/>의 문구에 "실패"를 쓰면 통과한 판정이
-            // 실패로 세어진다 — 실제로 세 번 밟았다(설명에서 한 번, 메시지에서 두 번). 거기서 막고 있고,
-            // 규칙은 <see cref="Verdict.CountsAsFailureLine"/> 한 자리다(균형 쪽 FailureCounter 도 같은 것을 부른다).
-            // 다음 차례는 이 자리다: 실패도 Verdict.Say(passed: false) 에서 세면
-            // 낱말을 아예 안 보게 된다. 지금 실패 57줄 중 얼마가 판정에서 오는지 먼저 잴 것.
-            if (Verdict.CountsAsFailureLine(condition))
-            {
-                failureLines++;
-                wordFailureLines++;
             }
         }
 
@@ -750,10 +715,18 @@ namespace ProjectCargo.VoyageEditor
         ///
         /// 기준선은 <b>한 방향으로만</b> 자란다 — KnownRoutes와 같은 모양이다.
         /// 늘어난 것은 조용히 담고(판정을 더하는 것은 정상이다), 줄어든 것만 실패로 낸다.
+        ///
+        /// 검사 하나로 센다. 요약 안에서 Debug.Log 로 찍던 때는 "실패"라고 적혀도 실패 줄에도 문제 있는
+        /// 검사 수에도 안 들어갔다 — 로그 구독을 뗀 뒤였고, 낱말로도 안 세어졌다. 판정으로 내면 둘 다에 든다.
         /// </summary>
-        private static void CheckVerdictCounts(
+        private static (string, int, int, double, string) VerdictCountsResult(
             List<(string Name, int Failures, int Verdicts, double Seconds, string Error)> results)
         {
+            int engineBefore = engineErrorLines;
+            int ownBefore = ownErrorLines;
+            Verdict.Reset();
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+
             var baseline = new Dictionary<string, int>();
             bool sameRule = false;
 
@@ -860,12 +833,15 @@ namespace ProjectCargo.VoyageEditor
             Directory.CreateDirectory(Path.GetDirectoryName(VerdictBaselinePath));
             File.WriteAllText(VerdictBaselinePath, text.ToString(), new UTF8Encoding(false));
 
-            string verdict = shrank == 0 ? "통과" : "실패";
-            Debug.Log($"[전체검증] 판정 수가 줄어든 검사 — {shrank}개" +
-                      (shrank > 0 ? $" ({string.Join(" / ", complaints)})" : string.Empty) +
-                      $" / 기준선을 올린 검사 {grew}개 / 문턱 {VerdictFloorFraction:P0} / {verdict} " +
-                      "(줄어들면 그 검사가 대상에 덜 닿고 있는 것이다. " +
-                      $"기준선은 {VerdictBaselinePath})");
+            Verdict.Say(Tag,
+                $"판정 수가 줄어든 검사 — {shrank}개" +
+                (shrank > 0 ? $" ({string.Join(" / ", complaints)})" : string.Empty) +
+                $" / 기준선을 올린 검사 {grew}개 / 문턱 {VerdictFloorFraction:P0}",
+                shrank == 0,
+                $"줄어들면 그 검사가 대상에 덜 닿고 있는 것이다. 기준선은 {VerdictBaselinePath}");
+
+            clock.Stop();
+            return Close("VerdictCounts", ownBefore, engineBefore, clock.Elapsed.TotalSeconds, null);
         }
 
         private static void Summarise(
@@ -906,21 +882,14 @@ namespace ProjectCargo.VoyageEditor
 
                 if (failures > 0)
                 {
-                    (int fromVerdict, int own, int engine, int word) = Split(name);
-                    ownFailures += fromVerdict + own + word;
+                    (int fromVerdict, int own, int engine) = Split(name);
+                    ownFailures += fromVerdict + own;
                     engineFailures += engine;
                     blame.Add($"{name} {failures}");
                 }
 
                 Debug.Log($"[전체검증]   {name,-24} {verdict,-44} " +
                           $"판정 {verdicts,3}줄 / {seconds,6:F1}초");
-            }
-
-            // 판정 수가 <b>줄어든</b> 검사를 잡는다. 0개는 위에서 이미 잡히지만,
-            // 12개 돌던 것이 2개가 되는 것은 아무 데도 안 걸린다.
-            if (!partial_run)
-            {
-                CheckVerdictCounts(results);
             }
 
             // "전부 통과"라는 말 옆에 균형을 안 봤다는 사실을 붙여 둔다.

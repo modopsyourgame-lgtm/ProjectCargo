@@ -224,6 +224,9 @@ namespace ProjectCargo.VoyageEditor
     /// </summary>
     public static class BalanceLeverSweep
     {
+        /// <summary>로그 이름표. 판정은 <see cref="Verdict.Say"/>로 낸다 — 실패는 거기서 구조로 세어진다.</summary>
+        private const string Tag = "지렛대";
+
         private const string VoyageScenePath = "Assets/Scenes/Voyage.unity";
 
         /// <summary>
@@ -831,8 +834,8 @@ namespace ProjectCargo.VoyageEditor
 
                     if (floorRoute == null)
                     {
-                        Debug.Log($"[지렛대]   {route.origin.portName}–{route.destination.portName} — " +
-                                  "바닥 항로가 캐시에 없다 / 실패");
+                        Verdict.Say(Tag, $"{route.origin.portName}–{route.destination.portName} — " +
+                                         "바닥 항로가 캐시에 없다", false);
                         failures++;
                         continue;
                     }
@@ -1108,7 +1111,7 @@ namespace ProjectCargo.VoyageEditor
                 failures++;
             }
 
-            Debug.Log($"[지렛대] {message} / {(passed ? "통과" : "실패")}");
+            Verdict.Say(Tag, message, passed);
         }
     }
 }

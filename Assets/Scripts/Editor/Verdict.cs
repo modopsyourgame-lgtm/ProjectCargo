@@ -60,12 +60,20 @@ namespace ProjectCargo.VoyageEditor
         /// <summary>
         /// 그중 어긋난 판정 수. <b>이것이 그 검사가 실제로 잡아낸 문제의 수다.</b>
         ///
-        /// <see cref="RunAllChecks"/>가 세는 "실패 줄"과 다르다 — 그쪽은 아직 낱말로 세고,
-        /// 엔진이 내는 오류까지 함께 담는다. 실제로 -nographics 에서 SeaSurfaceCheck 은
-        /// 실패 50줄로 잡히는데 그중 49줄이 <b>Unity 자신이 낸</b> RenderTexture 오류다.
-        /// 검사가 잡은 것은 1줄이다.
+        /// <see cref="RunAllChecks"/>가 요약에 적는 "실패 줄"은 <b>여기 것 + 오류 줄</b>(내 오류·엔진)이다 —
+        /// 2026-09-15 까지는 로그에 "실패"라는 낱말이 있는 줄을 셌는데, 그 자로는 통과한 판정의 문구와
+        /// 검사 끝의 "끝 — 실패 N건" 되울림 줄이 실패로 세어져 수가 판정보다 늘 컸다. 이제 낱말은 안 본다.
+        /// 실제로 -nographics 에서 SeaSurfaceCheck 은 실패 50줄로 잡히는데 그중 49줄이
+        /// <b>Unity 자신이 낸</b> RenderTexture 오류다. 검사가 잡은 것은 1줄이다.
         /// </summary>
         public static int Failed { get; private set; }
+
+        /// <summary>
+        /// 어긋난 판정의 줄 전체. 균형 도장이 "그때 무엇이 걸렸나"를 적을 때 쓴다(<see cref="FailureCounter"/>).
+        /// 실패를 낱말이 아니라 여기서 세므로, <b>이 목록에 없는 줄은 실패가 아니다</b> — 검사 끝의
+        /// "끝 — 실패 N건" 같은 요약 줄은 사람이 읽는 되울림이지 실패가 아니다.
+        /// </summary>
+        public static List<string> FailedLines { get; } = new List<string>();
 
         /// <summary>
         /// 실패한 판정이 담아 넘긴 수. <b>실패 줄 안의 수를 읽는 자리다</b> (SilentShapes ⑦).
@@ -91,15 +99,6 @@ namespace ProjectCargo.VoyageEditor
         /// </summary>
         public static List<string> PassedValueHeads { get; } = new List<string>();
 
-        /// <summary>
-        /// <b>실패 줄을 낱말로 세는 규칙 — 한 자리.</b> <see cref="RunAllChecks"/>와
-        /// <see cref="FailureCounter"/>(균형 쪽)가 둘 다 이걸 부르고, <see cref="Say"/>의 막음도 이걸로 잰다.
-        /// 세 곳이 같은 자를 써야 "통과한 줄이 실패로 세어지는가"를 낸 자리에서 물을 수 있다.
-        /// 규칙 자체는 옛것 그대로다: "실패"가 있으면 한 줄, 단 "실패 0건"은 끝맺음 줄이라 뺀다.
-        /// </summary>
-        public static bool CountsAsFailureLine(string line) =>
-            line != null && line.Contains("실패") && !line.Contains("실패 0건");
-
         /// <summary>검사 하나를 돌리기 전에 <see cref="RunAllChecks"/>가 부른다.</summary>
         public static void Reset()
         {
@@ -107,6 +106,7 @@ namespace ProjectCargo.VoyageEditor
             Failed = 0;
             FailedValues.Clear();
             PassedValueHeads.Clear();
+            FailedLines.Clear();
         }
 
         /// <summary>
@@ -126,18 +126,12 @@ namespace ProjectCargo.VoyageEditor
         /// <paramref name="why"/>는 판정 뒤에 괄호로 붙는 설명이다 — 왜 이 판정이 있는지,
         /// 깨지면 무엇이 잘못된 것인지. 값이 아니라 <b>뜻</b>을 적는 자리다.
         ///
-        /// <b>거기에 "통과"나 "실패"를 쓰면 안 된다.</b> 판정 수는 구조로 세지만
-        /// <b>실패 줄은 아직 낱말로 센다</b> — <see cref="RunAllChecks"/>는 로그에 "실패"가
-        /// 있으면 실패 한 줄로 친다. 실제로 옮기는 도중에 밟았다:
-        /// "여기서 실패면 자동으로 돌아가 버린다"라고 적었더니 <b>통과한 판정이</b>
-        /// 실패 1줄로 세어져 전체 실패가 57 → 58이 됐다.
-        /// 아래에서 막는다. 실패 세기까지 구조로 옮기면 이 막음도 지운다.
-        ///
-        /// <b>메시지도 같다.</b> 처음엔 <paramref name="why"/>만 막았는데, 괄호 설명을 메시지 안에 적는
-        /// 검사(RouteOptimizerCheck.Report)가 그 옆을 지나갔다 — "…실패로 둔다)"·"…실패로 간다)"가
-        /// 통과한 판정 안에 있어 균형 실패 수가 부풀었다(09-03 부터 실행마다 2줄, 09-15 에 1줄).
-        /// 그래서 막음은 낱말 자리가 아니라 <b>찍힐 줄 전체</b>를 세는 자(<see cref="CountsAsFailureLine"/>)로
-        /// 잰다 — 통과한 줄이 그 자에 실패로 잡히면 여기서 운다.
+        /// <b>실패도 여기서 구조로 센다</b>(<see cref="Failed"/>·<see cref="FailedLines"/>). 2026-09-15 까지는
+        /// 실패 줄을 로그의 "실패"라는 낱말로 셌고, 그 자 때문에 세 번 밟았다 — 설명에 "실패면 …"이라 적은
+        /// 통과 판정이 실패로 세어지고(57 → 58), 메시지 괄호 안의 "실패로 둔다"·"실패로 간다"가 균형 실패 수를
+        /// 부풀렸다(09-03 부터 실행마다 2줄, 09-15 에 1줄). 낱말 막음으로 버티다가 되울림 줄("끝 — 실패 N건")까지
+        /// 세어지는 것을 보고 세기 자체를 옮겼다. 이제 문구에 어떤 낱말이 들어가도 수는 안 움직인다 —
+        /// 그래도 문구는 뜻만 적는다. 사람이 로그를 "실패"로 찾기 때문이다.
         ///
         /// <paramref name="value"/>는 <b>오래 갈 실패</b>에만 넘긴다 — 그 줄이 실패인 동안
         /// 지켜볼 수 하나다. 통과한 줄에서는 앞머리만 남긴다(<see cref="PassedValueHeads"/> — 기준선에서
@@ -196,24 +190,11 @@ namespace ProjectCargo.VoyageEditor
                 }
             }
 
-            if (!string.IsNullOrEmpty(why) && (why.Contains("통과") || why.Contains("실패")))
-            {
-                // 이 줄 자체가 실패로 세어진다. 그게 맞다 — 세는 자가 오염됐다는 뜻이니까.
-                Debug.LogError($"[{tag}] 판정 설명에 판정 낱말이 들어갔다 — \"{why}\". " +
-                               "설명은 뜻만 적는다. 실패 줄이 낱말로 세어져 수가 어긋난다");
-                why = why.Replace("통과", "맞음").Replace("실패", "어긋남");
-            }
-
             string reason = string.IsNullOrEmpty(why) ? string.Empty : $" ({why})";
             string line = $"[{tag}] {message} / {(passed ? "통과" : "실패")}{reason}";
-
-            // 통과한 줄인데 세는 자에 실패로 잡히면 메시지에 낱말이 들어간 것이다. 실패한 줄은 어차피 한 줄로
-            // 세어지니 여기서는 안 본다. "통과"는 메시지에서 안 막는다 — 통과 거리·폭풍 통과처럼 뜻이 다른 낱말이다.
-            if (passed && CountsAsFailureLine(line))
+            if (!passed)
             {
-                Debug.LogError($"[{tag}] 판정 문구에 판정 낱말이 들어갔다 — \"{message}\". " +
-                               "통과한 줄이 실패로 세어져 수가 어긋난다. 문구는 뜻만 적는다");
-                line = $"[{tag}] {message.Replace("실패", "어긋남")} / 통과{reason}";
+                FailedLines.Add(line);
             }
 
             Debug.Log(line);

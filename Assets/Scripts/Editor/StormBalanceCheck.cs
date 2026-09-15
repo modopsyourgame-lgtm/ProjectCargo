@@ -54,6 +54,9 @@ namespace ProjectCargo.VoyageEditor
     /// </summary>
     public static class StormBalanceCheck
     {
+        /// <summary>로그 이름표. 판정은 <see cref="Verdict.Say"/>로 낸다 — 실패는 거기서 구조로 세어진다.</summary>
+        private const string Tag = "폭풍균형";
+
         private const string VoyageScenePath = "Assets/Scenes/Voyage.unity";
 
         /// <summary>씬의 육지. 최저 우회를 재는 자리가 같은 자를 쓰게 한다.</summary>
@@ -114,7 +117,7 @@ namespace ProjectCargo.VoyageEditor
             var routeEditor = Object.FindFirstObjectByType<RouteEditor>();
             if (routeEditor == null)
             {
-                Debug.Log("[폭풍균형] 경유점 한도 — 씬에서 RouteEditor를 찾지 못했다 / 실패");
+                Verdict.Say(Tag, "경유점 한도 — 씬에서 RouteEditor를 찾지 못했다", false);
             }
             else
             {
@@ -154,8 +157,7 @@ namespace ProjectCargo.VoyageEditor
 
                 if (from == null || to == null)
                 {
-                    Debug.Log($"[폭풍균형] 기준 쌍 — {StormPair[0]}–{StormPair[1]} 를 씬에서 " +
-                              "찾지 못했다 / 실패");
+                    Verdict.Say(Tag, $"기준 쌍 — {StormPair[0]}–{StormPair[1]} 를 씬에서 찾지 못했다", false);
                 }
                 else
                 {
@@ -305,7 +307,7 @@ namespace ProjectCargo.VoyageEditor
 
             if (avoid == null)
             {
-                Debug.Log("[폭풍균형] 폭풍 우회 — 경유점 5개로 피할 수 없다 / 실패");
+                Verdict.Say(Tag, "폭풍 우회 — 경유점 5개로 피할 수 없다", false);
                 return;
             }
 
@@ -339,7 +341,7 @@ namespace ProjectCargo.VoyageEditor
             }
             if (escapes.Count == 0)
             {
-                Debug.Log("[폭풍균형] 중도 탈출 — 진입 지점에서 빠져나갈 항로를 찾지 못했다 / 실패");
+                Verdict.Say(Tag, "중도 탈출 — 진입 지점에서 빠져나갈 항로를 찾지 못했다", false);
                 return;
             }
 
@@ -385,9 +387,9 @@ namespace ProjectCargo.VoyageEditor
             }
 
             bool splitOne = throughWins && aroundWins;
-            Debug.Log($"[폭풍균형] 표 1 갈림 — " +
-                      $"{(crossoverOne >= 0f ? $"실력 {crossoverOne * 100f:F0}% 안팎" : "없음")} / " +
-                      $"{(splitOne ? "통과" : "실패 (한쪽이 전 구간에서 이긴다)")}");
+            Verdict.Say(Tag,
+                $"표 1 갈림 — {(crossoverOne >= 0f ? $"실력 {crossoverOne * 100f:F0}% 안팎" : "없음")}",
+                splitOne, "없으면 한쪽이 전 구간에서 이긴다 — 5-4 에서 폭풍 단가·탈출 대가로 볼 자리");
 
             BalanceFindings.Record("폭풍 표1 갈림",
                                    crossoverOne >= 0f ? $"실력 {crossoverOne * 100f:F0}%" : "없음");
@@ -438,9 +440,9 @@ namespace ProjectCargo.VoyageEditor
             }
 
             bool splitTwo = keepWins && escapeWins;
-            Debug.Log($"[폭풍균형] 표 2 갈림 — " +
-                      $"{(crossoverTwo >= 0f ? $"실력 {crossoverTwo * 100f:F0}% 안팎" : "없음")} / " +
-                      $"{(splitTwo ? "통과" : "실패 (한쪽이 전 구간에서 이긴다)")}");
+            Verdict.Say(Tag,
+                $"표 2 갈림 — {(crossoverTwo >= 0f ? $"실력 {crossoverTwo * 100f:F0}% 안팎" : "없음")}",
+                splitTwo, "없으면 한쪽이 전 구간에서 이긴다 — 5-4 에서 폭풍 단가·탈출 대가로 볼 자리");
 
             BalanceFindings.Record("폭풍 표2 갈림",
                                    crossoverTwo >= 0f ? $"실력 {crossoverTwo * 100f:F0}%" : "없음 (5-4 대기)");
@@ -488,8 +490,8 @@ namespace ProjectCargo.VoyageEditor
                           "배치로 풀 문제가 아니라 5-4에서 손상 계수·수리 단가·탈출 대가를 볼 일이다");
             }
 
-            Debug.Log($"[폭풍균형] 표 2 늦을수록 나빠지는가 — {(laterIsWorse ? "예" : "아니오")} / " +
-                      $"{(laterIsWorse ? "통과" : "실패 (늦게 그려도 손해가 없으면 서두를 이유가 없다)")}");
+            Verdict.Say(Tag, $"표 2 늦을수록 나빠지는가 — {(laterIsWorse ? "예" : "아니오")}",
+                        laterIsWorse, "늦게 그려도 손해가 없으면 서두를 이유가 없다");
         }
 
         /// <summary>그 시점에 그린 탈출 중 가장 나은 순수익.</summary>
@@ -586,8 +588,8 @@ namespace ProjectCargo.VoyageEditor
 
             if (!entered)
             {
-                Debug.Log("[폭풍균형] 폭풍 진입 지점 — 바닥 항로가 폭풍에 닿지 않는다 " +
-                          "(중도 탈출이라는 상황 자체가 없다) / 실패");
+                Verdict.Say(Tag, "폭풍 진입 지점 — 바닥 항로가 폭풍에 닿지 않는다", false,
+                            "중도 탈출이라는 상황 자체가 없다");
                 route.ClearWaypoints();
                 route.ClearStartOverride();
                 return result;
@@ -600,19 +602,17 @@ namespace ProjectCargo.VoyageEditor
             // 어떤 항로도 못 나가는 것이었다 — 세계에 대한 사실이 아니라 자에 대한 사실이다.
             // 자가 고장 났을 때 그 사실이 결과와 구별되게 여기서 먼저 말한다.
             float depth = land != null ? land.DepthAt(entry) : -1f;
+            Verdict.Say(Tag,
+                $"폭풍 진입 지점이 바다다 — ({entry.x:F0}, {entry.z:F0}) / " +
+                (depth >= 0f ? $"육지 안 {depth:F0} km 지점" : $"가장 가까운 해안까지 {-depth:F0} km"),
+                depth < 0f,
+                "육지 한복판에서 출발하는 탈출 항로는 없다. 그때 나오는 '탈출 후보 0개'는 탈출이 쓸모없다는 뜻이 아니다");
             if (depth >= 0f)
             {
-                Debug.Log($"[폭풍균형] 폭풍 진입 지점이 바다다 — ({entry.x:F0}, {entry.z:F0})가 " +
-                          $"육지 안 {depth:F0} km 지점이다 / 실패 " +
-                          "(육지 한복판에서 출발하는 탈출 항로는 없다. " +
-                          "여기서 나오는 '탈출 후보 0개'는 탈출이 쓸모없다는 뜻이 아니다)");
                 route.ClearWaypoints();
                 route.ClearStartOverride();
                 return result;
             }
-
-            Debug.Log($"[폭풍균형] 폭풍 진입 지점이 바다다 — ({entry.x:F0}, {entry.z:F0}) / " +
-                      $"가장 가까운 해안까지 {-depth:F0} km / 통과");
 
             route.ClearWaypoints();
             route.SetStartOverride(entry);

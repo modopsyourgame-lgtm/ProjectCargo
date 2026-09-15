@@ -26,8 +26,7 @@ namespace ProjectCargo.VoyageEditor
             var land = UnityEngine.Object.FindFirstObjectByType<LandMass>();
             if (land == null)
             {
-                Debug.Log($"[{tag}] 육지 — 씬에 LandMass가 없다 / 실패 " +
-                          "(육지 없이 잰 우회 비용은 균형의 근거가 못 된다)");
+                Verdict.Say(tag, "육지 — 씬에 LandMass가 없다", false, "육지 없이 잰 우회 비용은 균형의 근거가 못 된다");
                 return null;
             }
 
@@ -100,8 +99,7 @@ namespace ProjectCargo.VoyageEditor
             var baseline = UnityEngine.Object.FindFirstObjectByType<ContractBaseline>();
             if (baseline == null)
             {
-                Debug.Log($"[{tag}] 바닥 항로 — 씬에 ContractBaseline이 없다 / 실패 " +
-                          "(씬을 다시 구워야 한다)");
+                Verdict.Say(tag, "바닥 항로 — 씬에 ContractBaseline이 없다", false, "씬을 다시 구워야 한다");
             }
 
             return baseline;
@@ -133,8 +131,7 @@ namespace ProjectCargo.VoyageEditor
 
             if (entry == null)
             {
-                Debug.Log($"[{tag}] 바닥 항로 — {route.origin.portName}–{route.destination.portName} " +
-                          "가 캐시에 없다 / 실패");
+                Verdict.Say(tag, $"바닥 항로 — {route.origin.portName}–{route.destination.portName} 가 캐시에 없다", false);
                 return null;
             }
 

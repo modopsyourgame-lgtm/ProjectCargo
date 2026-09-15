@@ -26,7 +26,7 @@ FundsCheck | 17 | 구조
 HookSteeringCheck | 8 | 구조
 HullCheck | 6 | 구조
 LandCheck | 16 | 구조
-ManualSailingCheck | 27 | 구조
+ManualSailingCheck | 29 | 구조
 MapFramingCheck | 5 | 구조
 MapPaletteCheck | 22 | 구조
 OperatingCostCheck | 1 | 구조

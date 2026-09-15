@@ -575,8 +575,8 @@ namespace ProjectCargo.VoyageEditor
                 elapsed += FixedStep;
             }
 
-            Debug.Log($"[수동검증] 자동 우회(+{route.DetourDistance:F0} km)에서 경고 — {autoWarned} / " +
-                      $"{(!autoWarned ? "통과 (정상 우회에는 안 뜬다)" : "실패")}");
+            Verdict.Say(Tag, $"자동 우회(+{route.DetourDistance:F0} km)에서 경고 — {autoWarned}", !autoWarned,
+                        "정상 우회에는 안 뜬다");
 
             // ② 수동으로 반대 방향. 언제 뜨는지 잰다.
             route.ClearWaypoints();
@@ -643,8 +643,8 @@ namespace ProjectCargo.VoyageEditor
             }
 
             helm.SetRudderInput(0f);
-            Debug.Log($"[수동검증] 60초 선회 중 경고 — {turnWarned} / " +
-                      $"{(!turnWarned ? "통과 (선회는 이탈이 아니다)" : "실패 — 배를 돌리기만 해도 뜬다")}");
+            Verdict.Say(Tag, $"60초 선회 중 경고 — {turnWarned}", !turnWarned,
+                        "선회는 이탈이 아니다 — 배를 돌리기만 해도 뜨면 어긋난 것");
         }
 
         /// <summary>배가 미니맵 밖으로 나갔을 때 마커가 가장자리에 방향을 가리키는지.</summary>
