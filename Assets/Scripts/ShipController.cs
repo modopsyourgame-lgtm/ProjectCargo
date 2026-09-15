@@ -23,7 +23,25 @@ namespace ProjectCargo.Voyage
         public float shipHeight = 0.2f;
 
         /// <summary>출발점부터 지금까지 나아간 거리(unit).</summary>
-        public float TraveledDistance { get; private set; }
+        public float TraveledDistance => (float)exactTraveled;
+
+        // ── 위치·진척·항행 거리는 double 로 쌓는다 (2026-09-15) ──────────────
+        //
+        // float 로 쌓으면 <b>배가 항로에서 벗어난다.</b> 1x 의 한 걸음은 0.0167 unit 이고 좌표는 1,300 안팎이라
+        // float 의 눈금(1,300 × 1.2e-7 ≈ 1.2e-4)이 걸음의 0.7% 다 — 걸음마다 그만큼이 반올림으로 잘리거나
+        // 붙는데, 증분이 늘 같아 그 오차가 한쪽으로 쌓인다. 위치(x·z 각각)와 진척(0 → 2,834)은 다른 자리에서
+        // 다르게 반올림되므로 둘이 갈린다: Singapore–Colombo 1x 에서 첫 경유점(1,061)까지 1.16 unit, 2,000 에서
+        // 4.3 unit 항로 밖이었다(StepProbe 2026-09-15 — float32 로 같은 셈을 파이썬에서 되풀이하니 0.0037 · 0.0366 ·
+        // 0.372 · 1.175 · 1.155 로 자리까지 같았다). 그 4 unit 이 해안 띄움 0.5 를 넘어 배가 육지에 걸렸고, 되밀림과
+        // 도착 오차(2.27 → 3.98)는 전부 여기서 왔다. 8x 는 걸음이 여덟 배라 눈금 대비 오차가 작아 0.5 unit 이었다.
+        // double 의 눈금은 1,300 에서 2.3e-13 이라 같은 셈에서 갈림이 1e-8 unit 이다.
+        //
+        // transform.position 은 float 이라 매 걸음 여기서 내려 쓴다. 밖에서 transform 을 직접 옮기는 자리
+        // (검사·탐침)가 있으므로, 걸음을 떼기 전에 transform 이 마지막으로 내려 쓴 값과 다르면 거기서 다시 쌓는다.
+        private double exactX;
+        private double exactZ;
+        private double exactTraveled;
+        private double exactSailed;
 
         /// <summary>도착해서 정박했는지 여부.</summary>
         public bool IsDocked { get; private set; }
@@ -109,7 +127,7 @@ namespace ProjectCargo.Voyage
         }
 
         /// <summary>출발 후 실제로 지나온 거리(unit). 되돌아간 만큼도 더해진다 — 연료는 그렇게 든다.</summary>
-        public float TotalSailedDistance { get; private set; }
+        public float TotalSailedDistance => (float)exactSailed;
 
         /// <summary>
         /// 계약 진행도(0~1). 목적지까지 남은 직선 거리로 잰다.
@@ -144,7 +162,12 @@ namespace ProjectCargo.Voyage
         }
 
         /// <summary>출발 후 흐른 게임 시간(초). 배속이 반영된 값이다.</summary>
-        public float ElapsedVoyageTime { get; private set; }
+        public float ElapsedVoyageTime => (float)exactElapsed;
+
+        // 경과 시간도 double 로 — 진척(double)과 같은 눈금이어야 한다. float 로 두면 1x 에서 170,000 번 더한
+        // 0.0167 이 0.2초 어긋나 "배속대로 도착했는가"(허용 한 걸음 0.0177초)가 틀린다. 진척이 float 이던 때는
+        // 둘이 같은 수를 같은 순서로 더해 오차가 서로 지워졌을 뿐이다.
+        private double exactElapsed;
 
         /// <summary>남은 거리. 자동이면 항로를 따라, 수동이면 목적지까지의 직선이다.</summary>
         public float RemainingDistance => IsManual
@@ -200,12 +223,12 @@ namespace ProjectCargo.Voyage
         /// <summary>배를 출발 항구에 되돌린다.</summary>
         public void ResetToStart()
         {
-            TraveledDistance = 0f;
-            TotalSailedDistance = 0f;
+            exactTraveled = 0.0;
+            exactSailed = 0.0;
             IsDocked = false;
             IsPaused = false;
             IsManual = false;
-            ElapsedVoyageTime = 0f;
+            exactElapsed = 0.0;
             route.ClearStartOverride();
 
             if (helm != null)
@@ -238,7 +261,7 @@ namespace ProjectCargo.Voyage
             }
 
             float step = CurrentSpeed * deltaTime;
-            ElapsedVoyageTime += deltaTime;
+            exactElapsed += deltaTime;
 
             if (step <= 0f)
             {
@@ -272,7 +295,9 @@ namespace ProjectCargo.Voyage
             //
             // 육지에 안 닿는 항로에서는 되밀림이 없어 두 셈이 같다(측정 +0.00%).
             // 그래서 균형값은 안 움직인다 — SceneDefaultsCheck가 그걸 판정으로 잡는다.
-            Vector3 before = transform.position;
+            SyncExactFromTransform();
+            double beforeX = exactX;
+            double beforeZ = exactZ;
 
             if (IsManual)
             {
@@ -283,7 +308,10 @@ namespace ProjectCargo.Voyage
                 AdvanceAuto(step, deltaTime * Multiplier);
             }
 
-            TotalSailedDistance += Vector3.Distance(before, transform.position);
+            // 변위도 double 로 — float 좌표 둘의 차는 눈금(1.2e-4)만큼 흔들려 걸음(0.0167)의 0.7% 가 오차다.
+            double movedX = exactX - beforeX;
+            double movedZ = exactZ - beforeZ;
+            exactSailed += System.Math.Sqrt(movedX * movedX + movedZ * movedZ);
 
             if (IsDocked)
             {
@@ -335,9 +363,8 @@ namespace ProjectCargo.Voyage
             // 자동도 육지와 지도 밖에서 막는다. <b>수동만 막으면 구멍이 남는다</b> —
             // 처음에 AdvanceManual에만 넣었더니 자동 항행이 그대로 관통했고,
             // 표류 측정에서 "배 자취가 지나는 육지 81.8 km"로 드러났다.
-            Vector3 position = KeepAtSea(transform.position + forward * step);
-            transform.position = new Vector3(position.x, shipHeight, position.z);
-            TraveledDistance = Mathf.Min(route.Distance, TraveledDistance + projection * step);
+            MoveBy(forward, step);
+            exactTraveled = System.Math.Min(route.Distance, exactTraveled + projection * (double)step);
 
             // 정박은 항로를 끝까지 왔을 때다. 항구 반경(수동 정박 기준)을 여기에 함께 쓰면
             // 직선 항로에서 52 unit 일찍 정박해 계약 시간이 통째로 줄어든다 — 실제로 6초 줄었다.
@@ -424,11 +451,8 @@ namespace ProjectCargo.Voyage
             heading.Normalize();
 
             // 육지와 지도 밖으로는 못 간다. 되밀리면 해안을 따라 미끄러진다.
-            Vector3 position = KeepAtSea(transform.position + heading * step);
-
-            transform.SetPositionAndRotation(
-                new Vector3(position.x, shipHeight, position.z),
-                Quaternion.LookRotation(heading, Vector3.up));
+            MoveBy(heading, step);
+            transform.rotation = Quaternion.LookRotation(heading, Vector3.up);
 
             // 항로가 없어도 정박은 살아 있어야 한다. 목적지에 다가가면 닿은 것으로 본다.
             if (DistanceToDestination <= dockRadius)
@@ -454,7 +478,7 @@ namespace ProjectCargo.Voyage
         {
             int dropped = DropPassedWaypoints();
             route.SetStartOverride(transform.position);
-            TraveledDistance = 0f;
+            exactTraveled = 0.0;
             RebaseCount++;
             return dropped;
         }
@@ -521,8 +545,46 @@ namespace ProjectCargo.Voyage
             // 자동으로 돌아올 때는 지금 자리가 새 항로의 출발점이다.
             if (!manual)
             {
-                TraveledDistance = 0f;
+                exactTraveled = 0.0;
             }
+        }
+
+        /// <summary>밖에서 transform 을 옮겼으면(검사·탐침이 그런다) 그 자리에서 다시 쌓는다.</summary>
+        private void SyncExactFromTransform()
+        {
+            Vector3 p = transform.position;
+            if ((float)exactX != p.x || (float)exactZ != p.z)
+            {
+                exactX = p.x;
+                exactZ = p.z;
+            }
+        }
+
+        /// <summary>double 자리를 정하고 transform 에 내려 쓴다. 위치를 바꾸는 길은 전부 여기를 지난다.</summary>
+        private void Place(double x, double z)
+        {
+            exactX = x;
+            exactZ = z;
+            transform.position = new Vector3((float)x, shipHeight, (float)z);
+        }
+
+        /// <summary>
+        /// 한 걸음 옮긴다. 육지·지도 밖은 <see cref="KeepAtSea"/>가 막는다 — 막혀서 자리가 바뀌었으면 그 float 자리에서
+        /// 다시 쌓고, 안 바뀌었으면 double 자리를 그대로 이어 간다(float 로 내려 썼다 다시 읽으면 눈금이 잘린다).
+        /// </summary>
+        private void MoveBy(Vector3 direction, float step)
+        {
+            double nx = exactX + direction.x * (double)step;
+            double nz = exactZ + direction.z * (double)step;
+            var candidate = new Vector3((float)nx, 0f, (float)nz);
+            Vector3 kept = KeepAtSea(candidate);
+            if (kept.x != candidate.x || kept.z != candidate.z)
+            {
+                nx = kept.x;
+                nz = kept.z;
+            }
+
+            Place(nx, nz);
         }
 
         private void ApplyPosition()
@@ -536,7 +598,7 @@ namespace ProjectCargo.Voyage
             // 여기가 남아 있었다. 판정 이름이 "수동으로 육지에 처박아도"였던 탓에
             // 자동도 배치도 아무도 안 봤다.
             Vector3 point = KeepAtSea(route.PointAtDistance(TraveledDistance));
-            transform.position = new Vector3(point.x, shipHeight, point.z);
+            Place(point.x, point.z);
 
             // 경유점에서 항로가 꺾이므로 방향도 매번 다시 잡는다.
             // 직선일 때는 늘 같은 값이라 기존과 동작이 같다.
