@@ -364,8 +364,12 @@ namespace ProjectCargo.VoyageEditor
 
                 // 뱃머리 방향으로 한 걸음에서 벗어난 변위가 되밀림이다. 마지막 걸음은 항로 끝에 맞춰
                 // 잘리므로(remainingRoute) 되밀림으로 안 센다 — 그건 아래 "마지막 한 걸음" 몫이다.
+                // 되밀림의 자: 0.05 unit. 진짜 되밀림은 해안 띄움(0.5)만큼이고, 그 아래는 두 가지 잡음뿐이다 —
+                // transform 은 double 로 쌓는 자리를 float 로 내려 쓴 값이라 좌표 1,300 에서 눈금 1.2e-4 만큼 흔들리고,
+                // 경유점 걸음은 뱃머리가 먼저 돌아 걸음 × 꺾인 각만큼(≤ 0.011) 벗어난다. 1e-4 로 세던 때는 그 둘이
+                // 되밀림으로 세어졌다(9번 중 3번이 경유점이었다, 2026-09-15).
                 Vector3 pushed = Flat(ship.transform.position) - before - Flat(ship.transform.forward) * stepLength;
-                if (pushed.magnitude > 1e-4f && !ship.IsDocked)
+                if (pushed.magnitude > 0.05f && !ship.IsDocked)
                 {
                     pushCount++;
                     pushTotal += pushed.magnitude;
@@ -391,6 +395,14 @@ namespace ProjectCargo.VoyageEditor
                       $"항로 방향 성분 {pushAlong:+0.000;-0.000} (음수면 배가 진척보다 뒤) / " +
                       $"실제 지나간 {ship.TotalSailedDistance:F2} vs 항로 {route.Distance:F2} " +
                       $"({ship.TotalSailedDistance - route.Distance:+0.00;-0.00})");
+
+            // 바닥 항로는 해안에서 LandMass.CoastClearance 만큼 띄워 굽는다(2026-09-15). 그러니 그 위의 배는 되밀리지
+            // 않아야 한다 — 되밀리면 바닥이 해안에 다시 붙었거나(굽는 자가 바뀜) 되미는 자가 달라진 것이다.
+            Verdict.Say(Tag,
+                $"{expectedMultiplier}x 바닥 항로 위에서 되밀림이 없다 — {pushCount}번 / 합 {pushTotal:F3} unit " +
+                $"(해안 띄움 {LandMass.CoastClearance:F1} unit)",
+                pushCount == 0,
+                "바닥은 해안에서 띄워 굽고 배는 같은 거리로 되밀린다. 되밀림이 있으면 둘 중 하나가 어긋난 것이다");
 
             Verdict.Say(Tag,
                 $"{expectedMultiplier}x 도착 — 경과 {ship.ElapsedVoyageTime:F2}초 " +

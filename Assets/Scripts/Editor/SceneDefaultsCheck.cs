@@ -198,6 +198,13 @@ namespace ProjectCargo.VoyageEditor
                    $"(경유점 {route.waypoints.Count}개 / 항행 {route.Distance:F0} km)",
                    crossing >= 0f && crossing < 0.001f);
 
+            // 해안에서 띄워 구웠는가 — 되미는 거리(LandMass.CoastClearance)만큼 안쪽을 육지로 쳐도 0이어야 한다.
+            // 접해 있으면 1x 의 배가 걸음마다 되밀린다(VoyageSimulationCheck 가 되밀림 수로 잰다).
+            float hugging = land != null ? land.MeasureInside(route.Points, LandMass.CoastClearance) : -1f;
+            Report($"계약 시작 항로가 해안에서 띄워져 있다 — 해안 {LandMass.CoastClearance:F1} unit 안쪽을 육지로 쳐도 " +
+                   $"{hugging:F3} km (굽는 자와 되미는 자가 같은 수를 쓴다)",
+                   hugging >= 0f && hugging < 0.001f);
+
             // ── 반대 방향 계약도 같은 항로인가 ────────────────────────────
             //
             // 캐시는 쌍마다 한 줄(Singapore→Colombo 순서)이고 Find 는 순서를 안 가린다. 그래서

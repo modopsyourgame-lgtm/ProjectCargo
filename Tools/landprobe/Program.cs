@@ -5273,8 +5273,10 @@ namespace LandProbeHarness
         /// 15쌍 × 한도 {1,2,3,4,5,6,8} 의 바닥 항로 (구역·폭풍 무시, 육지만 피하는 최단).
         ///
         /// VoyageSceneBuilder.BakeContractBaseline 과 같은 식이다:
-        ///   RouteOptimizer.Minimise(route, () => land.MeasureInside(route.Points) * ImpassablePenalty, 1f, cap, restarts)
+        ///   RouteOptimizer.Minimise(route, () => land.MeasureInside(route.Points, CoastClearance) * ImpassablePenalty, 1f, cap, restarts)
         /// 직선이 육지에 안 닿는 쌍은 탐색하지 않고 직선을 바닥으로 적는다 (굽는 자리와 같다).
+        /// 해안 띄움(LandMass.CoastClearance 0.5)도 굽는 자리와 같이 넣는다(2026-09-15) — 다른 모드(--known·--recover·
+        /// --regress)는 플레이어가 그리는 항로의 자(진짜 해안)라 그대로다.
         ///
         /// --depths=100,400 으로 재시작 수를 여럿 준다. 경유점 개수마다 난수열이 따로라
         /// 같은 seed 에서 400 의 답은 100 의 답보다 나쁠 수 없다 — 같으면 100 이 충분하다.
@@ -5304,7 +5306,7 @@ namespace LandProbeHarness
                 Setup s = Build(pairs[i].A, pairs[i].B, useLand: true);
                 s.Route.ClearWaypoints();
                 straightKm[i] = s.Route.ContractDistance;
-                straightLand[i] = s.Land.MeasureInside(s.Route.Points);
+                straightLand[i] = s.Land.MeasureInside(s.Route.Points, LandMass.CoastClearance);
             }
 
             var jobs = new List<(int Pair, int Cap, int Depth)>();
@@ -5331,11 +5333,17 @@ namespace LandProbeHarness
             {
                 Setup s = Build(pairs[job.Pair].A, pairs[job.Pair].B, useLand: true);
                 s.Route.ClearWaypoints();
-                Func<float> passable = () => s.Land.MeasureInside(s.Route.Points) * LandMass.ImpassablePenalty;
+                Func<float> passable = () => s.Land.MeasureInside(s.Route.Points, LandMass.CoastClearance) * LandMass.ImpassablePenalty;
+                Func<float> passableTight = () => s.Land.MeasureInside(s.Route.Points) * LandMass.ImpassablePenalty;
 
                 var sw = Stopwatch.StartNew();
+                // 굽는 자리와 같이 두 단계 — 진짜 해안의 최단을 먼저 찾아 띄운 탐색의 씨앗으로 넘긴다.
+                List<Vector3> tight = RouteOptimizer.Minimise(
+                    s.Route, passableTight, 1f, job.Cap, restarts: job.Depth, seed: seed);
+                s.Route.ClearWaypoints();
                 List<Vector3> best = RouteOptimizer.Minimise(
-                    s.Route, passable, 1f, job.Cap, restarts: job.Depth, seed: seed);
+                    s.Route, passable, 1f, job.Cap, restarts: job.Depth, seed: seed,
+                    seeds: tight != null ? new List<List<Vector3>> { tight } : null);
                 sw.Stop();
 
                 if (best == null)

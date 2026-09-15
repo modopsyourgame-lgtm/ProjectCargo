@@ -1486,13 +1486,30 @@ namespace ProjectCargo.VoyageEditor
                     };
 
                     // 직선이 육지에 안 닿으면 그 직선이 곧 바닥이다.
-                    if (land != null && land.MeasureInside(route.Points) > 0f)
+                    //
+                    // <b>해안에서 <see cref="LandMass.CoastClearance"/>(0.5 unit) 안쪽까지를 육지로 친다.</b> 0으로 굽던
+                    // 바닥은 기하학적 최단이라 해안에 접해 있었고, 1x 에서 배가 걸음마다 부동소수 오차로 육지에 걸려
+                    // 0.5 unit 씩 되밀렸다(Singapore–Colombo 9번, 도착 2.27 unit 일찍). 되미는 쪽과 같은 수를 쓰므로
+                    // 이 바닥 위의 배는 되밀림 없이 간다. 플레이어가 그리는 항로·경유점의 자(진짜 해안)는 그대로다.
+                    if (land != null && land.MeasureInside(route.Points, LandMass.CoastClearance) > 0f)
                     {
                         System.Func<float> passable =
+                            () => land.MeasureInside(route.Points, LandMass.CoastClearance) * LandMass.ImpassablePenalty;
+
+                        // <b>진짜 해안(띄움 0)의 최단을 먼저 찾아 씨앗으로 넘긴다.</b> 띄움을 넣은 채 무작위 재시작만으로
+                        // 찾으면 말라카처럼 좁은 데서 합법인 출발 자리가 드물어 100회로 수렴하지 않았다 — Singapore–Colombo
+                        // 2,836.8 km (400회 2,833.5, 3.3 km 더 내려감, 2026-09-15). 띄운 바닥은 같은 골짜기를 0.5 unit 밖으로
+                        // 민 모양이라, 띄움 0 의 답이 그 골짜기를 가리키는 씨앗이다. 씨앗은 조건 미달이라도 위반이 줄어드는 쪽으로
+                        // 옮겨 가며 다듬어진다(RouteOptimizer 씨앗 다듬기).
+                        System.Func<float> passableTight =
                             () => land.MeasureInside(route.Points) * LandMass.ImpassablePenalty;
+                        List<Vector3> tight = RouteOptimizer.Minimise(
+                            route, passableTight, 1f, MaxWaypoints, restarts: BaselineRestarts);
+                        route.ClearWaypoints();
+                        var floorSeeds = tight != null ? new List<List<Vector3>> { tight } : null;
 
                         List<Vector3> best = RouteOptimizer.Minimise(
-                            route, passable, 1f, MaxWaypoints, restarts: BaselineRestarts);
+                            route, passable, 1f, MaxWaypoints, restarts: BaselineRestarts, seeds: floorSeeds);
 
                         if (best == null)
                         {
@@ -1510,7 +1527,7 @@ namespace ProjectCargo.VoyageEditor
                             // 6-4에서 목이 늘어 바닥 항로도 깊은 골짜기가 되면, 캐시가 조용히
                             // 부풀려진 값을 담고 그 위에서 균형이 잡힌다. 그래서 굽는 자리에서 대조한다.
                             List<Vector3> deeper = RouteOptimizer.Minimise(
-                                route, passable, 1f, MaxWaypoints, restarts: BaselineRestarts * 4);
+                                route, passable, 1f, MaxWaypoints, restarts: BaselineRestarts * 4, seeds: floorSeeds);
 
                             route.ClearWaypoints();
                             if (deeper != null)
@@ -1701,8 +1718,8 @@ namespace ProjectCargo.VoyageEditor
                     route.ClearWaypoints();
                     route.SetWaypoints(trial);
 
-                    // 빼서 육지를 지나게 되면 그 점은 모양을 지고 있는 점이다.
-                    if (land.MeasureInside(route.Points) > 0f)
+                    // 빼서 육지(해안 띄움 포함 — 굽는 자와 같은 자)를 지나게 되면 그 점은 모양을 지고 있는 점이다.
+                    if (land.MeasureInside(route.Points, LandMass.CoastClearance) > 0f)
                     {
                         continue;
                     }

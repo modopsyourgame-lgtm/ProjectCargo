@@ -53,6 +53,19 @@ namespace ProjectCargo.Voyage
         public const float ImpassablePenalty = 1e6f;
 
         /// <summary>
+        /// <b>배를 해안에서 띄우는 거리 (unit). 한 자리다.</b>
+        ///
+        /// 둘이 같은 수를 써야 한다 — 되미는 쪽(<see cref="PushToSea"/>: 육지에 걸린 배를 경계 밖 이만큼에 놓는다)과
+        /// <b>바닥 항로를 굽는 쪽</b>(VoyageSceneBuilder: 해안에서 이만큼 안쪽을 육지로 치고 최단을 찾는다).
+        /// 굽는 쪽이 0이었을 때 바닥 항로는 기하학적 최단이라 해안에 <b>접해</b> 있었고, 1x 의 잔걸음(0.017 unit)이
+        /// 부동소수 오차로 육지에 걸릴 때마다 배가 0.5 unit 씩 되밀렸다 — Singapore–Colombo 1x 에서 9번, 도착이
+        /// 2.27 unit 일찍(VoyageSimulationCheck 2026-09-15). 바닥이 이 거리만큼 떨어져 있으면 그 되밀림이 없다.
+        /// 값이 0.5 인 근거는 되미는 쪽에 있다 — "부동소수 오차로 다시 걸리지 않게" 넉넉한 값이고, 바닥 항로는
+        /// 꺾이는 점마다 이만큼 밖으로 나가 쌍당 1~2 km 길어진다(균형 자료에는 표시 자리에서 안 닿는다).
+        /// </summary>
+        public const float CoastClearance = 0.5f;
+
+        /// <summary>
         /// ── 왜 육지에 "값"을 안 매기는가 (6-4 항목, 2026-09-02 판단) ──────
         ///
         /// 이 저장소는 지금까지 못 하게 막는 대신 <b>값을 매겨</b> 왔다. 위험 구역은 지나면
@@ -93,21 +106,23 @@ namespace ProjectCargo.Voyage
         public float RoutePenalty => InsideDistance * ImpassablePenalty;
 
         /// <summary>폴리라인이 육지 안을 지나는 총 길이 (km).</summary>
-        public float MeasureInside(IReadOnlyList<Vector3> points)
+        /// <param name="clearance">해안에서 이만큼 안쪽까지를 육지로 친다 — 바닥 항로를 굽는 쪽이
+        /// <see cref="CoastClearance"/>를 넘긴다. 0이면 진짜 해안이다(배·경유점·플레이어 항로가 쓰는 자).</param>
+        public float MeasureInside(IReadOnlyList<Vector3> points, float clearance = 0f)
         {
             EnsureBounds();
 
             float total = 0f;
             for (int i = 0; i < points.Count - 1; i++)
             {
-                total += UnionInside(points[i], points[i + 1]);
+                total += UnionInside(points[i], points[i + 1], clearance);
             }
 
             return total;
         }
 
         /// <summary>선분 하나가 모든 육지의 합집합 안에 있는 길이.</summary>
-        public float UnionInside(Vector3 from, Vector3 to)
+        public float UnionInside(Vector3 from, Vector3 to, float clearance = 0f)
         {
             EnsureBounds();
 
@@ -125,14 +140,17 @@ namespace ProjectCargo.Voyage
             {
                 // 바운딩 원부터 본다. 선분이 원에도 안 닿으면 변을 하나도 안 본다.
                 // 원 판정은 DangerZone이 쓰는 것과 같은 식이다 — 자를 두 개 두지 않는다.
+                // 띄움(clearance)만큼 원도 키운다. 부풀린 폴리곤의 뾰족한 모서리(반평면 교점)는 원래 꼭짓점에서
+                // clearance / sin(반각) 까지 나가므로 이 원이 그 끝을 조금 놓칠 수 있다 — 그러면 그 모서리 근처에서
+                // 띄움이 0.5 보다 살짝 얇아질 뿐, 진짜 해안(clearance 0)의 판정은 예전 그대로 정확하다.
                 if (BoundingCirclePrefilter
                     && !DangerZone.SegmentSpan(
-                        boundCentres[i], boundRadii[i], from, to, out Vector2 _))
+                        boundCentres[i], boundRadii[i] + clearance, from, to, out Vector2 _))
                 {
                     continue;
                 }
 
-                if (SegmentSpan(polygons[i], from, to, out Vector2 span))
+                if (SegmentSpan(polygons[i], from, to, out Vector2 span, clearance))
                 {
                     spans.Add(span);
                 }
@@ -240,7 +258,10 @@ namespace ProjectCargo.Voyage
         /// 반시계로 감겨 있다는 전제 위에 서 있다 — 시계로 감기면 안팎이 뒤집혀
         /// 육지 밖이 전부 육지가 된다. LandCheck가 감김을 판정으로 확인한다.
         /// </summary>
-        public static bool SegmentSpan(Polygon polygon, Vector3 from, Vector3 to, out Vector2 span)
+        /// <param name="clearance">변마다 반평면을 이만큼 바깥으로 민다 — 볼록 폴리곤이라 그 교집합이 곧
+        /// 해안에서 이만큼 부풀린 폴리곤이다(모서리는 뾰족하게 남아 넉넉한 쪽으로 어긋난다).</param>
+        public static bool SegmentSpan(Polygon polygon, Vector3 from, Vector3 to, out Vector2 span,
+                                       float clearance = 0f)
         {
             span = Vector2.zero;
             List<Vector3> v = polygon.vertices;
@@ -269,7 +290,9 @@ namespace ProjectCargo.Voyage
                 var normal = new Vector2(-edge.y, edge.x);
 
                 float denominator = Vector2.Dot(normal, d);
-                float numerator = Vector2.Dot(normal, new Vector2(a.x - vi.x, a.y - vi.z));
+                // 법선이 정규화돼 있지 않아 거리(clearance)를 법선 길이만큼 늘려 더한다.
+                float numerator = Vector2.Dot(normal, new Vector2(a.x - vi.x, a.y - vi.z))
+                                  + clearance * normal.magnitude;
 
                 if (denominator > -1e-9f && denominator < 1e-9f)
                 {
@@ -405,7 +428,7 @@ namespace ProjectCargo.Voyage
         /// 볼록 폴리곤이라 가장 얕은 변 하나만 보면 된다 — 그 변의 법선이 곧 나가는 방향이다.
         /// </summary>
         /// <param name="clearance">경계에서 이만큼 더 바깥으로. 부동소수 오차로 다시 걸리지 않게.</param>
-        public Vector3 PushToSea(Vector3 point, float clearance = 0.5f)
+        public Vector3 PushToSea(Vector3 point, float clearance = CoastClearance)
         {
             if (DepthAt(point) < 0f)
             {
