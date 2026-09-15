@@ -53,6 +53,7 @@ namespace ProjectCargo.VoyageEditor
             ("ContractDataCheck", ContractDataCheck.Run),
             ("ContractDrawCheck", ContractDrawCheck.Run),
             ("ContractSelectCheck", ContractSelectCheck.Run),
+            ("ContractChainSimulationCheck", ContractChainSimulationCheck.Run),
             ("SceneDefaultsCheck", SceneDefaultsCheck.Run),
             ("SeaCoastlineCheck", SeaCoastlineCheck.Run),
             ("RepairCostCheck", RepairCostCheck.Run),

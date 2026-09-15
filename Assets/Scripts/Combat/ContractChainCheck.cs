@@ -20,6 +20,9 @@ namespace ProjectCargo.Combat
     /// 순서가 정해져 있지 않아, 잘못하면 정산 전 잔액이 그려진다.
     ///
     /// 환경변수 VOYAGE_CHAIN_CHECK=1 일 때만 동작한다.
+    ///
+    /// 배치 쪽 짝은 <c>ContractChainSimulationCheck</c>(2026-09-15)다 — 같은 흐름을 부품들의 <c>Advance</c> 로 키 없이
+    /// 셋 이어 돈다. 여기가 여전히 재는 것은 <b>실제 Input System 이 "아무 키"를 받는 길</b>과 지도 위 소지금 HUD 다.
     /// </summary>
     [PlayModeCheck("VOYAGE_CHAIN_CHECK", windowOnly: true)]
     public static class ContractChainCheck
