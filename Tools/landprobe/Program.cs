@@ -344,8 +344,18 @@ namespace LandProbeHarness
             string Group, string Name, float Expected, float Tolerance, string Unit);
 
         /// <summary>
-        /// <b>아는 다른 골짜기</b> — 재시작 1600 + 기하 씨앗으로는 못 되찾는데 왜 그런지 값으로 아는 줄. (쌍·목표조우) → 기록된 틈(km).
+        /// <b>아는 틈</b> — 재시작 1600 + 기하 씨앗으로는 자료(--known 재시작 12800)를 1 km 안으로 못 되찾는 줄을
+        /// <b>크기까지</b> 적어 둔다. (쌍·목표조우) → 기록된 틈(km). 얕음(72.7 km 안)이든 골짜기든 같은 표다.
         ///
+        /// ── 얕음 셋 (2026-09-15 에 값으로 다시 봤다) ──
+        ///   Singapore–Yangon 노출 0 +1.3 km · Penang–Chennai 노출 0 +2.4 km · Penang–Colombo 노출 0 +7.9 km.
+        ///   돈으로 $7 · $13 · $43 (연료 $5.5/km) — 그 항로들의 완전 우회 추가 비용은 수천 달러다. 균형값은 자료(12800 회)
+        ///   위에 서고, Unity 검사·균형은 그 자료를 씨앗으로 물려 0.0 km 로 되찾는다(--regress). 그러니 얕음은 균형을 한 자리도
+        ///   못 움직인다 — 판정에서 뺀 것은 덮은 것이 아니다. 다만 <b>세기만 하면 크기가 조용히 자랄 수 있다</b>(SilentShapes ⑦).
+        ///   그래서 크기를 여기 적고, 기록보다 1 km 넘게 커지거나 기록에 없는 얕음이 생기면 "기록 밖"으로 세어 실패다.
+        ///   네 값은 09-09 씨앗 도입 뒤 다섯 번의 --recover 에서 한 자리도 안 움직였다(재시작 씨앗이 고정이라 결정적이다).
+        ///
+        /// ── 골짜기 ──
         /// Penang–Colombo 조우1 (2026-09-15): 자료 2,527.9 (--known 재시작 12800) / 탐색 2,633.2 / +105.3.
         /// RCSP(--rcsp)가 낸 씨앗 자체가 2,644.1 로 자료보다 116 km 나쁜 골짜기를 가리킨다. 격자를 촘촘히 하면
         /// 닫히는지 크기부터 쟀다(--gridscan):
@@ -355,9 +365,14 @@ namespace LandProbeHarness
         /// 항로라, 마디를 어디 두든 그 근처로 붙이면 예산을 넘고(올림) 예산을 내림으로 풀어도 6 다리 안에 그 모양이
         /// 안 들어온다. 이 골짜기를 아는 것은 12800 회 무작위 재시작뿐이다.
         /// 그래서 크기까지 적어 두고, 이 크기 안이면 "아는 골짜기"로 센다 — 커지거나 새 골짜기가 생기면 실패다.
+        ///
+        /// 자료(KnownRoutes.txt)를 --known 으로 다시 내면 틈도 바뀐다 — 그때 이 표를 새 값으로 고치되, 왜 그 크기인지를 함께 적는다.
         /// </summary>
-        private static readonly Dictionary<string, float> KnownValleys = new Dictionary<string, float>
+        private static readonly Dictionary<string, float> KnownGaps = new Dictionary<string, float>
         {
+            [Key("Singapore", "Yangon", 0)] = 1.3f,
+            [Key("Penang", "Chennai", 0)] = 2.4f,
+            [Key("Penang", "Colombo", 0)] = 7.9f,
             [Key("Penang", "Colombo", 1)] = 105.3f,
         };
 
@@ -3533,9 +3548,11 @@ namespace LandProbeHarness
             var thin = new Dictionary<int, int>();
             var deep = new Dictionary<int, int>();
             var knownDeep = new Dictionary<int, int>();
+            var strayThin = new Dictionary<int, int>();
             var total = new Dictionary<int, int>();
             int improved = 0;
             var knownDeepLines = new List<string>();
+            var thinLines = new List<string>();
 
             void Bump(Dictionary<int, int> into, int events)
             {
@@ -3578,18 +3595,28 @@ namespace LandProbeHarness
                 float gap = got - km;
                 string grade;
 
+                bool recorded = KnownGaps.TryGetValue(Key(from, to, events), out float recordedGap);
+                bool withinRecord = recorded && gap <= recordedGap + Recovered;
+                string record = recorded ? $"기록 {recordedGap:+0.0}" : "기록 없음";
+
                 if (gap < -Recovered) { grade = "되찾음 (자료보다 낫다)"; improved++; Bump(ok, events); }
                 else if (gap <= Recovered) { grade = "되찾음"; Bump(ok, events); }
-                else if (gap <= Tolerance) { grade = "못 되찾음 (얕음)"; Bump(thin, events); }
-                else if (KnownValleys.TryGetValue(Key(from, to, events), out float recordedGap)
-                         && gap <= recordedGap + Recovered)
+                else if (gap <= Tolerance)
+                {
+                    // 얕음 — 크기까지 기록해 둔 것만 얕음으로 센다. 기록에 없거나 기록보다 1 km 넘게 커지면 "기록 밖"이고,
+                    // 그건 실패다. 세기만 하면 크기가 조용히 자라도 아무도 모른다(SilentShapes ⑦).
+                    grade = withinRecord ? $"못 되찾음 (얕음, {record})" : $"못 되찾음 (얕음 — 기록 밖, {record})";
+                    Bump(withinRecord ? thin : strayThin, events);
+                    thinLines.Add($"얕음 {from}-{to} {Kind(events)} {gap:+0.0} ({record}){(withinRecord ? "" : " 기록 밖")}");
+                }
+                else if (withinRecord)
                 {
                     // 아는 골짜기 — 크기까지 기록해 둔 것. 기록보다 커지면 아래 "다른 골짜기"로 떨어진다.
-                    grade = $"못 되찾음 (아는 골짜기, 기록 {recordedGap:+0.0})";
+                    grade = $"못 되찾음 (아는 골짜기, {record})";
                     Bump(knownDeep, events);
-                    knownDeepLines.Add($"아는골짜기 {from}-{to} {Kind(events)} {gap:+0.0} (기록 {recordedGap:+0.0})");
+                    knownDeepLines.Add($"아는골짜기 {from}-{to} {Kind(events)} {gap:+0.0} ({record})");
                 }
-                else { grade = "못 되찾음 (다른 골짜기)"; Bump(deep, events); }
+                else { grade = $"못 되찾음 (다른 골짜기, {record})"; Bump(deep, events); }
 
                 Console.WriteLine($"  {from + "-" + to,-22} {Kind(events),-8} " +
                                   $"알려진 {km,8:F1} / 탐색 {got,8:F1} / {gap,+8:F1} km / " +
@@ -3607,7 +3634,9 @@ namespace LandProbeHarness
                 thin.TryGetValue(events, out int b);
                 deep.TryGetValue(events, out int c);
                 knownDeep.TryGetValue(events, out int d);
-                Console.WriteLine($"  {Kind(events)} — 되찾음 {a}/{total[events]} / 얕음 {b} / 다른 골짜기 {c} / 아는 골짜기 {d}");
+                strayThin.TryGetValue(events, out int e);
+                Console.WriteLine($"  {Kind(events)} — 되찾음 {a}/{total[events]} / 얕음 {b} (기록 밖 {e}) / " +
+                                  $"다른 골짜기 {c} / 아는 골짜기 {d}");
             }
 
             Console.WriteLine($"  자료보다 나은 것 {improved}개 / 총 {clockAll.Elapsed.TotalMinutes:F1}분 " +
@@ -3637,13 +3666,13 @@ namespace LandProbeHarness
             //
             // 전에는 얕음도 실패로 셌다("허용치를 늘려 덮지 않고 실패로 둔다"). 그 결과 도장은 09-02 부터 한 번도
             // 통과한 적이 없고, 늘 떠 있는 실패는 아무도 안 읽는다 — ⑦의 뿌리다. 얕음의 뜻을 다시 보면:
-            // 얕음 경계(72.7 km)는 Unity DeriveTolerance 가 균형에서 역산한 "이만큼 틀려도 칸 경계를 0으로 못 민다"다.
-            // 즉 얕음은 <b>이 도장이 지키는 것(균형이 서 있는 바닥)을 못 움직이는 크기</b>라고 자 자신이 말한다.
-            // 그래서 얕음은 세어 적되 판정에는 안 넣는다. Unity 쪽 판정(RouteOptimizerCheck)도 원래 다른 골짜기만 봤다 —
-            // 두 쪽이 같은 자를 쓰게 된 것이다.
+            // 얕음 경계(72.7 km)는 Unity DeriveTolerance 가 균형에서 역산한 "이만큼 틀려도 칸 경계를 0으로 못 민다"다
+            // (부분 우회 추가 비용 $2,000 의 1/5 = $400 = 72.7 km). 얕음 셋은 1.3·2.4·7.9 km — $7·$13·$43 이고,
+            // 균형은 자료(12800 회)를 씨앗으로 물려 0.0 km 로 되찾는다. 얕음은 균형을 못 움직인다.
             //
-            // 다른 골짜기는 그대로 실패다. 단, <b>크기까지 기록해 둔 아는 골짜기</b>(KnownValleys)는 기록 안이면 따로 센다 —
-            // 기록보다 1 km 넘게 커지거나 새 골짜기가 생기면 실패다. 아는 골짜기는 "왜 남기는가"가 값과 함께 적혀 있어야 한다.
+            // 그렇다고 <b>세기만 하면</b> 크기가 자라도 아무도 모른다. 그래서 얕음도 골짜기처럼 <b>크기까지 기록</b>(KnownGaps)하고,
+            // 기록 안이면 통과, 기록보다 1 km 넘게 커지거나 기록에 없으면 "기록 밖"으로 세어 실패다. 다른 골짜기도 그대로 실패.
+            // Unity 쪽 판정(RouteOptimizerCheck)이 같은 두 수(다른골짜기·기록밖얕음)를 읽는다 — 두 쪽이 같은 자다.
             int failed = 0;
             foreach (int events in kinds)
             {
@@ -3651,10 +3680,12 @@ namespace LandProbeHarness
                 thin.TryGetValue(events, out int b);
                 deep.TryGetValue(events, out int c);
                 knownDeep.TryGetValue(events, out int d);
-                failed += c;
-                stamp.Append($"{Kind(events)} 되찾음 {a}/{total[events]} 얕음 {b} 다른골짜기 {c} 아는골짜기 {d}\n");
+                strayThin.TryGetValue(events, out int e);
+                failed += c + e;
+                stamp.Append($"{Kind(events)} 되찾음 {a}/{total[events]} 얕음 {b} 다른골짜기 {c} 아는골짜기 {d} 기록밖얕음 {e}\n");
             }
 
+            foreach (string line in thinLines) { stamp.Append(line).Append('\n'); }
             foreach (string line in knownDeepLines) { stamp.Append(line).Append('\n'); }
 
             stamp.Append($"판정 {(failed == 0 && improved == 0 ? "통과" : "실패")}\n");

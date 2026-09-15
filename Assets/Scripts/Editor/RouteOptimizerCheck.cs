@@ -311,31 +311,41 @@ namespace ProjectCargo.VoyageEditor
                 string kind = line.Substring(0, line.IndexOf("되찾음 ", System.StringComparison.Ordinal)).Trim();
                 int found = Number(line, "되찾음 ");
                 int outOf = Denominator(line, "되찾음 ");
-                int shallow = Number(line, "얕음 ");
+                // " 얕음 " — 앞에 빈칸을 붙여 "기록밖얕음 "과 안 겹치게 읽는다.
+                int shallow = Number(line, " 얕음 ");
                 int valley = Number(line, "다른골짜기 ");
                 int knownValley = Number(line, "아는골짜기 ");
+                int strayShallow = Number(line, "기록밖얕음 ");
 
                 // <b>얕음과 다른 골짜기는 다른 것이다.</b> 얕음 경계(72.7 km)는 DeriveTolerance 가 균형에서 역산한
-                // "이만큼 틀려도 칸 경계를 0으로 못 민다"라, 얕음은 이 도장이 지키는 것을 못 움직인다 — 세어 적되
-                // 판정에는 안 넣는다(하네스도 2026-09-15 부터 같은 자다). 다른 골짜기는 자가 그 골짜기를 모르는 것이라
-                // 실패다. 단 <b>크기까지 기록한 아는 골짜기</b>(landprobe KnownValleys — Penang–Colombo 조우1 +105.3,
-                // 격자 75 km·칸 1 km 로도 안 닫히는 팽팽한 항로)는 기록 안이면 따로 센다 — 커지면 다른 골짜기로 떨어진다.
-                Report($"도장 {kind} — 되찾음 {found}/{outOf} / 얕음 {shallow} / 다른 골짜기 {valley} / " +
-                       $"아는 골짜기 {(knownValley < 0 ? 0 : knownValley)} " +
+                // "이만큼 틀려도 칸 경계를 0으로 못 민다"(부분 우회 추가 비용 $2,000 의 1/5)라, 얕음은 이 도장이 지키는 것을
+                // 못 움직인다 — 셋이 1.3·2.4·7.9 km($7·$13·$43)이고 균형은 자료를 씨앗으로 물려 0.0 km 로 되찾는다.
+                // 그래도 세기만 하면 크기가 조용히 자란다(⑦). 그래서 얕음도 하네스가 <b>크기까지 기록</b>(landprobe KnownGaps)하고,
+                // 기록보다 1 km 넘게 커지거나 기록에 없으면 "기록 밖"으로 세어 실패다. 다른 골짜기는 자가 그 골짜기를 모르는
+                // 것이라 실패. 크기까지 기록한 아는 골짜기(Penang–Colombo 조우1 +105.3, 격자 75 km·칸 1 km 로도 안 닫히는
+                // 팽팽한 항로)는 기록 안이면 따로 센다 — 커지면 다른 골짜기로 떨어진다. 옛 도장(기록밖얕음 줄 없음)은 여기서 걸린다.
+                Report($"도장 {kind} — 되찾음 {found}/{outOf} / 얕음 {shallow} (기록 밖 {(strayShallow < 0 ? "없는 줄" : strayShallow.ToString())}) / " +
+                       $"다른 골짜기 {valley} / 아는 골짜기 {(knownValley < 0 ? 0 : knownValley)} " +
                        "(다른 골짜기는 2026-09-03 에 0이 됐다 — 기하가 낸 모양(SeedShapes.txt, landprobe --rcsp)을 씨앗으로 " +
-                       "물린 뒤다. 얕음은 균형의 칸 경계를 못 움직이는 크기라 세기만 한다. 아는 골짜기는 왜 남는지가 " +
-                       "landprobe KnownValleys 에 값과 함께 적혀 있다)",
-                       valley == 0);
+                       "물린 뒤다. 얕음은 균형의 칸 경계를 못 움직이는 크기지만 크기를 기록해 자라면 잡는다. 아는 골짜기는 " +
+                       "왜 남는지가 landprobe KnownGaps 에 값과 함께 적혀 있다)",
+                       valley == 0 && strayShallow == 0);
             }
 
-            // 아는 골짜기 줄은 그대로 드러낸다 — 값은 로그에 흘리지 않고 판정 줄에 싣는다.
+            // 얕음·아는 골짜기 줄은 크기째 드러낸다 — 값은 로그에 흘리지 않고 판정 줄에 싣는다.
+            // 문구에 "실패"를 쓰지 않는다 — 낱말로 세던 때 통과한 이 줄이 실패로 세어진 적이 있다. 문구는 뜻만 적는다.
             foreach (string line in lines)
             {
-                if (!line.StartsWith("아는골짜기 ")) { continue; }
-                // 문구에 "실패"를 쓰지 않는다 — 통과한 이 줄이 낱말로 실패 1줄로 세어져 09-15 균형 실행의
-                // 실패 수가 4 → 5 로 부풀었다. 이제 Verdict.Say 가 막지만, 문구는 처음부터 뜻만 적는다.
-                Report($"도장의 아는 골짜기 — {line.Substring("아는골짜기 ".Length)} " +
-                       "(기록보다 1 km 넘게 커지면 하네스가 다른 골짜기로 세어 도장 판정이 뒤집힌다)", true);
+                if (line.StartsWith("얕음 "))
+                {
+                    Report($"도장의 얕음 — {line.Substring("얕음 ".Length)} " +
+                           "(기록보다 1 km 넘게 커지거나 기록에 없으면 하네스가 기록 밖으로 세어 도장 판정이 뒤집힌다)", true);
+                }
+                else if (line.StartsWith("아는골짜기 "))
+                {
+                    Report($"도장의 아는 골짜기 — {line.Substring("아는골짜기 ".Length)} " +
+                           "(기록보다 1 km 넘게 커지면 하네스가 다른 골짜기로 세어 도장 판정이 뒤집힌다)", true);
+                }
             }
 
             Report($"도장에 되찾음 줄이 두 종류 다 있다 — {kinds}종류 " +
