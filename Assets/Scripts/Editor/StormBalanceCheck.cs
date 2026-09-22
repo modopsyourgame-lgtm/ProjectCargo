@@ -106,6 +106,20 @@ namespace ProjectCargo.VoyageEditor
         private static readonly float[] EscapeMoments = { 0f, 0.25f, 0.5f };
 
         /// <summary>
+        /// 표 2가 실력 대신 moment로 갈릴 때, 실력을 고정해 둘 기준값.
+        ///
+        /// 2026-09-22, 표 2를 실력 축에서 moment 축으로 옮기며 정했다. 표 1이 이미 실력 50%
+        /// ("중간")를 5-4 전체의 기준으로 세워 뒀다(<see cref="ContractLedger.repairPerHullDamage"/>
+        /// 주석 — 표 1을 실력 50%에서 가르는 폭풍 비용에서 역산했다). 같은 기준을 표 2에도 그대로
+        /// 쓴다 — 무개입(0%)·완벽(100%)은 극단이라 5-4가 겨냥하는 "보통 항해"를 대표하지 못하고,
+        /// 이미 표 1이 쓰고 있는 기준을 표 2가 다시 정하면 5-4 전체가 두 기준을 갖게 된다.
+        /// </summary>
+        private const float ReferenceSkill = 0.5f;
+
+        /// <summary>moment 축 갈림을 찾을 때 훑는 칸 수. 20이면 5%p 간격.</summary>
+        private const int MomentSweepSteps = 20;
+
+        /// <summary>
         /// 중도 탈출의 대가 — 화물 투기. 이송비(Shipping)의 이 몫을 뗀다.
         ///
         /// 5-4 에서 정했다(2026-09-22). "탈출"은 이미 있는 조작이다 — 폭풍 안에서 항로를 다시 그려
@@ -117,10 +131,6 @@ namespace ProjectCargo.VoyageEditor
         /// <b>왜 화물 투기인가</b> — 실제 해운에 있는 일이고(급박한 상황에서 화물을 버려 배를 가볍게·빠르게
         /// 한다), "순수익에서 떼는 벌점"보다 이름과 화면이 자연스럽다.
         ///
-        /// <b>값 — 표 2를 실력 50%에서 가르는 값으로 정했다.</b> 이 균형표가 쓰는 쌍(Singapore–Kolkata)에서
-        /// 실력 50%: 계속 $70,013 / 탈출 즉시 $73,722(투기 전) → $3,709 를 깎아야 갈린다.
-        /// $3,709 / 이송비 $127,776 = 2.90% → 3%.
-        ///
         /// <b>몇 번 무는가 — 스토리당 한 번.</b> 아래 BestEscapeNet 은 "이 폭풍에서 탈출을 골랐다"는
         /// 한 번의 선택(EscapeMoments 중 하나)을 재는 자리라, 여기서 한 번만 떼면 정확히 폭풍 하나당 한 번이
         /// 된다. 반복해서 뜯어낼 구멍이 있는지는 확인했다 — 항로를 다시 그릴 때마다(경유점을 여러 번 옮겨도)
@@ -129,8 +139,25 @@ namespace ProjectCargo.VoyageEditor
         /// 열린다 — 이 프로젝트에 그 모양(경계를 드나들며 여러 번 먹는 것)이 이미 네 번 나왔다
         /// (StormTrigger.ConsumeStormBudget 의 조우 정원 구멍이 그중 하나). 그래서 "폭풍당 한 번"으로
         /// 못 박았다 — 정확한 트리거(항로를 몇 % 줄이면 "탈출로 친다")는 실제 구현 때 정할 것.
+        ///
+        /// <b>값(1차, 2026-09-22 폐기) — 표 2를 실력 50%에서 가르는 값.</b> 실력 50%: 계속 $70,013 /
+        /// 탈출 즉시 $73,722(투기 전) → $3,709 를 깎아야 갈린다. $3,709 / 이송비 $127,776 = 2.90% → 3%.
+        /// 폭을 냈더니(실력 40~60% 구간에서 갈리는 J) 2.783~3.024%(폭 0.24%p) — 가장자리였다. 3%는
+        /// 3.024%(40% 경계)에 거의 붙어 있었다.
+        ///
+        /// <b>왜 폭이 좁았나 — 실력 축 자체가 안 갈랐기 때문이다.</b> gapPre(skill)을 재 보니 실력
+        /// 0%에서 -$644, 100%에서 +$882로 전 구간 폭이 $1,526뿐이다(<see cref="ReferenceSkill"/> 도입
+        /// 전 판정 로그 참고 — 위 표 2 루프의 "즉시 대비 계속" 줄). 탈출은 폭풍 손상을 피하는 것이고
+        /// 실력은 해적 방어라 거의 무관하다 — 어떤 J를 골라도 교차점이 그 좁은 구간 안에서만 움직였다.
+        ///
+        /// <b>값(2차, 지금 값) — moment 축, 실력 50% 고정, moment 50%에서 가르는 값.</b> 곱게 훑은 값
+        /// (실력 50% 고정, moment 0→100%를 5%p 간격으로): moment 0%(즉시) gapPre −$3,709 → 50% −$1,167
+        /// → 70% −$120 → 75% +$142 → 100%(다 지남) +$1,450 — 거의 선형이다(기울기 ≈ $52/1%p).
+        /// moment 40~60% 구간에서 갈리는 J는 0.504~1.323%(폭 0.819%p) — 실력 축의 0.24%p보다
+        /// <b>3.4배</b> 넓다. 가운데(0.9135%)에 가장 가까운 깔끔한 수 1%를 썼다 — 실력 50% 고정에서
+        /// moment 약 48% 안팎으로 갈린다(폭 한가운데에 가깝다).
         /// </summary>
-        private const float JettisonFraction = 0.03f;
+        private const float JettisonFraction = 0.01f;
 
         [MenuItem("Tools/Voyage/Run Storm Balance Check")]
         public static void Run()
@@ -429,10 +456,6 @@ namespace ProjectCargo.VoyageEditor
                       $"{ContractLedger.FormatAmount(shipping)} = {ContractLedger.FormatAmount(-shipping * JettisonFraction)} " +
                       "(폭풍당 한 번, 스토리 안에서 몇 번 다시 그리든 안 늘어난다)");
 
-            bool keepWins = false;
-            bool escapeWins = false;
-            float crossoverTwo = -1f;
-            string previousTwo = null;
             bool laterIsWorse = true;
 
             for (int i = 0; i <= 10; i++)
@@ -452,30 +475,62 @@ namespace ProjectCargo.VoyageEditor
                     if (moments[m] > moments[m - 1] + 0.5f) { laterIsWorse = false; }
                 }
 
-                string pick = moments[0] > keep ? "중도 탈출" : "계속 통과";
-                if (pick == "계속 통과") { keepWins = true; } else { escapeWins = true; }
-                if (previousTwo != null && pick != previousTwo && crossoverTwo < 0f)
-                {
-                    crossoverTwo = skill;
-                }
-
-                previousTwo = pick;
-
+                // 실력으로는 갈리지 않는다(2026-09-22 확인) — 이 줄은 그 증거로 남긴다.
+                // "즉시 대비 계속"이 실력 0→100%에서 거의 안 움직이는 것이 보여야 한다.
                 Debug.Log($"[폭풍균형]   실력 {skill * 100f:F0}% — " +
                           $"계속 {ContractLedger.FormatAmount(keep)} / " +
                           $"탈출 즉시 {ContractLedger.FormatAmount(moments[0])} · " +
                           $"25% {ContractLedger.FormatAmount(moments[1])} · " +
                           $"50% {ContractLedger.FormatAmount(moments[2])} " +
-                          $"(즉시 대비 계속 {ContractLedger.FormatAmount(keep - moments[0])}) → {pick}");
+                          $"(즉시 대비 계속 {ContractLedger.FormatAmount(keep - moments[0])})");
             }
 
-            bool splitTwo = keepWins && escapeWins;
+            // ── 표 2 갈림 — 실력이 아니라 moment로 잰다 (2026-09-22) ──────────
+            //
+            // 위 줄들이 보여주듯 실력 축의 격차는 거의 안 움직인다(0%: -$644 · 100%: +$882,
+            // 폭 $1,526 — 실력이 표 2를 가르지 않는다는 것을 값으로 확인했다). 반면 moment
+            // (탈출을 언제 결심하느냐)는 축 하나로 -$3,709(즉시)에서 +$1,450(100%, 이미 다 지남)까지
+            // 거의 선형으로 움직인다. "폭풍 안에서 계속 갈까 빠져나올까"는 실력이 아니라
+            // 언제 결심하느냐의 문제였다 — 그래서 판정 축을 여기로 옮긴다.
+            //
+            // 실력은 ReferenceSkill로 고정한다. 표 1이 이미 실력 50%("중간")를 이 5-4 전체의
+            // 기준으로 세웠으니(1을 실력 50%에서 가르는 값으로 정했다 — repairPerHullDamage 주석
+            // 참고) 같은 기준을 그대로 쓴다 — 무개입(0%)·완벽(100%)은 그 자체로 정상 동작을
+            // 대표하지 않는 극단이라 기준으로 못 쓴다.
+            float keepAtReference = Through(ReferenceSkill);
+            float previousGap = float.NaN;
+            float crossoverMoment = -1f;
+
+            for (int mi = 0; mi <= MomentSweepSteps; mi++)
+            {
+                float moment = (float)mi / MomentSweepSteps;
+                float escapeNet = Escaping(moment, ReferenceSkill);
+                float gap = keepAtReference - escapeNet;
+
+                if (!float.IsNaN(previousGap) && crossoverMoment < 0f
+                    && Mathf.Sign(gap) != Mathf.Sign(previousGap))
+                {
+                    // 선형 보간 — 두 표본 사이 어디서 부호가 바뀌는지.
+                    float step = 1f / MomentSweepSteps;
+                    float fraction = previousGap / (previousGap - gap);
+                    crossoverMoment = moment - step + step * fraction;
+                }
+
+                previousGap = gap;
+            }
+
+            Debug.Log($"[폭풍균형]   moment 축 (실력 {ReferenceSkill * 100f:F0}% 고정) — " +
+                      $"계속 {ContractLedger.FormatAmount(keepAtReference)} / " +
+                      $"즉시 {ContractLedger.FormatAmount(Escaping(0f, ReferenceSkill))} / " +
+                      $"100% {ContractLedger.FormatAmount(Escaping(1f, ReferenceSkill))}");
+
+            bool splitTwo = crossoverMoment >= 0f;
             Verdict.Say(Tag,
-                $"표 2 갈림 — {(crossoverTwo >= 0f ? $"실력 {crossoverTwo * 100f:F0}% 안팎" : "없음")}",
-                splitTwo, "없으면 한쪽이 전 구간에서 이긴다 — 5-4 에서 폭풍 단가·탈출 대가로 볼 자리");
+                $"표 2 갈림 — {(splitTwo ? $"moment {crossoverMoment * 100f:F0}% 안팎 (실력 {ReferenceSkill * 100f:F0}% 고정)" : "없음")}",
+                splitTwo, "없으면 한쪽이 전 구간에서 이긴다 — moment 0%(즉시)와 100%(다 지남) 사이 어디서도 안 갈리는 것");
 
             BalanceFindings.Record("폭풍 표2 갈림",
-                                   crossoverTwo >= 0f ? $"실력 {crossoverTwo * 100f:F0}%" : "없음 (5-4 대기)");
+                                   splitTwo ? $"moment {crossoverMoment * 100f:F0}%" : "없음 (5-4 대기)");
 
             // ── 표 2 갈림이 없는 것에 대하여 (5-3(b) 시점의 판단) ──────────────
             //
@@ -533,13 +588,6 @@ namespace ProjectCargo.VoyageEditor
             // ④ 마지막으로 <b>상한</b> — 단가·구역을 만진 뒤 상한에 닿는 쌍이 1에서 늘지 않는지 같은 도장에서 확인한다. 늘면 "더 위험한
             // 길이 더 위험하지 않다"가 되어 우회할 이유가 사라진다. 자는 그대로 둔다 — 실패 세기(구조)·FailedValues·아는 틈은
             // 6-4 에서 세운 것이고, 5-4 는 그 위에서 값을 움직이는 일이다.
-            if (crossoverTwo < 0f)
-            {
-                Debug.Log("[폭풍균형] 표 2 갈림 없음 — 탈출 비용이 폭풍 손상보다 훨씬 싸다. " +
-                          "계속 통과가 이기려면 추가 우회 약 1,832 km가 필요하다(지도를 뒤덮는 크기). " +
-                          "배치로 풀 문제가 아니라 5-4에서 손상 계수·수리 단가·탈출 대가를 볼 일이다");
-            }
-
             Verdict.Say(Tag, $"표 2 늦을수록 나빠지는가 — {(laterIsWorse ? "예" : "아니오")}",
                         laterIsWorse, "늦게 그려도 손해가 없으면 서두를 이유가 없다");
         }
