@@ -40,7 +40,12 @@ namespace ProjectCargo.Voyage
         public float kilometresPerEvent = 548f;
 
         [Tooltip("조우 횟수 상한")]
-        public int maxEvents = 5;
+        // 이 기본값은 새로 붙인 컴포넌트가 굽기 전까지 드는 값일 뿐이다. 진짜 값은
+        // VoyageSceneBuilder.DangerMaxEvents(런타임 어셈블리라 여기서 직접 참조는 못 한다)가
+        // 굽는 순간 씬에 박아 넣는다. 두 값이 갈라지면 SceneDefaultsCheck가 잡는다 —
+        // 2026-09-22, DangerWorstInsideKm 2097→2223으로 maxEvents가 5→6이 될 때
+        // 여기를 안 맞춰서 실제로 걸렸다. 씬 값을 고칠 때는 항상 이 줄도 같이 볼 것.
+        public int maxEvents = 6;
 
         /// <summary>통과 거리를 조우 수로 바꿀 때의 반올림 방식.</summary>
         public enum Rounding

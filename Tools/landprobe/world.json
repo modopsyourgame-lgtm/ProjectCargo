@@ -1,16 +1,16 @@
 {
-  "sceneHash": "3c6f708223c5896b9a48e355608318ab33686455",
+  "sceneHash": "95e9f295c1ab7109f4a58773cb0283d50f86acb8",
   "scenePath": "Assets/Scenes/Voyage.unity",
   "prices": {
     "shippingPerKm": 44,
     "fuelPerKm": 5.5,
     "crewPerKm": 8.8,
-    "repairPerHullDamage": 600,
+    "repairPerHullDamage": 260,
     "raidLossPerEvent": 8000,
     "stormDamagePerInsideKm": 0.015,
     "kilometresPerEvent": 548,
     "baseEvents": 1,
-    "maxEvents": 5,
+    "maxEvents": 6,
     "maxWaypoints": 5
   },
   "ports": [

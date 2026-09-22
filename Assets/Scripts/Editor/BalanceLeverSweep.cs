@@ -877,11 +877,31 @@ namespace ProjectCargo.VoyageEditor
             // 상한은 빌더가 든 사본(DangerWorstInsideKm)에서 도출된다. 그 사본이 씬과
             // 어긋나면 상한이 엉뚱한 값에서 나온 것이고, 그건 kilometresPerEvent 890과
             // 같은 자리다 — 코드를 읽고 세계를 안다고 믿게 되는 자리.
+            //
+            // <b>예전에는 이 판정이 "|사본 − 실측| < kmPerEvent*0.5(274 km)"였다.</b> 274는
+            // 그날 어림한 반 칸일 뿐, 상한이 실제로 물리기까지 남은 여유와는 무관한 수였다
+            // (SilentShapes ⑥ 계열 — 허용치가 그 물음의 여유와 무관했다). 2026-09-22에
+            // 정확히 이 자리에서 걸렸다 — 사본이 126 km 뒤처졌는데(2097 vs 실측 2223),
+            // 274 km 허용치는 통과를 냈지만 상한은 이미 95 km 전에 물린 뒤였다
+            // (위 "조우 상한이 안 물린다" 판정이 그 8일을 실패로 기록하고 있었다).
+            //
+            // 맞는 물음은 거리가 아니라 <b>칸</b>이다 — maxEvents는 floor(사본/kmPerEvent)에서
+            // 나오므로, 사본과 실측이 같은 칸에 있기만 하면 몇 km 떨어져 있든 상한은 같다.
+            // 반대로 0.2 km 차이여도 칸 경계를 넘으면 상한이 달라진다. 그래서 지금은
+            // 두 값의 칸(floor(inside/kmPerEvent))을 직접 비교한다 — 사본의 칸이 실측의 칸보다
+            // 뒤처지면(사본이 실제보다 덜 위험해 보이면) 그 즉시 실패다. 사본이 실측보다
+            // 앞서는 것(더 위험하게 잡아 둔 것)은 안전한 쪽이라 통과로 둔다.
             float copied = VoyageSceneBuilder.DangerWorstInsideKm;
-            Report($"상한을 도출한 사본이 씬과 맞는다 — 빌더 {copied:F0} km / 씬 {worstInside:F0} km " +
-                   $"({worstPair}) (사본은 씬을 굽기 전에 상한을 정하려고 두는 것이라, " +
-                   "어긋나면 상한이 엉뚱한 값에서 나온 것이다)",
-                   Mathf.Abs(copied - worstInside) < zone.kilometresPerEvent * 0.5f);
+            int copiedRung = Mathf.FloorToInt(copied / zone.kilometresPerEvent);
+            int liveRung = Mathf.FloorToInt(worstInside / zone.kilometresPerEvent);
+            float nextRungAt = (copiedRung + 1) * zone.kilometresPerEvent;
+            Debug.Log($"[지렛대] 상한 사본의 칸 여유 — 사본 {copied:F0} km(칸 {copiedRung}) 기준 " +
+                      $"다음 칸까지 {nextRungAt - worstInside:F0} km");
+            Report($"상한을 도출한 사본이 씬과 맞는다 — 빌더 {copied:F0} km(칸 {copiedRung}) / " +
+                   $"씬 {worstInside:F0} km(칸 {liveRung}, {worstPair}) (사본은 씬을 굽기 전에 상한을 " +
+                   "정하려고 두는 것이라, 실측 칸이 사본 칸보다 앞서면 상한이 이미 엉뚱한 값에서 " +
+                   "나온 것이다 — km 거리가 아니라 같은 칸인지로 잰다)",
+                   liveRung <= copiedRung);
         }
 
         /// <summary>

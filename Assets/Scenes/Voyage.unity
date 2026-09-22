@@ -4424,7 +4424,7 @@ MonoBehaviour:
     events: 1
     fullDetourSeed:
     - {x: -1289.5087, y: 0, z: 897.5227}
-  fingerprint: bdbac77e32dac517
+  fingerprint: 33fd1c0f9c59e7f7
 --- !u!114 &688689301
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -4512,7 +4512,7 @@ MonoBehaviour:
     radius: 90
   baseEvents: 1
   kilometresPerEvent: 548
-  maxEvents: 5
+  maxEvents: 6
   rounding: 0
 --- !u!114 &688689303
 MonoBehaviour:
@@ -4564,7 +4564,7 @@ MonoBehaviour:
   shippingPerKm: 44
   fuelPerKm: 5.5
   crewPerKm: 8.8
-  repairPerHullDamage: 600
+  repairPerHullDamage: 260
 --- !u!114 &688689305
 MonoBehaviour:
   m_ObjectHideFlags: 0

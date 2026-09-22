@@ -105,6 +105,33 @@ namespace ProjectCargo.VoyageEditor
         /// <summary>언제 그리느냐. 폭풍을 이만큼 건넌 뒤에 지도를 연다.</summary>
         private static readonly float[] EscapeMoments = { 0f, 0.25f, 0.5f };
 
+        /// <summary>
+        /// 중도 탈출의 대가 — 화물 투기. 이송비(Shipping)의 이 몫을 뗀다.
+        ///
+        /// 5-4 에서 정했다(2026-09-22). "탈출"은 이미 있는 조작이다 — 폭풍 안에서 항로를 다시 그려
+        /// 남은 노출을 줄이는 것뿐이고(RouteEditor 는 폭풍 중에도 그대로 동작한다, StormRun.UpdateRunningStorm
+        /// 이 매번 남은 몫을 다시 잰다), 지금까지 그 조작에 기름값 말고는 대가가 없었다. 그래서 표 2(계속
+        /// 통과 vs 중도 탈출)가 전 구간에서 탈출 승이었다 — 표 1을 가르는 손잡이(단가)로는 표 2를 못 가른다
+        /// (같은 상수를 공유하지만 탈출의 잔여 손상은 원래 작아 거의 안 움직인다).
+        ///
+        /// <b>왜 화물 투기인가</b> — 실제 해운에 있는 일이고(급박한 상황에서 화물을 버려 배를 가볍게·빠르게
+        /// 한다), "순수익에서 떼는 벌점"보다 이름과 화면이 자연스럽다.
+        ///
+        /// <b>값 — 표 2를 실력 50%에서 가르는 값으로 정했다.</b> 이 균형표가 쓰는 쌍(Singapore–Kolkata)에서
+        /// 실력 50%: 계속 $70,013 / 탈출 즉시 $73,722(투기 전) → $3,709 를 깎아야 갈린다.
+        /// $3,709 / 이송비 $127,776 = 2.90% → 3%.
+        ///
+        /// <b>몇 번 무는가 — 스토리당 한 번.</b> 아래 BestEscapeNet 은 "이 폭풍에서 탈출을 골랐다"는
+        /// 한 번의 선택(EscapeMoments 중 하나)을 재는 자리라, 여기서 한 번만 떼면 정확히 폭풍 하나당 한 번이
+        /// 된다. 반복해서 뜯어낼 구멍이 있는지는 확인했다 — 항로를 다시 그릴 때마다(경유점을 여러 번 옮겨도)
+        /// StormRun 은 남은 손상을 다시 잴 뿐 이 값을 다시 안 읽으므로, 여러 번 고쳐도 투기는 한 번이다.
+        /// 반대로 "언제 무는지"조차 안 정하면(예: 남은 노출이 줄 때마다) 조금씩 여러 번 뜯어낼 길이
+        /// 열린다 — 이 프로젝트에 그 모양(경계를 드나들며 여러 번 먹는 것)이 이미 네 번 나왔다
+        /// (StormTrigger.ConsumeStormBudget 의 조우 정원 구멍이 그중 하나). 그래서 "폭풍당 한 번"으로
+        /// 못 박았다 — 정확한 트리거(항로를 몇 % 줄이면 "탈출로 친다")는 실제 구현 때 정할 것.
+        /// </summary>
+        private const float JettisonFraction = 0.03f;
+
         [MenuItem("Tools/Voyage/Run Storm Balance Check")]
         public static void Run()
         {
@@ -398,6 +425,9 @@ namespace ProjectCargo.VoyageEditor
             //
             // 사전 우회는 여기 없다. 이미 폭풍 안이라 그 배는 지나갔다.
             Debug.Log("[폭풍균형] === 표 2. 폭풍 진입 후의 선택 — 계속 통과 vs 중도 탈출 ===");
+            Debug.Log($"[폭풍균형] 탈출 대가 — 화물 투기 {JettisonFraction * 100f:F0}% × 이송비 " +
+                      $"{ContractLedger.FormatAmount(shipping)} = {ContractLedger.FormatAmount(-shipping * JettisonFraction)} " +
+                      "(폭풍당 한 번, 스토리 안에서 몇 번 다시 그리든 안 늘어난다)");
 
             bool keepWins = false;
             bool escapeWins = false;
@@ -534,7 +564,8 @@ namespace ProjectCargo.VoyageEditor
 
                 float net = shipping - ledger.OperatingCostFor(escape.SailedKm)
                             - damage * ledger.repairPerHullDamage
-                            - (stormy * stormRaids + calm * calmRaids) * (1f - skill) * raidLoss;
+                            - (stormy * stormRaids + calm * calmRaids) * (1f - skill) * raidLoss
+                            - shipping * JettisonFraction;
 
                 if (net > best)
                 {
