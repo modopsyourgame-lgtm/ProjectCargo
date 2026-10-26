@@ -119,6 +119,17 @@ namespace ProjectCargo.VoyageEditor
         /// <summary>moment 축 갈림을 찾을 때 훑는 칸 수. 20이면 5%p 간격.</summary>
         private const int MomentSweepSteps = 20;
 
+        /// <summary>J 를 정할 때 갈림을 놓을 자리 — moment 의 한가운데.</summary>
+        private const float TargetMoment = 0.5f;
+
+        /// <summary>갈림이 목표에서 이만큼 벗어나는 것까지를 J 의 "폭"으로 센다 (±10%p → moment 40~60%).</summary>
+        private const float MomentWindow = 0.1f;
+
+        /// <summary>J 쓸기 격자. 0%부터 칸 수 x 간격까지 (60 x 0.05%p = 3%).</summary>
+        private const int JettisonSweepSteps = 60;
+
+        private const float JettisonSweepStep = 0.0005f;
+
         /// <summary>
         /// 중도 탈출의 대가 — 화물 투기. 이송비(Shipping)의 이 몫을 뗀다.
         ///
@@ -150,19 +161,20 @@ namespace ProjectCargo.VoyageEditor
         /// 전 판정 로그 참고 — 위 표 2 루프의 "즉시 대비 계속" 줄). 탈출은 폭풍 손상을 피하는 것이고
         /// 실력은 해적 방어라 거의 무관하다 — 어떤 J를 골라도 교차점이 그 좁은 구간 안에서만 움직였다.
         ///
-        /// <b>값(2차, 2026-10-26 무효) — moment 축, 실력 50% 고정, moment 50%에서 가르는 값.</b> 곱게 훑은 값
-        /// (실력 50% 고정, moment 0→100%를 5%p 간격으로): moment 0%(즉시) gapPre −$3,709 → 50% −$1,167
-        /// → 70% −$120 → 75% +$142 → 100%(다 지남) +$1,450 — 거의 선형이다(기울기 ≈ $52/1%p).
-        /// moment 40~60% 구간에서 갈리는 J는 0.504~1.323%(폭 0.819%p) — 실력 축의 0.24%p보다
-        /// <b>3.4배</b> 넓다. 가운데(0.9135%)에 가장 가까운 깔끔한 수 1%를 썼다 — 실력 50% 고정에서
-        /// moment 약 48% 안팎으로 갈린다(폭 한가운데에 가깝다).
+        /// <b>값(2차, 2026-10-26 폐기) — moment 축, 실력 50% 고정, 1%.</b> 모델이 폭풍 손상을 max(이미 입은 몫,
+        /// 새 몫)으로 셀 때 잰 값이다: moment 40~60%에서 갈리는 J 0.504~1.323%(폭 0.819%p), 가운데(0.9135%)에 가장
+        /// 가까운 깔끔한 수 1% → moment 약 48%. 게임은 합으로 센다(<see cref="StormDamage.Total"/>) — 모델을 합으로
+        /// 고치자 이 값은 이 모델의 값이 아니게 됐다 (같은 1%가 moment 46.5%에 놓인다: Logs/step2-storm-a.log:21650).
         ///
-        /// <b>[무효 표시, 2026-10-26]</b> 위 수치는 모델이 폭풍 손상을 max(이미 입은 몫, 새 몫)으로 셀 때
-        /// 잰 것이다. 게임은 합으로 센다 — 이미 입은 손상 위에 새 몫이 더해진다(<see cref="StormDamage.Total"/>).
-        /// 모델을 합으로 고쳤으므로 48%·1%·폭 0.819%p는 더 이상 이 모델의 값이 아니다.
-        /// 합 모델 위에서 다시 재야 한다(5-4 마무리, 단계 2).
+        /// <b>값(3차, 지금 값) — 합 모델, moment 축, 실력 50% 고정, 0.85%.</b> J를 0~3%로 0.05%p 간격으로 쓸고
+        /// (같은 자로 갈림 moment를 다시 잰다) 닫힌 식 J(moment) = −gapPre(moment) / 이송비로 대조했다
+        /// (Logs/step2-storm-a.log:21398~22142). 갈림을 moment 50%에 놓는 J는 0.855%(= −$1,092)이고, 쓸기 격자에서
+        /// 50%에 가장 가까운 값은 0.85%(갈림 50.1%)다. 갈림이 moment 40~60%에 드는 J는 0.445~1.264%,
+        /// <b>폭 0.819%p</b> — 옛 기준선과 같다. 폭은 J가 아니라 기울기(통과 손상 x 수리 단가 / 이송비)가 정해서
+        /// 모델을 합으로 바꿔도 안 변한다: 0.2 x 20.1 x $260 / $127,759 = 0.819%p. 그래서 어떤 J로도 폭이 안 나오는
+        /// 일은 없다 (5-4 마무리 단계 2의 중단 조건에 안 걸렸다).
         /// </summary>
-        private const float JettisonFraction = 0.01f;
+        private const float JettisonFraction = 0.0085f;
 
         [MenuItem("Tools/Voyage/Run Storm Balance Check")]
         public static void Run()
@@ -412,9 +424,10 @@ namespace ProjectCargo.VoyageEditor
                 shipping - ledger.OperatingCostFor(avoidKm)
                 - avoidPirates * calmRaids * (1f - skill) * raidLoss;
 
-            float Escaping(float moment, float skill) => BestEscapeNet(
+            // jettison 은 투기 비율이다 — 표는 JettisonFraction 으로, 쓸기는 값을 바꿔 가며 부른다.
+            float Escaping(float moment, float skill, float jettison) => BestEscapeNet(
                 escapes, moment, skill, shipping, ledger, raidLoss,
-                throughDamage, trigger.damagePerInsideKm, calmRaids, stormRaids);
+                throughDamage, trigger.damagePerInsideKm, calmRaids, stormRaids, jettison);
 
             // ══ 표 1. 출항 시점 — 폭풍에 들어갈까 말까 ═════════════════════
             Debug.Log("[폭풍균형] === 표 1. 출항 시점의 선택 — 폭풍 통과 vs 사전 우회 ===");
@@ -457,7 +470,7 @@ namespace ProjectCargo.VoyageEditor
             //
             // 사전 우회는 여기 없다. 이미 폭풍 안이라 그 배는 지나갔다.
             Debug.Log("[폭풍균형] === 표 2. 폭풍 진입 후의 선택 — 계속 통과 vs 중도 탈출 ===");
-            Debug.Log($"[폭풍균형] 탈출 대가 — 화물 투기 {JettisonFraction * 100f:F0}% × 이송비 " +
+            Debug.Log($"[폭풍균형] 탈출 대가 — 화물 투기 {JettisonFraction * 100f:F2}% × 이송비 " +
                       $"{ContractLedger.FormatAmount(shipping)} = {ContractLedger.FormatAmount(-shipping * JettisonFraction)} " +
                       "(폭풍당 한 번, 스토리 안에서 몇 번 다시 그리든 안 늘어난다)");
 
@@ -471,7 +484,7 @@ namespace ProjectCargo.VoyageEditor
                 var moments = new float[EscapeMoments.Length];
                 for (int m = 0; m < EscapeMoments.Length; m++)
                 {
-                    moments[m] = Escaping(EscapeMoments[m], skill);
+                    moments[m] = Escaping(EscapeMoments[m], skill, JettisonFraction);
                 }
 
                 // 늦게 그릴수록 나빠져야 한다. 이미 건넌 몫이 되돌아오지 않기 때문이다.
@@ -503,31 +516,38 @@ namespace ProjectCargo.VoyageEditor
             // 참고) 같은 기준을 그대로 쓴다 — 무개입(0%)·완벽(100%)은 그 자체로 정상 동작을
             // 대표하지 않는 극단이라 기준으로 못 쓴다.
             float keepAtReference = Through(ReferenceSkill);
-            float previousGap = float.NaN;
-            float crossoverMoment = -1f;
 
-            for (int mi = 0; mi <= MomentSweepSteps; mi++)
+            // moment 를 훑어 "계속 vs 탈출"이 처음 갈리는 moment 를 낸다. 갈림이 없으면 -1.
+            // 표 2 판정과 아래 J 쓸기가 같은 자를 쓴다 — 두 자리에 따로 두면 한쪽만 고치는 실수가 난다.
+            float CrossoverMoment(float jettison)
             {
-                float moment = (float)mi / MomentSweepSteps;
-                float escapeNet = Escaping(moment, ReferenceSkill);
-                float gap = keepAtReference - escapeNet;
+                float previousGap = float.NaN;
 
-                if (!float.IsNaN(previousGap) && crossoverMoment < 0f
-                    && Mathf.Sign(gap) != Mathf.Sign(previousGap))
+                for (int mi = 0; mi <= MomentSweepSteps; mi++)
                 {
-                    // 선형 보간 — 두 표본 사이 어디서 부호가 바뀌는지.
-                    float step = 1f / MomentSweepSteps;
-                    float fraction = previousGap / (previousGap - gap);
-                    crossoverMoment = moment - step + step * fraction;
+                    float moment = (float)mi / MomentSweepSteps;
+                    float gap = keepAtReference - Escaping(moment, ReferenceSkill, jettison);
+
+                    if (!float.IsNaN(previousGap) && Mathf.Sign(gap) != Mathf.Sign(previousGap))
+                    {
+                        // 선형 보간 — 두 표본 사이 어디서 부호가 바뀌는지.
+                        float step = 1f / MomentSweepSteps;
+                        float fraction = previousGap / (previousGap - gap);
+                        return moment - step + step * fraction;
+                    }
+
+                    previousGap = gap;
                 }
 
-                previousGap = gap;
+                return -1f;
             }
+
+            float crossoverMoment = CrossoverMoment(JettisonFraction);
 
             Debug.Log($"[폭풍균형]   moment 축 (실력 {ReferenceSkill * 100f:F0}% 고정) — " +
                       $"계속 {ContractLedger.FormatAmount(keepAtReference)} / " +
-                      $"즉시 {ContractLedger.FormatAmount(Escaping(0f, ReferenceSkill))} / " +
-                      $"100% {ContractLedger.FormatAmount(Escaping(1f, ReferenceSkill))}");
+                      $"즉시 {ContractLedger.FormatAmount(Escaping(0f, ReferenceSkill, JettisonFraction))} / " +
+                      $"100% {ContractLedger.FormatAmount(Escaping(1f, ReferenceSkill, JettisonFraction))}");
 
             bool splitTwo = crossoverMoment >= 0f;
             Verdict.Say(Tag,
@@ -536,6 +556,86 @@ namespace ProjectCargo.VoyageEditor
 
             BalanceFindings.Record("폭풍 표2 갈림",
                                    splitTwo ? $"moment {crossoverMoment * 100f:F0}%" : "없음 (5-4 대기)");
+
+            // ── 화물 투기 J 쓸기 (5-4 마무리 단계 2, 2026-10-26) ─────────────────────
+            //
+            // 모델의 손상을 게임과 같은 합으로 고쳤으므로(StormDamage) 옛 J(max 모델 위에서 잰 값)는 무효다.
+            // 표 2 갈림 moment 를 J 에 대해 쓸고, 갈림을 TargetMoment 에 놓는 J 와 그 J 의 폭
+            // (갈림이 TargetMoment ± MomentWindow 안에 드는 J 의 범위)을 낸다.
+            //
+            // 모든 후보에 같은 J 항(이송비 × J)이 붙으므로 어느 후보가 최고인지는 J 에 안 흔들린다.
+            // 그래서 gap(moment; J) = gapPre(moment) + 이송비 × J 이고, moment 에서 갈리게 하는 J 는
+            // 닫힌 식 J(moment) = −gapPre(moment) / 이송비 다. 아래서 쓸기 자로 다시 재어 이 식과 대조한다.
+            float GapPre(float moment) => keepAtReference - Escaping(moment, ReferenceSkill, 0f);
+            float JettisonSplittingAt(float moment) => -GapPre(moment) / shipping;
+
+            Debug.Log($"[폭풍균형] === 화물 투기 J 쓸기 — 표 2 갈림 moment (실력 {ReferenceSkill * 100f:F0}% 고정, 합 모델) ===");
+
+            float sweepBestJ = 0f;
+            float sweepBestCrossover = -1f;
+            float sweepBestDistance = float.MaxValue;
+
+            for (int ji = 0; ji <= JettisonSweepSteps; ji++)
+            {
+                float j = ji * JettisonSweepStep;
+                float crossover = CrossoverMoment(j);
+
+                string where;
+                if (crossover >= 0f)
+                {
+                    where = $"moment {crossover * 100f:F1}%";
+
+                    float distance = Mathf.Abs(crossover - TargetMoment);
+                    if (distance < sweepBestDistance)
+                    {
+                        sweepBestDistance = distance;
+                        sweepBestJ = j;
+                        sweepBestCrossover = crossover;
+                    }
+                }
+                else
+                {
+                    // 갈림이 없으면 어느 쪽이 전 구간에서 이기는지.
+                    where = GapPre(0f) + shipping * j > 0f
+                        ? "갈림 없음 — 계속이 전 구간 승"
+                        : "갈림 없음 — 탈출이 전 구간 승";
+                }
+
+                Debug.Log($"[폭풍균형]   J {j * 100f:F2}% ({ContractLedger.FormatAmount(-shipping * j)}) → {where}");
+            }
+
+            float jEarly = JettisonSplittingAt(TargetMoment - MomentWindow);
+            float jCenter = JettisonSplittingAt(TargetMoment);
+            float jLate = JettisonSplittingAt(TargetMoment + MomentWindow);
+            float jWidth = jEarly - jLate;
+            float crossoverAtCenter = CrossoverMoment(jCenter);
+
+            Debug.Log($"[폭풍균형] 화물 투기 J — 갈림을 moment {TargetMoment * 100f:F0}%에 놓는 J {jCenter * 100f:F3}% " +
+                      $"(= {ContractLedger.FormatAmount(-shipping * jCenter)}, 그 J 로 쓸기 자에 다시 재면 " +
+                      $"moment {crossoverAtCenter * 100f:F2}%) / " +
+                      $"갈림이 moment {(TargetMoment - MomentWindow) * 100f:F0}~{(TargetMoment + MomentWindow) * 100f:F0}%에 드는 J " +
+                      $"{jLate * 100f:F3}~{jEarly * 100f:F3}% = 폭 {jWidth * 100f:F3}%p / " +
+                      $"쓸기 격자({JettisonSweepStep * 100f:F2}%p 간격)에서 가장 가까운 J {sweepBestJ * 100f:F2}% " +
+                      $"(갈림 {sweepBestCrossover * 100f:F1}%)");
+
+            BalanceFindings.Record("폭풍 J 갈림 50%", $"{jCenter * 100f:F3}%");
+            BalanceFindings.Record("폭풍 J 폭", $"{jWidth * 100f:F3}%p (갈림 moment 40~60%)");
+
+            Verdict.Say(Tag,
+                $"J 닫힌 식과 쓸기 자가 같다 — J {jCenter * 100f:F3}% 로 다시 재면 moment {crossoverAtCenter * 100f:F2}% " +
+                $"(목표 {TargetMoment * 100f:F0}%)",
+                crossoverAtCenter >= 0f && Mathf.Abs(crossoverAtCenter - TargetMoment) < 0.005f,
+                "모든 후보에 같은 J 항이 붙어 최고 후보가 J 에 안 흔들린다는 전제를 값으로 확인한다. 어긋나면 J 를 식으로 못 구한다");
+
+            bool inWindow = splitTwo
+                            && crossoverMoment >= TargetMoment - MomentWindow
+                            && crossoverMoment <= TargetMoment + MomentWindow;
+            Verdict.Say(Tag,
+                $"표 2 갈림이 의도한 자리에 든다 — 지금 J {JettisonFraction * 100f:F2}% 에서 " +
+                (splitTwo ? $"moment {crossoverMoment * 100f:F1}%" : "갈림 없음") +
+                $" (목표 {TargetMoment * 100f:F0}% ± {MomentWindow * 100f:F0}%p) / 이 구간에 드는 J 의 폭 {jWidth * 100f:F3}%p",
+                inWindow,
+                "J 는 갈림을 moment 한가운데에 놓도록 5-4 마무리 단계 2에서 쟀다. 밖이면 단가·손상 식·운항비 중 무엇이 움직였는지 볼 것");
 
             // ── 표 2 갈림이 없는 것에 대하여 (5-3(b) 시점의 판단) ──────────────
             //
@@ -626,7 +726,7 @@ namespace ProjectCargo.VoyageEditor
         private static float BestEscapeNet(
             List<Escape> escapes, float moment, float skill, float shipping, ContractLedger ledger,
             float raidLoss, float throughDamage, float damagePerInsideKm,
-            float calmRaids, float stormRaids)
+            float calmRaids, float stormRaids, float jettison)
         {
             float best = float.NegativeInfinity;
 
@@ -642,7 +742,7 @@ namespace ProjectCargo.VoyageEditor
                 float net = shipping - ledger.OperatingCostFor(escape.SailedKm)
                             - damage * ledger.repairPerHullDamage
                             - (stormy * stormRaids + calm * calmRaids) * (1f - skill) * raidLoss
-                            - shipping * JettisonFraction;
+                            - shipping * jettison;
 
                 if (net > best)
                 {
