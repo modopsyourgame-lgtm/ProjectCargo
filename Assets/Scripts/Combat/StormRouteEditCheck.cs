@@ -308,7 +308,7 @@ namespace ProjectCargo.Combat
                 // 그 자리에 그대로 남아 있어, 그걸 읽으면 아무것도 확인되지 않는다.
                 float remainingDamage = stage.storm.RemainingDamage;
                 float remainingCrossing = stage.storm.RemainingCrossing;
-                float willTake = stage.storm.Damage + remainingDamage;
+                float willTake = stage.storm.ProjectedDamage;
 
                 Debug.Log($"[폭풍편집] 탈출 경로 — 구역 안 {entryInsideKm:F0} → {insideKm:F0} km / " +
                           $"남은 거리 {remainingCrossing:F0} m / 남은 손상 {remainingDamage:F2} / " +
@@ -482,7 +482,8 @@ namespace ProjectCargo.Combat
                 route.Invalidate();
                 float baseDistance = route.Distance;
                 float baseInside = trigger.RemainingInsideKm();
-                float baseCost = baseInside * trigger.damagePerInsideKm * repair;
+                float baseDamage = StormDamage.ForInsideKm(baseInside, trigger.damagePerInsideKm);
+                float baseCost = baseDamage * repair;
                 int baseEvents = dangerZone != null ? dangerZone.ExpectedEvents : 0;
 
                 Vector3 best = saved.Count > 0 ? saved[0] : route.EndPoint;
@@ -505,7 +506,8 @@ namespace ProjectCargo.Combat
 
                         float inside = trigger.RemainingInsideKm();
                         float extraKm = route.Distance - baseDistance;
-                        float cost = inside * trigger.damagePerInsideKm * repair + extraKm * perKm;
+                        float cost = StormDamage.ForInsideKm(inside, trigger.damagePerInsideKm) * repair
+                                     + extraKm * perKm;
 
                         if (cost < bestCost)
                         {
@@ -519,10 +521,10 @@ namespace ProjectCargo.Combat
                 }
 
                 Debug.Log($"[폭풍편집] 중도 탈출의 값 — 그냥 통과 {ContractLedger.FormatAmount(-baseCost)} " +
-                          $"(구역 {baseInside:F0} km · 손상 {baseInside * trigger.damagePerInsideKm:F1} · " +
+                          $"(구역 {baseInside:F0} km · 손상 {baseDamage:F1} · " +
                           $"조우 {baseEvents}회) / " +
                           $"최선의 탈출 {ContractLedger.FormatAmount(-bestCost)} " +
-                          $"(구역 {bestInside:F0} km · 손상 {bestInside * trigger.damagePerInsideKm:F1} · " +
+                          $"(구역 {bestInside:F0} km · 손상 {StormDamage.ForInsideKm(bestInside, trigger.damagePerInsideKm):F1} · " +
                           $"거리 +{bestExtraKm:F0} km · 조우 {bestEvents}회)");
 
                 route.waypoints.Clear();

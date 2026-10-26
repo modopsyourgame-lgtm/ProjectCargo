@@ -31,6 +31,7 @@ namespace ProjectCargo.VoyageEditor
             ("ContractCheck", ContractCheck.Run),
             ("StormZoneCheck", StormZoneCheck.Run),
             ("StormTriggerCheck", StormTriggerCheck.Run),
+            ("StormDamageCheck", StormDamageCheck.Run),
             ("EncounterSkipCheck", EncounterSkipCheck.Run),
             ("SeaHudCheck", SeaHudCheck.Run),
             ("SceneReferenceCheck", SceneReferenceCheck.Run),

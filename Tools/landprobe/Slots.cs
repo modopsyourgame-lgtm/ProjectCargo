@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using ProjectCargo.Combat;
 using ProjectCargo.Voyage;
 using UnityEngine;
 
@@ -89,14 +90,16 @@ namespace LandProbeHarness
             public bool HasBaked;
         }
 
-        private static float RepairPerStormKm => world.StormDamagePerInsideKm * world.RepairPerHullDamage;
+        /// <summary>폭풍 구역 안을 이만큼 지날 때의 수리비. 손상 식은 게임의 것(StormDamage)을 그대로 쓴다.</summary>
+        private static float RepairFor(float stormKm) =>
+            StormDamage.ForInsideKm(stormKm, world.StormDamagePerInsideKm) * world.RepairPerHullDamage;
 
         private static int Slots()
         {
             string scenePath = sceneOverride ?? Path.Combine(repoRoot, world.ScenePath.Replace('/', Path.DirectorySeparatorChar));
             Console.WriteLine("══ ㉯ 수리비 칸 뽑기 — 칸 이름은 거리인데 값은 폭풍이다 ══");
             Console.WriteLine($"   ContractBaseline 출처: {scenePath}");
-            Console.WriteLine($"   단가: 폭풍 1 km당 손상 {world.StormDamagePerInsideKm} × 손상 1당 ${world.RepairPerHullDamage} = 폭풍 1 km당 ${RepairPerStormKm:F2}");
+            Console.WriteLine($"   단가: 폭풍 1 km당 손상 {world.StormDamagePerInsideKm} × 손상 1당 ${world.RepairPerHullDamage} = 폭풍 1 km당 ${RepairFor(1f):F2}");
             Console.WriteLine();
 
             List<Baked> baked = ReadBaked(scenePath);
@@ -158,9 +161,9 @@ namespace LandProbeHarness
             Console.WriteLine("   쌍                      직선km  바닥km 경유  폭풍직선  폭풍바닥  조우직선 조우바닥  수리비직선   수리비바닥");
             foreach (PairRow r in flat.OrderBy(r => r.BakedRouteKm))
             {
-                Console.WriteLine($"   {r.Name,-22} {r.StraightKm,7:F1} {r.BakedRouteKm,7:F1} {r.BakedWaypoints,3}   {r.StraightStormKm,7:F1}  {r.BakedStormKm,7:F1}    {r.StraightEvents,3}      {r.BakedEvents,3}    {Snapshot.Money(-r.StraightStormKm * RepairPerStormKm),10}  {Snapshot.Money(-r.BakedStormKm * RepairPerStormKm),10}");
+                Console.WriteLine($"   {r.Name,-22} {r.StraightKm,7:F1} {r.BakedRouteKm,7:F1} {r.BakedWaypoints,3}   {r.StraightStormKm,7:F1}  {r.BakedStormKm,7:F1}    {r.StraightEvents,3}      {r.BakedEvents,3}    {Snapshot.Money(-RepairFor(r.StraightStormKm)),10}  {Snapshot.Money(-RepairFor(r.BakedStormKm)),10}");
             }
-            Console.WriteLine($"   쌍 평균 수리비 — 직선 {Snapshot.Money(-flat.Average(r => r.StraightStormKm) * RepairPerStormKm)} / 바닥 {Snapshot.Money(-flat.Average(r => r.BakedStormKm) * RepairPerStormKm)} / 폭풍 걸리는 쌍 직선 {flat.Count(r => r.StraightStormKm > 0)} / 바닥 {flat.Count(r => r.BakedStormKm > 0)}");
+            Console.WriteLine($"   쌍 평균 수리비 — 직선 {Snapshot.Money(-RepairFor(flat.Average(r => r.StraightStormKm)))} / 바닥 {Snapshot.Money(-RepairFor(flat.Average(r => r.BakedStormKm)))} / 폭풍 걸리는 쌍 직선 {flat.Count(r => r.StraightStormKm > 0)} / 바닥 {flat.Count(r => r.BakedStormKm > 0)}");
             Console.WriteLine();
 
             // ── 2. 출발항별 후보 정렬과 칸 배정 (ContractBoard.CandidatesByDistance + DrawNormal) ──
@@ -282,8 +285,8 @@ namespace LandProbeHarness
                     foreach ((string slot, int dest) in picks)
                     {
                         PairRow r = rows[o, dest];
-                        double costStraight = r.StraightStormKm * RepairPerStormKm;
-                        double costBaked = r.BakedStormKm * RepairPerStormKm;
+                        double costStraight = RepairFor(r.StraightStormKm);
+                        double costBaked = RepairFor(r.BakedStormKm);
                         sum[slot] += costStraight;
                         sumBaked[slot] += costBaked;
                         sumEvents[slot] += r.BakedEvents;

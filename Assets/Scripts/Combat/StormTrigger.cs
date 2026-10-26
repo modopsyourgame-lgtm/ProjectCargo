@@ -125,7 +125,8 @@ namespace ProjectCargo.Combat
                 return;
             }
 
-            storm.Replan(CrossingForCurrentRoute(), RemainingInsideKm() * damagePerInsideKm);
+            storm.Replan(CrossingForCurrentRoute(),
+                         StormDamage.ForInsideKm(RemainingInsideKm(), damagePerInsideKm));
         }
 
         /// <summary>진입을 확인하고 필요하면 폭풍을 시작한다. 재생 없이도 돌린다.</summary>
@@ -160,6 +161,7 @@ namespace ProjectCargo.Combat
 
             float insideKm = RemainingInsideKm();
             float crossing = CrossingForCurrentRoute();
+            float damage = StormDamage.ForInsideKm(insideKm, damagePerInsideKm);
 
             if (storm != null)
             {
@@ -167,13 +169,13 @@ namespace ProjectCargo.Combat
 
                 // 진입 시점의 각오. 폭풍 안에서 항로를 다시 그리면 남은 몫이 다시 계산된다.
                 // 조타(A/D)로는 바뀌지 않는다 — 각도를 틀면 느려질 뿐 손상은 거리 비례 그대로다.
-                storm.totalDamage = insideKm * damagePerInsideKm;
+                storm.totalDamage = damage;
             }
 
             string reason = $"폭풍 #{StormCount} (진행도 {ship.Progress * 100f:F0}%)";
             Debug.Log($"[폭풍] 구역 진입 — 남은 항로가 구역 안을 {insideKm:F0} km 지난다 / " +
                       $"바다 무대 통과 거리 {crossing:F0} m / " +
-                      $"손상 {insideKm * damagePerInsideKm:F1}");
+                      $"손상 {damage:F1}");
 
             // 조우 정원 안에서 처리한다. 폭풍이 예정된 지점 하나를 가져간다.
             //

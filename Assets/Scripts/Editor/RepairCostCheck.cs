@@ -94,7 +94,7 @@ namespace ProjectCargo.VoyageEditor
 
             Debug.Log($"[수리비] 단가 — 손상 1당 {ContractLedger.FormatAmount(-ledger.repairPerHullDamage)} / " +
                       $"폭풍 구역 1 km당 손상 {trigger.damagePerInsideKm:F3} → " +
-                      $"폭풍 1 km당 {ContractLedger.FormatAmount(-trigger.damagePerInsideKm * ledger.repairPerHullDamage)}");
+                      $"폭풍 1 km당 {ContractLedger.FormatAmount(-StormDamage.ForInsideKm(1f, trigger.damagePerInsideKm) * ledger.repairPerHullDamage)}");
 
             int pairs = CheckEveryPair(route, storm, trigger, ledger, registry);
             int draws = CheckDrawnContracts(route, storm, trigger, ledger, registry, board);
@@ -125,7 +125,7 @@ namespace ProjectCargo.VoyageEditor
                     route.ClearWaypoints();
 
                     float stormKm = storm.MeasureInside(route.Points);
-                    float damage = stormKm * trigger.damagePerInsideKm;
+                    float damage = StormDamage.ForInsideKm(stormKm, trigger.damagePerInsideKm);
                     float cost = damage * ledger.repairPerHullDamage;
 
                     if (stormKm > 0f)
@@ -205,8 +205,8 @@ namespace ProjectCargo.VoyageEditor
 
                         // 바닥 항로의 폭풍이다 — 화면이 적고 플레이어가 실제로 출항하는 항로.
                         // 직선(storm.MeasureInside(route.Points))으로 재던 것을 (b3)에서 바꿨다.
-                        float cost = offer.StormKm
-                                     * trigger.damagePerInsideKm * ledger.repairPerHullDamage;
+                        float cost = StormDamage.ForInsideKm(offer.StormKm, trigger.damagePerInsideKm)
+                                     * ledger.repairPerHullDamage;
 
                         drawn++;
                         total += cost;

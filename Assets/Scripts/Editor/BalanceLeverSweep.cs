@@ -389,7 +389,8 @@ namespace ProjectCargo.VoyageEditor
                 // 우회 비용은 <b>바닥에서부터</b> 잰다. 계약 직선에서 재면 네 쌍에서
                 // 아무도 못 가는 길을 0으로 놓는 셈이다.
                 float contractKm = floorKm;
-                float crossCost = stormKm * trigger.damagePerInsideKm * ledger.repairPerHullDamage;
+                float crossCost = StormDamage.ForInsideKm(stormKm, trigger.damagePerInsideKm)
+                                  * ledger.repairPerHullDamage;
 
                 List<Vector3> escape = RouteOptimizer.Minimise(
                     route, SailableRoute.Measure(land, () => storm.MeasureInside(route.Points)),
@@ -433,7 +434,7 @@ namespace ProjectCargo.VoyageEditor
                         route.ClearWaypoints();
 
                         float partialCost = ledger.DetourCostFor(partialKm - contractKm)
-                                            + leftStorm * trigger.damagePerInsideKm
+                                            + StormDamage.ForInsideKm(leftStorm, trigger.damagePerInsideKm)
                                               * ledger.repairPerHullDamage;
 
                         Debug.Log($"[지렛대]     {a.portName}–{b.portName} 폭풍 하나만 피하기 — " +

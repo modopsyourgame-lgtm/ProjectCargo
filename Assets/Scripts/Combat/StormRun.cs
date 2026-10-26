@@ -70,6 +70,15 @@ namespace ProjectCargo.Combat
         /// <summary>이번 폭풍에서 지금까지 입은 손상.</summary>
         public float Damage { get; private set; }
 
+        /// <summary>
+        /// 지금 항로대로 끝까지 가면 이 폭풍에서 입게 될 총량 — 이미 입은 몫 + 앞으로 겪을 몫.
+        ///
+        /// 식은 <see cref="StormDamage.Total"/> 한 곳에 있다. 항로를 다시 그리면 <see cref="Replan"/>이
+        /// RemainingDamage만 갈아 끼우고 Damage는 건드리지 않으므로, 이 값은 다시 그린 순간 "입은 몫 + 새 몫"으로 뛰고
+        /// 그 뒤로는 Advance가 몫을 Damage로 옮기기만 하니 끝까지 변하지 않는다.
+        /// </summary>
+        public float ProjectedDamage => StormDamage.Total(Damage, RemainingDamage);
+
         public bool IsRunning { get; private set; }
         public bool IsFinished { get; private set; }
 
@@ -174,7 +183,8 @@ namespace ProjectCargo.Combat
             RemainingDamage = Mathf.Max(0f, remainingDamage);
 
             Debug.Log($"[폭풍] 항로 변경 — 남은 거리 {RemainingCrossing:F0} m / " +
-                      $"남은 손상 {RemainingDamage:F2} / 이미 입은 {Damage:F2}");
+                      $"남은 손상 {RemainingDamage:F2} / 이미 입은 {Damage:F2} / " +
+                      $"끝까지 가면 총 {ProjectedDamage:F2}");
         }
 
         // 마지막으로 갈아 끼운 계획. 같은 값이 다시 들어왔는지 가리는 데만 쓴다.

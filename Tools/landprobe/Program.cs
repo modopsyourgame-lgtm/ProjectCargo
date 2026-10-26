@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using ProjectCargo.Combat;
 using ProjectCargo.Voyage;
 using ProjectCargo.VoyageEditor;
 using UnityEngine;
@@ -427,7 +428,8 @@ namespace LandProbeHarness
             measured["계약 거리 Singapore–Colombo"] = scene.Route.ContractDistance;
             measured["직선의 폭풍 통과"] = scene.Storm.InsideDistance;
             measured["폭풍 통과 수리비"] =
-                scene.Storm.InsideDistance * world.StormDamagePerInsideKm * world.RepairPerHullDamage;
+                StormDamage.ForInsideKm(scene.Storm.InsideDistance, world.StormDamagePerInsideKm)
+                * world.RepairPerHullDamage;
             measured["직선의 구역 통과"] = scene.Zone.InsideDistance;
 
             // DangerZoneCheck는 이 값을 왕복 표기 문자열로 못 박아 한 비트라도 움직이면 걸리게 한다.
@@ -3776,7 +3778,8 @@ namespace LandProbeHarness
                     {
                         float net = shipping - crew - sailed * world.FuelPerKm
                                     - events * raids * world.RaidLossPerEvent
-                                    - stormKm * world.StormDamagePerInsideKm * world.RepairPerHullDamage;
+                                    - StormDamage.ForInsideKm(stormKm, world.StormDamagePerInsideKm)
+                                      * world.RepairPerHullDamage;
                         return sailed > 0f ? net / sailed * 3600f : 0f;
                     }
 
@@ -5125,7 +5128,8 @@ namespace LandProbeHarness
                 {
                     float net = shipping - crew - sailed * world.FuelPerKm
                                 - events * raidsPerEvent * world.RaidLossPerEvent
-                                - stormKm * world.StormDamagePerInsideKm * world.RepairPerHullDamage;
+                                - StormDamage.ForInsideKm(stormKm, world.StormDamagePerInsideKm)
+                                  * world.RepairPerHullDamage;
                     return sailed > 0f ? net / sailed * 3600f : 0f;
                 }
 
@@ -5202,7 +5206,8 @@ namespace LandProbeHarness
                 float weaveStorm = StormOf(w, weave);
                 float extraKm = weave.Km - baseline.Km;
                 float fuel = world.DetourCost(extraKm);
-                float damage = weaveStorm * world.StormDamagePerInsideKm * world.RepairPerHullDamage;
+                float damage = StormDamage.ForInsideKm(weaveStorm, world.StormDamagePerInsideKm)
+                               * world.RepairPerHullDamage;
                 float gain = Raids * world.RaidLossPerEvent;
                 float net = gain - fuel - damage;
 

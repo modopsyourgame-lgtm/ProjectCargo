@@ -150,12 +150,17 @@ namespace ProjectCargo.VoyageEditor
         /// 전 판정 로그 참고 — 위 표 2 루프의 "즉시 대비 계속" 줄). 탈출은 폭풍 손상을 피하는 것이고
         /// 실력은 해적 방어라 거의 무관하다 — 어떤 J를 골라도 교차점이 그 좁은 구간 안에서만 움직였다.
         ///
-        /// <b>값(2차, 지금 값) — moment 축, 실력 50% 고정, moment 50%에서 가르는 값.</b> 곱게 훑은 값
+        /// <b>값(2차, 2026-10-26 무효) — moment 축, 실력 50% 고정, moment 50%에서 가르는 값.</b> 곱게 훑은 값
         /// (실력 50% 고정, moment 0→100%를 5%p 간격으로): moment 0%(즉시) gapPre −$3,709 → 50% −$1,167
         /// → 70% −$120 → 75% +$142 → 100%(다 지남) +$1,450 — 거의 선형이다(기울기 ≈ $52/1%p).
         /// moment 40~60% 구간에서 갈리는 J는 0.504~1.323%(폭 0.819%p) — 실력 축의 0.24%p보다
         /// <b>3.4배</b> 넓다. 가운데(0.9135%)에 가장 가까운 깔끔한 수 1%를 썼다 — 실력 50% 고정에서
         /// moment 약 48% 안팎으로 갈린다(폭 한가운데에 가깝다).
+        ///
+        /// <b>[무효 표시, 2026-10-26]</b> 위 수치는 모델이 폭풍 손상을 max(이미 입은 몫, 새 몫)으로 셀 때
+        /// 잰 것이다. 게임은 합으로 센다 — 이미 입은 손상 위에 새 몫이 더해진다(<see cref="StormDamage.Total"/>).
+        /// 모델을 합으로 고쳤으므로 48%·1%·폭 0.819%p는 더 이상 이 모델의 값이 아니다.
+        /// 합 모델 위에서 다시 재야 한다(5-4 마무리, 단계 2).
         /// </summary>
         private const float JettisonFraction = 0.01f;
 
@@ -323,7 +328,7 @@ namespace ProjectCargo.VoyageEditor
             int throughEvents = zone.ExpectedEvents;
             int throughPirates = throughEvents - 1;
             float insideKm = stormZone.InsideDistance;
-            float throughDamage = insideKm * trigger.damagePerInsideKm;
+            float throughDamage = StormDamage.ForInsideKm(insideKm, trigger.damagePerInsideKm);
             float stormRepair = throughDamage * repair;
             float throughShare = StormShareOfDanger(new List<Vector3>(route.Points), zone, stormZone);
 
@@ -541,9 +546,12 @@ namespace ProjectCargo.VoyageEditor
             // 연료 $3.1/km 기준 **추가 우회 1,832 km**가 필요하다 — 지도를 뒤덮는 크기다.
             // 그래서 5-3(b)에서는 손대지 않고 덮개와 절대 좌표 전환만 했다.
             //
-            // 5-4에서 볼 지렛대 후보 (지금 정하는 것이 아니라 후보로만 적어 둔다):
-            //   · 손상 계수 damagePerInsideKm (지금 0.015/km)
-            //   · 수리 단가 repairPerHullDamage (지금 $600/손상)
+            // 5-4에서 볼 지렛대 후보 (지금 정하는 것이 아니라 후보로만 적어 둔다.
+            // 괄호 안 값은 이 글을 쓴 5-3(b) 때의 것이다 — 아래 $600도 그때 값이고, 5-4에서 내렸다.
+            // 지금 값은 여기 적지 않는다. 적으면 또 낡는다 — ContractLedger.repairPerHullDamage와
+            // StormTrigger.damagePerInsideKm이 정하고, 씬(Voyage.unity)이 그 값을 쥔다):
+            //   · 손상 계수 damagePerInsideKm (그때 0.015/km)
+            //   · 수리 단가 repairPerHullDamage (그때 $600/손상)
             //   · **중도 탈출에 연료 말고 다른 대가가 없다는 점.** 지금 탈출은 기름값만 낸다 —
             //     시간이나 화물, 계약 조건에 대가가 붙으면 이 표가 통째로 달라진다.
             //
@@ -592,6 +600,28 @@ namespace ProjectCargo.VoyageEditor
                         laterIsWorse, "늦게 그려도 손해가 없으면 서두를 이유가 없다");
         }
 
+        /// <summary>
+        /// 폭풍 한가운데서 항로를 다시 그린 폭풍 하나가 끝났을 때의 손상 총량.
+        ///
+        /// 이미 건넌 몫은 되돌아오지 않는다 — 다시 그려도 그 위에 새 몫이 더해진다. 게임이 그렇게 센다
+        /// (StormRun.Replan은 Damage를 두고 남은 몫만 갈아 끼운다). 식은 <see cref="StormDamage"/> 한 곳이다.
+        /// 여기서 max로 근사하던 때는 게임과 값이 달랐다 — 모델의 손상은 이 함수 하나로만 나가고,
+        /// <see cref="StormDamageCheck"/>가 같은 폭풍을 실제 StormRun으로 돌려 이 값과 대조한다.
+        ///
+        /// 이미 건넌 몫 = moment × 통과 손상: moment가 "통과 손상의 몇 %를 이미 입었나"이고
+        /// 손상은 건넌 거리에 비례해 들어오기 때문이다(StormRun.Advance — 이것도 StormDamageCheck가 본다).
+        /// </summary>
+        /// <param name="moment">다시 그리기 전에 통과 손상의 몇 %를 이미 입었나 (0~1).</param>
+        /// <param name="throughDamage">그냥 통과했을 때의 손상 총량 (진입 시점의 각오).</param>
+        /// <param name="escapeStormKm">새 항로가 폭풍 구역 안을 지나는 거리 (km).</param>
+        internal static float EscapeDamage(
+            float moment, float throughDamage, float escapeStormKm, float damagePerInsideKm)
+        {
+            return StormDamage.Total(
+                moment * throughDamage,
+                StormDamage.ForInsideKm(escapeStormKm, damagePerInsideKm));
+        }
+
         /// <summary>그 시점에 그린 탈출 중 가장 나은 순수익.</summary>
         private static float BestEscapeNet(
             List<Escape> escapes, float moment, float skill, float shipping, ContractLedger ledger,
@@ -602,8 +632,7 @@ namespace ProjectCargo.VoyageEditor
 
             foreach (Escape escape in escapes)
             {
-                // 이미 건넌 몫은 되돌아오지 않는다. 늦게 그릴수록 덜 줄어든다.
-                float damage = Mathf.Max(moment * throughDamage, escape.StormKm * damagePerInsideKm);
+                float damage = EscapeDamage(moment, throughDamage, escape.StormKm, damagePerInsideKm);
 
                 // 폭풍이 조우 하나를 가져갔으므로 나머지가 해적이다.
                 float pirates = Mathf.Max(0, escape.Events - 1);
