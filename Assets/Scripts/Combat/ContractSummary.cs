@@ -67,6 +67,21 @@ namespace ProjectCargo.Combat
         /// <summary>전투 밖에서 입은 손상. 지금은 폭풍이 유일하다.</summary>
         public float StormHullDamage { get; private set; }
 
+        /// <summary>
+        /// 이번 계약에서 화물을 투기한 횟수 — 폭풍을 탈출로 지난 횟수다. 폭풍 하나가 끝날 때 한 번씩만 센다.
+        /// 장부(ContractLedger.Jettison)가 이 횟수에 폭풍당 투기 비용을 곱한다.
+        /// </summary>
+        public int JettisonCount { get; private set; }
+
+        /// <summary>
+        /// 폭풍을 탈출로 지났다고 정산한다. CombatSession.EndCombat 이 폭풍 하나가 끝날 때 한 번 부른다 —
+        /// 탈출인지는 StormRun.Finish 가 끝난 뒤 가려 놓았고, 여기서는 세기만 한다.
+        /// </summary>
+        public void RecordJettison()
+        {
+            JettisonCount++;
+        }
+
         public bool IsFinished { get; private set; }
 
         private CombatRecord pending;
@@ -96,6 +111,7 @@ namespace ProjectCargo.Combat
             TotalRaided = 0;
             TotalHullDamage = 0f;
             StormHullDamage = 0f;
+            JettisonCount = 0;
             IsFinished = false;
             pending = null;
             combatClock = 0f;

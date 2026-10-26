@@ -130,51 +130,29 @@ namespace ProjectCargo.VoyageEditor
 
         private const float JettisonSweepStep = 0.0005f;
 
-        /// <summary>
-        /// 중도 탈출의 대가 — 화물 투기. 이송비(Shipping)의 이 몫을 뗀다.
-        ///
-        /// 5-4 에서 정했다(2026-09-22). "탈출"은 이미 있는 조작이다 — 폭풍 안에서 항로를 다시 그려
-        /// 남은 노출을 줄이는 것뿐이고(RouteEditor 는 폭풍 중에도 그대로 동작한다, StormRun.UpdateRunningStorm
-        /// 이 매번 남은 몫을 다시 잰다), 지금까지 그 조작에 기름값 말고는 대가가 없었다. 그래서 표 2(계속
-        /// 통과 vs 중도 탈출)가 전 구간에서 탈출 승이었다 — 표 1을 가르는 손잡이(단가)로는 표 2를 못 가른다
-        /// (같은 상수를 공유하지만 탈출의 잔여 손상은 원래 작아 거의 안 움직인다).
-        ///
-        /// <b>왜 화물 투기인가</b> — 실제 해운에 있는 일이고(급박한 상황에서 화물을 버려 배를 가볍게·빠르게
-        /// 한다), "순수익에서 떼는 벌점"보다 이름과 화면이 자연스럽다.
-        ///
-        /// <b>몇 번 무는가 — 스토리당 한 번.</b> 아래 BestEscapeNet 은 "이 폭풍에서 탈출을 골랐다"는
-        /// 한 번의 선택(EscapeMoments 중 하나)을 재는 자리라, 여기서 한 번만 떼면 정확히 폭풍 하나당 한 번이
-        /// 된다. 반복해서 뜯어낼 구멍이 있는지는 확인했다 — 항로를 다시 그릴 때마다(경유점을 여러 번 옮겨도)
-        /// StormRun 은 남은 손상을 다시 잴 뿐 이 값을 다시 안 읽으므로, 여러 번 고쳐도 투기는 한 번이다.
-        /// 반대로 "언제 무는지"조차 안 정하면(예: 남은 노출이 줄 때마다) 조금씩 여러 번 뜯어낼 길이
-        /// 열린다 — 이 프로젝트에 그 모양(경계를 드나들며 여러 번 먹는 것)이 이미 네 번 나왔다
-        /// (StormTrigger.ConsumeStormBudget 의 조우 정원 구멍이 그중 하나). 그래서 "폭풍당 한 번"으로
-        /// 못 박았다 — 정확한 트리거(항로를 몇 % 줄이면 "탈출로 친다")는 실제 구현 때 정할 것.
-        ///
-        /// <b>값(1차, 2026-09-22 폐기) — 표 2를 실력 50%에서 가르는 값.</b> 실력 50%: 계속 $70,013 /
-        /// 탈출 즉시 $73,722(투기 전) → $3,709 를 깎아야 갈린다. $3,709 / 이송비 $127,776 = 2.90% → 3%.
-        /// 폭을 냈더니(실력 40~60% 구간에서 갈리는 J) 2.783~3.024%(폭 0.24%p) — 가장자리였다. 3%는
-        /// 3.024%(40% 경계)에 거의 붙어 있었다.
-        ///
-        /// <b>왜 폭이 좁았나 — 실력 축 자체가 안 갈랐기 때문이다.</b> gapPre(skill)을 재 보니 실력
-        /// 0%에서 -$644, 100%에서 +$882로 전 구간 폭이 $1,526뿐이다(<see cref="ReferenceSkill"/> 도입
-        /// 전 판정 로그 참고 — 위 표 2 루프의 "즉시 대비 계속" 줄). 탈출은 폭풍 손상을 피하는 것이고
-        /// 실력은 해적 방어라 거의 무관하다 — 어떤 J를 골라도 교차점이 그 좁은 구간 안에서만 움직였다.
-        ///
-        /// <b>값(2차, 2026-10-26 폐기) — moment 축, 실력 50% 고정, 1%.</b> 모델이 폭풍 손상을 max(이미 입은 몫,
-        /// 새 몫)으로 셀 때 잰 값이다: moment 40~60%에서 갈리는 J 0.504~1.323%(폭 0.819%p), 가운데(0.9135%)에 가장
-        /// 가까운 깔끔한 수 1% → moment 약 48%. 게임은 합으로 센다(<see cref="StormDamage.Total"/>) — 모델을 합으로
-        /// 고치자 이 값은 이 모델의 값이 아니게 됐다 (같은 1%가 moment 46.5%에 놓인다: Logs/step2-storm-a.log:21650).
-        ///
-        /// <b>값(3차, 지금 값) — 합 모델, moment 축, 실력 50% 고정, 0.85%.</b> J를 0~3%로 0.05%p 간격으로 쓸고
-        /// (같은 자로 갈림 moment를 다시 잰다) 닫힌 식 J(moment) = −gapPre(moment) / 이송비로 대조했다
-        /// (Logs/step2-storm-a.log:21398~22142). 갈림을 moment 50%에 놓는 J는 0.855%(= −$1,092)이고, 쓸기 격자에서
-        /// 50%에 가장 가까운 값은 0.85%(갈림 50.1%)다. 갈림이 moment 40~60%에 드는 J는 0.445~1.264%,
-        /// <b>폭 0.819%p</b> — 옛 기준선과 같다. 폭은 J가 아니라 기울기(통과 손상 x 수리 단가 / 이송비)가 정해서
-        /// 모델을 합으로 바꿔도 안 변한다: 0.2 x 20.1 x $260 / $127,759 = 0.819%p. 그래서 어떤 J로도 폭이 안 나오는
-        /// 일은 없다 (5-4 마무리 단계 2의 중단 조건에 안 걸렸다).
-        /// </summary>
-        private const float JettisonFraction = 0.0085f;
+        // ── 화물 투기 J 의 내력 ──────────────────────────────────────────────────────
+        //
+        // J 는 이제 이 검사의 상수가 아니라 게임이 읽는 값이다 — ContractLedger.jettisonFraction (씬이 쥔다).
+        // 왜 있고(중도 탈출의 대가) 언제 무는지(폭풍이 끝난 뒤 한 번)는 거기 적혀 있다. 여기에는 값이
+        // 어떻게 정해져 왔는지만 남긴다.
+        //
+        // 1차 (2026-09-22, 폐기) — 표 2를 실력 50%에서 가르는 값. 실력 50%: 계속 $70,013 / 탈출 즉시
+        //   $73,722(투기 전) → $3,709 를 깎아야 갈린다. $3,709 / 이송비 $127,776 = 2.90% → 3%.
+        //   폭(실력 40~60%에서 갈리는 J)은 2.783~3.024%, 0.24%p — 가장자리였다.
+        //   폭이 좁았던 이유는 실력 축 자체가 안 갈랐기 때문이다: 탈출은 폭풍 손상을 피하는 것이고 실력은
+        //   해적 방어라 거의 무관해서 gapPre(skill)이 실력 0%에서 -$644, 100%에서 +$882, 전 구간 $1,526뿐이었다.
+        //   그래서 판정 축을 실력에서 moment(탈출을 언제 결심하느냐)로 옮겼다.
+        //
+        // 2차 (2026-09-22 ~ 10-26, 폐기) — moment 축, 실력 50% 고정, 1%. 모델이 폭풍 손상을 max(이미 입은 몫,
+        //   새 몫)으로 셀 때 잰 값이다: 갈림이 moment 40~60%에 드는 J 0.504~1.323%(폭 0.819%p), 가운데(0.9135%)에
+        //   가장 가까운 깔끔한 수 1% → moment 약 48%. 게임은 합으로 센다(StormDamage.Total) — 모델을 합으로 고치자
+        //   이 값은 이 모델의 값이 아니게 됐다 (같은 1%가 moment 46.5%에 놓인다).
+        //
+        // 3차 (2026-10-26, 지금 값) — 합 모델, moment 축, 실력 50% 고정, 0.85%. 아래 "화물 투기 J 쓸기"가 매 실행
+        //   다시 잰다: 갈림을 moment 50%에 놓는 J 0.855%, 격자에서 가장 가까운 0.85%(갈림 50.1%), 갈림이 moment
+        //   40~60%에 드는 J 0.445~1.264% = 폭 0.819%p. 폭은 J 가 아니라 기울기(통과 손상 x 수리 단가 / 이송비 =
+        //   0.2 x 20.1 x $260 / $127,759)가 정해서 모델을 합으로 바꿔도 안 변한다. 그래서 어떤 J 로도 폭이 안
+        //   나오는 일은 없다 (5-4 마무리 단계 2 의 중단 조건에 안 걸렸다).
 
         [MenuItem("Tools/Voyage/Run Storm Balance Check")]
         public static void Run()
@@ -330,6 +308,10 @@ namespace ProjectCargo.VoyageEditor
             float raidLoss = ledger.RaidLossPerEvent;
             float repair = ledger.repairPerHullDamage;
 
+            // 투기 비율은 게임이 읽는 값 그대로다 (씬의 ContractLedger). 여기서 따로 들고 있으면
+            // 모델이 재는 투기와 게임이 무는 투기가 갈라진다.
+            float jettisonFraction = ledger.jettisonFraction;
+
             // ── 1. 폭풍 통과 — 바닥 항로 ───────────────────────────────────
             //
             // 예전에는 두 항구를 잇는 직선이었다. 육지가 들어온 뒤로 이 축의 직선은
@@ -424,7 +406,7 @@ namespace ProjectCargo.VoyageEditor
                 shipping - ledger.OperatingCostFor(avoidKm)
                 - avoidPirates * calmRaids * (1f - skill) * raidLoss;
 
-            // jettison 은 투기 비율이다 — 표는 JettisonFraction 으로, 쓸기는 값을 바꿔 가며 부른다.
+            // jettison 은 투기 비율이다 — 표는 jettisonFraction 으로, 쓸기는 값을 바꿔 가며 부른다.
             float Escaping(float moment, float skill, float jettison) => BestEscapeNet(
                 escapes, moment, skill, shipping, ledger, raidLoss,
                 throughDamage, trigger.damagePerInsideKm, calmRaids, stormRaids, jettison);
@@ -470,8 +452,8 @@ namespace ProjectCargo.VoyageEditor
             //
             // 사전 우회는 여기 없다. 이미 폭풍 안이라 그 배는 지나갔다.
             Debug.Log("[폭풍균형] === 표 2. 폭풍 진입 후의 선택 — 계속 통과 vs 중도 탈출 ===");
-            Debug.Log($"[폭풍균형] 탈출 대가 — 화물 투기 {JettisonFraction * 100f:F2}% × 이송비 " +
-                      $"{ContractLedger.FormatAmount(shipping)} = {ContractLedger.FormatAmount(-shipping * JettisonFraction)} " +
+            Debug.Log($"[폭풍균형] 탈출 대가 — 화물 투기 {jettisonFraction * 100f:F2}% × 이송비 " +
+                      $"{ContractLedger.FormatAmount(shipping)} = {ContractLedger.FormatAmount(-ContractLedger.JettisonCost(shipping, jettisonFraction))} " +
                       "(폭풍당 한 번, 스토리 안에서 몇 번 다시 그리든 안 늘어난다)");
 
             bool laterIsWorse = true;
@@ -484,7 +466,7 @@ namespace ProjectCargo.VoyageEditor
                 var moments = new float[EscapeMoments.Length];
                 for (int m = 0; m < EscapeMoments.Length; m++)
                 {
-                    moments[m] = Escaping(EscapeMoments[m], skill, JettisonFraction);
+                    moments[m] = Escaping(EscapeMoments[m], skill, jettisonFraction);
                 }
 
                 // 늦게 그릴수록 나빠져야 한다. 이미 건넌 몫이 되돌아오지 않기 때문이다.
@@ -542,12 +524,12 @@ namespace ProjectCargo.VoyageEditor
                 return -1f;
             }
 
-            float crossoverMoment = CrossoverMoment(JettisonFraction);
+            float crossoverMoment = CrossoverMoment(jettisonFraction);
 
             Debug.Log($"[폭풍균형]   moment 축 (실력 {ReferenceSkill * 100f:F0}% 고정) — " +
                       $"계속 {ContractLedger.FormatAmount(keepAtReference)} / " +
-                      $"즉시 {ContractLedger.FormatAmount(Escaping(0f, ReferenceSkill, JettisonFraction))} / " +
-                      $"100% {ContractLedger.FormatAmount(Escaping(1f, ReferenceSkill, JettisonFraction))}");
+                      $"즉시 {ContractLedger.FormatAmount(Escaping(0f, ReferenceSkill, jettisonFraction))} / " +
+                      $"100% {ContractLedger.FormatAmount(Escaping(1f, ReferenceSkill, jettisonFraction))}");
 
             bool splitTwo = crossoverMoment >= 0f;
             Verdict.Say(Tag,
@@ -631,7 +613,7 @@ namespace ProjectCargo.VoyageEditor
                             && crossoverMoment >= TargetMoment - MomentWindow
                             && crossoverMoment <= TargetMoment + MomentWindow;
             Verdict.Say(Tag,
-                $"표 2 갈림이 의도한 자리에 든다 — 지금 J {JettisonFraction * 100f:F2}% 에서 " +
+                $"표 2 갈림이 의도한 자리에 든다 — 지금 J {jettisonFraction * 100f:F2}% 에서 " +
                 (splitTwo ? $"moment {crossoverMoment * 100f:F1}%" : "갈림 없음") +
                 $" (목표 {TargetMoment * 100f:F0}% ± {MomentWindow * 100f:F0}%p) / 이 구간에 드는 J 의 폭 {jWidth * 100f:F3}%p",
                 inWindow,
@@ -722,6 +704,30 @@ namespace ProjectCargo.VoyageEditor
                 StormDamage.ForInsideKm(escapeStormKm, damagePerInsideKm));
         }
 
+        /// <summary>
+        /// 이 후보가 게임에서 탈출로 읽히는가 — 폭풍이 끝난 뒤 입은 손상이 들어설 때의 각오(통과 손상)보다
+        /// 문턱 이상 줄었는가. 게임(StormRun.Finish)과 같은 <see cref="StormDamage.IsEscape"/>로 묻는다.
+        ///
+        /// 모든 후보에 투기를 무는 때가 있었다. 그러면 이미 다 건넌 뒤에 다시 그리는 것처럼 손상이 하나도
+        /// 안 줄어드는 후보에도 투기가 붙어, 게임이 무는 때와 모델이 무는 때가 갈린다.
+        /// <see cref="StormDamageCheck"/>가 모든 시나리오에서 이 값과 게임의 판정이 같은지 대조한다.
+        /// </summary>
+        internal static bool IsEscaped(
+            float moment, float throughDamage, float escapeStormKm, float damagePerInsideKm)
+        {
+            return StormDamage.IsEscape(
+                EscapeDamage(moment, throughDamage, escapeStormKm, damagePerInsideKm), throughDamage);
+        }
+
+        /// <summary>
+        /// 이 후보가 무는 투기 비용. 탈출이면 장부와 같은 <see cref="ContractLedger.JettisonCost"/>, 아니면 0.
+        /// 투기를 운임에서 빼는 게 아니라 <b>비용으로</b> 센다 — 처음부터 그랬고, 장부(Jettison)가 같은 산수다.
+        /// </summary>
+        internal static float EscapeJettison(bool escaped, float shipping, float jettisonFraction)
+        {
+            return escaped ? ContractLedger.JettisonCost(shipping, jettisonFraction) : 0f;
+        }
+
         /// <summary>그 시점에 그린 탈출 중 가장 나은 순수익.</summary>
         private static float BestEscapeNet(
             List<Escape> escapes, float moment, float skill, float shipping, ContractLedger ledger,
@@ -734,6 +740,9 @@ namespace ProjectCargo.VoyageEditor
             {
                 float damage = EscapeDamage(moment, throughDamage, escape.StormKm, damagePerInsideKm);
 
+                // 탈출로 읽혀야 투기를 문다 — 게임이 폭풍이 끝난 뒤 가리는 것과 같은 함수로 묻는다.
+                bool escaped = IsEscaped(moment, throughDamage, escape.StormKm, damagePerInsideKm);
+
                 // 폭풍이 조우 하나를 가져갔으므로 나머지가 해적이다.
                 float pirates = Mathf.Max(0, escape.Events - 1);
                 float stormy = pirates * escape.StormShare;
@@ -742,7 +751,7 @@ namespace ProjectCargo.VoyageEditor
                 float net = shipping - ledger.OperatingCostFor(escape.SailedKm)
                             - damage * ledger.repairPerHullDamage
                             - (stormy * stormRaids + calm * calmRaids) * (1f - skill) * raidLoss
-                            - shipping * jettison;
+                            - EscapeJettison(escaped, shipping, jettison);
 
                 if (net > best)
                 {

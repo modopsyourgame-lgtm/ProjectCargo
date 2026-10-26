@@ -116,6 +116,20 @@ namespace ProjectCargo.Combat
 
             // 판정과 편대는 보트가 치워지기 전에 읽어야 한다.
             resolution ??= FindFirstObjectByType<CombatResolution>();
+
+            // 폭풍은 끝난 이 자리에서 탈출 여부를 한 번 정산한다. 탈출인지는 StormRun.Finish 가 이미 가려
+            // 놓았다 — 여기서는 읽기만 한다. Phase 가 Combat 일 때만 들어오는 자리라 폭풍 하나에 한 번이고,
+            // 폭풍이 끝나기 전에 접힌 경우(AbortToSailing)는 여기를 지나지 않으니 정산되지 않는다.
+            if (IsStorm)
+            {
+                StormRun storm = stage != null ? stage.storm : null;
+                if (storm != null && storm.Escaped)
+                {
+                    summary?.RecordJettison();
+                    Debug.Log("[폭풍] 탈출로 지났다 — 화물 투기를 정산한다");
+                }
+            }
+
             summary?.EndCombatRecord(resolution, FindFirstObjectByType<PirateSquad>());
             resolution = null;
 

@@ -85,6 +85,26 @@ namespace ProjectCargo.Combat
         [Tooltip("수리비. 선체 손상 1당. 폭풍만이 이 값을 걸리게 한다")]
         public float repairPerHullDamage = 260f;
 
+        // ── 화물 투기 — 중도 탈출의 대가 (5-4 마무리 단계 2·3) ──────────────────────────
+        //
+        // 폭풍 안에서 항로를 다시 그려 입은 손상을 들어설 때의 각오보다 줄이고 빠져나오면(=탈출) 이송비의 이 몫을
+        // 잃는다. 그동안 그 조작에 기름값 말고는 대가가 없어 표 2(계속 통과 vs 중도 탈출)가 전 구간 탈출 승이었다 —
+        // 표 1을 가르는 손잡이(단가)로는 표 2를 못 가른다(탈출의 잔여 손상은 원래 작아 거의 안 움직인다).
+        //
+        // 왜 화물 투기인가: 실제 해운에 있는 일이고(급박할 때 화물을 버려 배를 가볍게 한다), "순수익에서 떼는
+        // 벌점"보다 이름과 화면이 자연스럽다. 운임을 깎는 게 아니라 비용으로 센다 — 균형 모델
+        // (StormBalanceCheck.BestEscapeNet)이 처음부터 그렇게 셌고, 게임이 모델과 같은 산수를 쓴다.
+        //
+        // 언제 무는가: 폭풍이 끝난 뒤 한 번 가린다(StormRun.Finish → StormDamage.IsEscape). 도중에 몇 번 고쳐
+        // 그렸든 폭풍당 한 번이고, 줄였다 원래대로 돌려놓으면 안 문다. 정산은 CombatSession.EndCombat 이 하고
+        // 횟수는 ContractSummary.JettisonCount 에 쌓인다.
+        //
+        // 0.85% 인 근거: 모델을 게임과 같은 합으로 맞춘 뒤(단계 1) 표 2 갈림이 moment 50%(폭풍을 반 건넜을 때)에
+        // 놓이도록 쟀다(단계 2). 갈림 50.1%, 갈림이 moment 40~60%에 드는 J 의 폭 0.819%p. 값을 움직이면
+        // StormBalanceCheck 의 "표 2 갈림이 의도한 자리에 든다"가 알려 준다 — 이 필드가 모델이 읽는 유일한 자리다.
+        [Tooltip("화물 투기. 폭풍을 탈출로 지나면(들어설 때 각오보다 손상이 줄면) 이송비의 이 몫을 잃는다. 폭풍당 한 번")]
+        public float jettisonFraction = 0.0085f;
+
         // ── 계약이 정하는 값 ────────────────────────────────────────────
         //
         // 값 자체는 계약이 들고 여기서는 읽기만 한다. 여기에도 한 벌 두면 두 곳이 생겨
@@ -170,6 +190,22 @@ namespace ProjectCargo.Combat
         public float Repair => (summary != null ? summary.TotalHullDamage : 0f) * repairPerHullDamage;
 
         /// <summary>
+        /// 폭풍 하나를 탈출로 지났을 때 잃는 화물의 값. 이송비의 <paramref name="fraction"/> 몫.
+        ///
+        /// 정적이고 비율을 받는 이유: 균형 모델이 J 를 바꿔 가며 쓸어 보기 때문이다. 산수(이송비 x 비율)가
+        /// 이 한 줄에만 있어야 모델과 장부가 갈라지지 않는다 — 장부는 <see cref="jettisonFraction"/>을 넘기고
+        /// 모델은 쓸어 보는 값을 넘길 뿐이다.
+        /// </summary>
+        public static float JettisonCost(float shipping, float fraction) => shipping * fraction;
+
+        /// <summary>
+        /// 화물 투기. 탈출로 지난 폭풍마다 한 번씩 <see cref="JettisonCost"/> — 수리비와 같은 꼴(횟수 x 단가)이다.
+        /// 탈출하지 않았으면 0이다.
+        /// </summary>
+        public float Jettison =>
+            (summary != null ? summary.JettisonCount : 0) * JettisonCost(Shipping, jettisonFraction);
+
+        /// <summary>
         /// 이 항행 거리로 갔을 때의 운항비 (연료 + 인건).
         ///
         /// 인건은 계약 고정이라 거리에 붙지 않는다. 이 식을 쓰는 쪽이 저마다
@@ -182,7 +218,7 @@ namespace ProjectCargo.Combat
         public float DetourCostFor(float extraKm) => extraKm * fuelPerKm;
 
         /// <summary>순수익. 양수면 남고 음수면 적자다.</summary>
-        public float Net => Shipping - RaidLoss - Fuel - Crew - Repair;
+        public float Net => Shipping - RaidLoss - Fuel - Crew - Repair - Jettison;
 
         /// <summary>표시 순서대로 늘어놓은 수지. 패널과 로그가 같은 것을 읽는다.</summary>
         public List<Line> BuildLines()
@@ -197,6 +233,7 @@ namespace ProjectCargo.Combat
                 new Line("연료비", -Fuel),
                 new Line("승조원 인건비", -Crew),
                 new Line("수리비", -Repair),
+                new Line("화물 투기", -Jettison),
                 new Line(string.Empty, 0f, isDivider: true),
                 new Line("순수익", Net, isTotal: true),
             };
@@ -241,7 +278,7 @@ namespace ProjectCargo.Combat
                    $"{(contract != null ? " · " + contract.Label : string.Empty)} / " +
                    $"이송 {FormatAmount(Shipping)} / 약탈 {FormatAmount(-RaidLoss)} / " +
                    $"연료 {FormatAmount(-Fuel)} / 인건 {FormatAmount(-Crew)} / " +
-                   $"수리 {FormatAmount(-Repair)} → 순수익 {FormatAmount(Net)} {CurrencyCode}";
+                   $"수리 {FormatAmount(-Repair)} / 투기 {FormatAmount(-Jettison)} → 순수익 {FormatAmount(Net)} {CurrencyCode}";
         }
     }
 }

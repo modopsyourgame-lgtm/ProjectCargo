@@ -166,7 +166,8 @@ namespace ProjectCargo.VoyageEditor
             ActiveContract contract, ContractLedger ledger, VoyageRoute route)
         {
             float raidTotal = SampleRaids * ledger.RaidLossPerEvent;
-            float net = ledger.Shipping - raidTotal - ledger.Fuel - ledger.Crew - ledger.Repair;
+            float net = ledger.Shipping - raidTotal - ledger.Fuel - ledger.Crew - ledger.Repair
+                        - ledger.Jettison;
 
             Debug.Log($"[계약자료] 기준 — {contract.Label} / 계약 {route.ContractDistance:F0} km / " +
                       $"배수 {contract.ShippingMultiplier:0.00} / " +

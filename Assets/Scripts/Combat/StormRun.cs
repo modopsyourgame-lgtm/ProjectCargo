@@ -79,6 +79,21 @@ namespace ProjectCargo.Combat
         /// </summary>
         public float ProjectedDamage => StormDamage.Total(Damage, RemainingDamage);
 
+        /// <summary>
+        /// 폭풍에 들어선 순간의 손상 총량 — 항로를 안 건드리고 그대로 지났다면 입었을 몫.
+        /// <see cref="Begin"/>이 그때의 <see cref="totalDamage"/>를 여기 박아 둔다. 도중에 항로를 다시 그려도 안 변한다.
+        /// </summary>
+        public float EntryDamage { get; private set; }
+
+        /// <summary>
+        /// 이 폭풍을 탈출로 지났는가 — <see cref="Finish"/>가 끝난 뒤 한 번 가려 둔다.
+        ///
+        /// 입은 손상이 <see cref="EntryDamage"/>보다 <see cref="StormDamage.Epsilon"/> 이상 줄었으면 탈출이다
+        /// (<see cref="StormDamage.IsEscape"/>). 끝나기 전에는 항상 false다. 이 값으로 화물 투기를
+        /// 정산하는 자리는 CombatSession.EndCombat 하나다.
+        /// </summary>
+        public bool Escaped { get; private set; }
+
         public bool IsRunning { get; private set; }
         public bool IsFinished { get; private set; }
 
@@ -101,6 +116,8 @@ namespace ProjectCargo.Combat
             RemainingDamage = totalDamage;
             plannedCrossing = crossingDistance;
             plannedDamage = totalDamage;
+            EntryDamage = totalDamage;
+            Escaped = false;
             IsRunning = true;
             IsFinished = false;
 
@@ -198,8 +215,19 @@ namespace ProjectCargo.Combat
             IsRunning = false;
             IsFinished = true;
 
+            // 사후 판정. 폭풍이 끝난 뒤 입은 손상이 들어설 때의 각오보다 줄었으면 탈출이다.
+            //
+            // 도중에 판정하지 않는다. 항로를 고칠 때마다 "줄었나"를 물으면 경계를 드나들며 여러 번 뜯어낼 길이
+            // 열린다. 끝난 뒤 한 번 물으면 몇 번을 고쳐 그렸든 마지막 결과 하나다.
+            //
+            // 이 함수는 폭풍당 한 번만 불린다 — Advance가 IsRunning·IsFinished를 먼저 보고 돌려보내고, 이 함수가
+            // 둘을 닫으며, Begin이 아니면 다시 열리지 않는다. 그래서 중복을 막는 깃발이 따로 없다
+            // (StormDamageCheck가 로그의 "[폭풍] 통과" 줄 수로 센다).
+            Escaped = StormDamage.IsEscape(Damage, EntryDamage);
+
             Debug.Log($"[폭풍] 통과 — {Elapsed:F0}초 / 건넌 거리 {Crossed:F0} m / " +
-                      $"손상 {Damage:F1} / 선체 {(helm != null ? helm.HullIntegrity : 0f):F0}");
+                      $"손상 {Damage:F1} (들어설 때 각오 {EntryDamage:F1}{(Escaped ? " → 줄여서 탈출" : string.Empty)}) / " +
+                      $"선체 {(helm != null ? helm.HullIntegrity : 0f):F0}");
         }
 
         /// <summary>폭풍을 끝낸다. 중간에 끊을 때도 쓴다.</summary>

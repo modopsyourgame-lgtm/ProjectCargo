@@ -41,7 +41,7 @@ SeaCoastlineCheck | 19 | 구조
 SeaFollowCheck | 2 | 구조
 SeaHudCheck | 6 | 구조
 SeaSurfaceCheck | 4 | 구조
-StormDamageCheck | 5 | 구조
+StormDamageCheck | 19 | 구조
 StormTriggerCheck | 4 | 구조
 StormZoneCheck | 4 | 구조
 UiLayoutCheck | 8 | 구조

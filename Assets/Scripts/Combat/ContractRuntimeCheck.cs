@@ -305,13 +305,18 @@ namespace ProjectCargo.Combat
                 float expectedCrew = contractKm * ledger.crewPerKm;
 
                 float expectedRaid = panel.summary.TotalRaided * ledger.RaidLossPerEvent;
+                // 화물 투기는 탈출로 지난 폭풍마다 한 번 — 횟수는 집계가 들고, 한 번의 값은 장부와 같은 산수다.
+                float expectedJettison = panel.summary.JettisonCount
+                                         * ContractLedger.JettisonCost(expectedShipping, ledger.jettisonFraction);
                 float expectedNet = expectedShipping - expectedRaid - expectedFuel - expectedCrew
-                                    - panel.summary.TotalHullDamage * ledger.repairPerHullDamage;
+                                    - panel.summary.TotalHullDamage * ledger.repairPerHullDamage
+                                    - expectedJettison;
 
                 bool ok = Mathf.Abs(ledger.Shipping - expectedShipping) < 1f
                           && Mathf.Abs(ledger.Fuel - expectedFuel) < 1f
                           && Mathf.Abs(ledger.Crew - expectedCrew) < 1f
                           && Mathf.Abs(ledger.RaidLoss - expectedRaid) < 1f
+                          && Mathf.Abs(ledger.Jettison - expectedJettison) < 1f
                           && Mathf.Abs(ledger.Net - expectedNet) < 1f;
 
                 Debug.Log($"[계약런타임] 수지 — {ledger.BuildOneLine()}");

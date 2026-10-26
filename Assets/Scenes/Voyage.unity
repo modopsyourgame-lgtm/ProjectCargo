@@ -4565,6 +4565,7 @@ MonoBehaviour:
   fuelPerKm: 5.5
   crewPerKm: 8.8
   repairPerHullDamage: 260
+  jettisonFraction: 0.0085
 --- !u!114 &688689305
 MonoBehaviour:
   m_ObjectHideFlags: 0
