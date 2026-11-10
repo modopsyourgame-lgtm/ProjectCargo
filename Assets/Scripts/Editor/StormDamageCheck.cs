@@ -604,6 +604,10 @@ namespace ProjectCargo.VoyageEditor
             float escapedShipping = ledger.Shipping;
             float escapedRepair = ledger.Repair;
             float expectedCost = ContractLedger.JettisonCost(escapedShipping, ledger.jettisonFraction);
+            var panel = Object.FindFirstObjectByType<ContractResultPanel>(FindObjectsInactive.Include);
+            string panelLabels = panel != null ? panel.BuildLedgerColumn(false) : string.Empty;
+            bool panelHidesJettison = panelLabels.Contains("수리비") && panelLabels.Contains("순수익")
+                                     && !panelLabels.Contains(escapedLineValue.Label ?? "화물 투기");
 
             // 같은 세션에서 한 번 더 끝내라고 해도 이미 끝난 폭풍이라 정산이 늘지 않는다.
             session.EndCombat("폭풍 통과 (두 번째 호출)");
@@ -667,9 +671,10 @@ namespace ProjectCargo.VoyageEditor
             Verdict.Say(Tag,
                 $"장부에 '화물 투기' 줄이 있고 줄들의 합이 순수익이다 — 그대로 {ContractLedger.FormatAmount(plainLineValue.Amount)} " +
                 $"(순수익 {ContractLedger.FormatAmount(plainNet)}) / 탈출 {ContractLedger.FormatAmount(escapedLineValue.Amount)} " +
-                $"(순수익 {ContractLedger.FormatAmount(escapedNet)}, 수리비 {ContractLedger.FormatAmount(-escapedRepair)}){lineProblem}",
-                linesOk,
-                "화면(패널)과 순수익이 같은 목록을 읽는다. 줄은 투기가 0일 때도 있다 — 수리비 줄과 같은 꼴이다");
+                $"(순수익 {ContractLedger.FormatAmount(escapedNet)}, 수리비 {ContractLedger.FormatAmount(-escapedRepair)}) / " +
+                $"결과 패널에서 투기 줄 숨김 {panelHidesJettison}{lineProblem}",
+                linesOk && panelHidesJettison,
+                "장부에는 투기가 0일 때도 줄이 있다. 결과 패널에는 수리비와 순수익을 표시하고 투기 줄을 숨긴다");
 
             // 문턱 아래로 줄인 탈출은 투기 없이 지나간다 — 그 영역이 투기 비용에 견줘 작아야 공짜가 아니다.
             float freeBandRepair = StormDamage.Epsilon * ledger.repairPerHullDamage;

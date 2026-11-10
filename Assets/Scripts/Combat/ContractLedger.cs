@@ -142,14 +142,18 @@ namespace ProjectCargo.Combat
             /// </summary>
             public readonly bool IsBalance;
 
+            /// <summary>장부와 순수익에는 포함하고 결과 패널에서는 숨긴다.</summary>
+            public readonly bool HideInResult;
+
             public Line(string label, float amount, bool isDivider = false, bool isTotal = false,
-                        bool isBalance = false)
+                        bool isBalance = false, bool hideInResult = false)
             {
                 Label = label;
                 Amount = amount;
                 IsDivider = isDivider;
                 IsTotal = isTotal;
                 IsBalance = isBalance;
+                HideInResult = hideInResult;
             }
         }
 
@@ -233,7 +237,7 @@ namespace ProjectCargo.Combat
                 new Line("연료비", -Fuel),
                 new Line("승조원 인건비", -Crew),
                 new Line("수리비", -Repair),
-                new Line("화물 투기", -Jettison),
+                new Line("화물 투기", -Jettison, hideInResult: true),
                 new Line(string.Empty, 0f, isDivider: true),
                 new Line("순수익", Net, isTotal: true),
             };
