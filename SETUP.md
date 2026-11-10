@@ -49,19 +49,15 @@ dotnet run -c Release --regress
 
 다른 모드는 `Program.cs` 머리 주석에 있다 (`--tiers`·`--worst`·`--known`·`--floors` 등).
 
-## 4. 지금 어디까지 왔는지 (2026-09-27, 커밋 `a6621ff`)
+## 4. 5-4 최종 검증 (2026-11-11)
 
-브랜치 `claude/projectcargo-map-structure-c8974b`, 작업본 깨끗.
+브랜치 `claude/projectcargo-map-structure-c8974b`, 검증한 코드 `9fd0dae`.
 
-"5-4"(폭풍 균형 단계) — 세 항목 전부 실측으로 닫혔다:
+1. **표 1** (폭풍 통과 vs 사전 우회)은 실력 50% 안팎에서 갈린다. `Logs/step4-balance-all-1111.log:24952`.
+2. **표 2** (계속 통과 vs 중도 탈출)는 실력 50%에서 누적 손상과 새 잔여 손상의 합으로 계산한다. 투기 비율을 1.00%에서 0.85%로 낮췄다. 적용값에서 갈림은 moment 50.1%이며, 갈림을 moment 40~60%에 두는 투기 비율의 폭은 0.819%p다. `Logs/step2-storm-a.log:22167`, `Logs/step4-balance-all-1111.log:26046`.
+3. **투기 정산**은 `StormRun.Finish`에서 판정하고 폭풍을 마칠 때 한 번 집계한다. `ContractLedger`의 장부와 순수익에는 비용을 반영하며, 결과 패널은 투기 줄을 숨긴다. `Logs/step4-balance-all-1111.log:90871`, `Logs/step4-balance-all-1111.log:90935`.
+4. **조우 상한과 칸 폭** 판정이 통과했다. 병합 후 칸 폭은 0.544회, 최소는 0.272회였다. `Logs/step4-balance-all-1111.log:26949`, `Logs/step4-balance-all-1111.log:64339`.
 
-1. **표 1** (폭풍 통과 vs 사전 우회) — `repairPerHullDamage` $600→$260. 실력 50%에서 갈린다.
-2. **표 2** (계속 통과 vs 중도 탈출) — 판정 축을 실력에서 **moment**(탈출 결심 시점)로 뒤집었다(실력은 50%로 고정). 화물 투기(`JettisonFraction`) 3%→1%. moment 48%에서 갈린다. 근거는 `StormBalanceCheck.cs`의 `JettisonFraction`·`ReferenceSkill` 주석에 값과 함께 있다.
-3. **조우 상한** — `VoyageSceneBuilder.DangerWorstInsideKm` 2097→2223, `maxEvents` 5→6. 검증 허용치를 "거리 차 274km"에서 "같은 칸(rung)인지"로 바꿨다(`SilentShapes` ⓔ). `DangerZone.cs` 자체에도 별도 하드코딩된 `maxEvents=5` 기본값이 있던 것을 SceneDefaultsCheck가 잡아 6으로 맞췄다(`SilentShapes` ⑨, "같은 값이 두 곳" 여덟 번째).
+전체 균형 검사는 165.7분에 실패 0줄로 끝났고, 로컬 `Logs/balance-stamp.txt`를 갱신했다. 이어서 전체 검사 41개를 실행했다. 남은 실패는 단계 1 전부터 있던 `ContractCheck` 1줄, `SeaSurfaceCheck` 50줄(엔진 49줄), `PlayCheckStampCheck` 6줄, `DataFileCheck` 2줄이다. 이전의 균형 도장 불일치는 통과했다. `Logs/step4-balance-all-1111.log:64394`, `Logs/step4-balance-all-1111.log:64406`, `Logs/step4-balance-all-1111.log:433814`, `Logs/step4-balance-all-1111.log:434462`, `Logs/baseline-pre-step1.log:337232`.
 
-**남은 것**
-- 마지막 전체 균형 실행(`Run Balance Checks`, 90분~2시간)과 도장 — **아직 안 돌렸다.** 위 세 값을 반영한 최종 도장이 필요하다.
-- 5-6 백로그: "선체가 아무 일도 안 한다"(`CombatShipController.cs`에 적어 둠) — 이번 단계 범위 밖.
-- 화물 투기의 실제 게임 내 트리거(항로를 몇 % 줄이면 "탈출로 친다")는 균형 계산만 있고 플레이어 화면 로직은 아직 없다.
-
-이어서 할 일은 위 "마지막 전체 균형 실행"부터다. 돌리기 전에 `request_keep_awake` 걸 것 — 긴 배치 중 대기 모드로 멈춘 전례가 있다(`memory/standby-freezes-long-batch.md`).
+5-6 선체와 5-8 무대·지도 속도는 별도 백로그다.
