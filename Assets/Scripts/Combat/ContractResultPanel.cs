@@ -185,11 +185,6 @@ namespace ProjectCargo.Combat
 
             foreach (ContractLedger.Line line in ledger.BuildLines())
             {
-                if (line.HideInResult)
-                {
-                    continue;
-                }
-
                 if (line.IsDivider)
                 {
                     // 구분선을 한쪽에만 그리면 패널 절반에서 끊긴다. 양쪽에 나눠 그려

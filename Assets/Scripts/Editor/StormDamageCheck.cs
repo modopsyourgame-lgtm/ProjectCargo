@@ -58,6 +58,7 @@ namespace ProjectCargo.VoyageEditor
         /// 손상 0.001이다 — 게임 스스로 같은 값으로 보는 크기 아래는 어긋남으로 세지 않는다.
         /// </summary>
         private const float Tolerance = 0.001f;
+        private const string JettisonLabel = "화물 유실";
 
         [MenuItem("Tools/Voyage/Run Storm Damage Check")]
         public static void Run()
@@ -625,9 +626,13 @@ namespace ProjectCargo.VoyageEditor
             float escapedRepair = ledger.Repair;
             float expectedCost = ContractLedger.JettisonCost(escapedShipping, ledger.jettisonFraction);
             var panel = Object.FindFirstObjectByType<ContractResultPanel>(FindObjectsInactive.Include);
-            string panelLabels = panel != null ? panel.BuildLedgerColumn(false) : string.Empty;
-            bool panelHidesJettison = panelLabels.Contains("수리비") && panelLabels.Contains("순수익")
-                                     && !panelLabels.Contains(escapedLineValue.Label ?? "화물 투기");
+            string[] panelLabels = panel != null ? panel.BuildLedgerColumn(false).Split('\n') : System.Array.Empty<string>();
+            string[] panelAmounts = panel != null ? panel.BuildLedgerColumn(true).Split('\n') : System.Array.Empty<string>();
+            int repairRow = System.Array.FindIndex(panelLabels, line => line.Contains(">수리비<"));
+            int lossRow = System.Array.FindIndex(panelLabels, line => line.Contains($">{JettisonLabel}<"));
+            string lossAmount = ContractLedger.FormatAmount(-escapedJettison);
+            bool panelShowsJettison = repairRow >= 0 && lossRow == repairRow + 1
+                                      && lossRow < panelAmounts.Length && panelAmounts[lossRow].Contains($">{lossAmount}<");
 
             // 같은 세션에서 한 번 더 끝내라고 해도 이미 끝난 폭풍이라 정산이 늘지 않는다.
             session.EndCombat("폭풍 통과 (두 번째 호출)");
@@ -689,12 +694,12 @@ namespace ProjectCargo.VoyageEditor
             }
 
             Verdict.Say(Tag,
-                $"장부에 '화물 투기' 줄이 있고 줄들의 합이 순수익이다 — 그대로 {ContractLedger.FormatAmount(plainLineValue.Amount)} " +
+                $"장부에 '{JettisonLabel}' 줄이 있고 줄들의 합이 순수익이다 — 그대로 {ContractLedger.FormatAmount(plainLineValue.Amount)} " +
                 $"(순수익 {ContractLedger.FormatAmount(plainNet)}) / 탈출 {ContractLedger.FormatAmount(escapedLineValue.Amount)} " +
                 $"(순수익 {ContractLedger.FormatAmount(escapedNet)}, 수리비 {ContractLedger.FormatAmount(-escapedRepair)}) / " +
-                $"결과 패널에서 투기 줄 숨김 {panelHidesJettison}{lineProblem}",
-                linesOk && panelHidesJettison,
-                "장부에는 투기가 0일 때도 줄이 있다. 결과 패널에는 수리비와 순수익을 표시하고 투기 줄을 숨긴다");
+                $"결과 패널의 수리비 다음 줄에 '{JettisonLabel}' {lossAmount} 표시 {panelShowsJettison}{lineProblem}",
+                linesOk && panelShowsJettison,
+                "결과 패널의 유실 줄이 수리비 바로 아래에 장부와 같은 금액으로 나온다");
 
             // 문턱 아래로 줄인 탈출은 투기 없이 지나간다 — 그 영역이 투기 비용에 견줘 작아야 공짜가 아니다.
             float freeBandRepair = StormDamage.Epsilon * ledger.repairPerHullDamage;
@@ -714,12 +719,12 @@ namespace ProjectCargo.VoyageEditor
                 "투기 줄을 더하면서 수리비 줄이 바뀌면 안 된다");
         }
 
-        /// <summary>장부 줄에서 '화물 투기'를 찾는다.</summary>
+        /// <summary>장부 줄에서 화물 유실 항목을 찾는다.</summary>
         private static bool TryFindLine(ContractLedger ledger, out ContractLedger.Line found)
         {
             foreach (ContractLedger.Line line in ledger.BuildLines())
             {
-                if (line.Label == "화물 투기")
+                if (line.Label == JettisonLabel)
                 {
                     found = line;
                     return true;
