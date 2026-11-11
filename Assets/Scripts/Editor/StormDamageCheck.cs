@@ -278,10 +278,12 @@ namespace ProjectCargo.VoyageEditor
 
             trigger.storm = run;
             run.crossingDistance = Crossing;
-            run.totalDamage = 0.123f;
+            run.totalDamage = 2f;
             run.Begin();
+            run.helm.SetSpeedDirect(4f);
+            run.Advance(Crossing / (2f * run.helm.CurrentSpeed));
 
-            // 처음 계획(0.123)과 달라야 Replan이 받아들인다.
+            // 이미 입은 손상이 있는 상태에서 새 항로 계획을 적용한다.
             trigger.UpdateRunningStorm();
 
             float remainingKm = trigger.RemainingInsideKm();
@@ -292,6 +294,24 @@ namespace ProjectCargo.VoyageEditor
                 $"구역 {remainingKm:F0} km / StormRun 남은 손상 {run.RemainingDamage:F4} / 식 {expected:F4}",
                 remainingKm > 1f && Mathf.Abs(run.RemainingDamage - expected) <= Tolerance,
                 "구역을 지나지 않으면(0 km) 0 = 0이라 아무것도 증명하지 못한다. 어긋나면 트리거가 식 밖에서 값을 만지고 있다");
+
+            var editor = Object.FindFirstObjectByType<RouteEditor>();
+            string readout = editor != null ? editor.BuildStormDamage() : string.Empty;
+            float projected = run.ProjectedDamage;
+            string amount = editor != null && editor.ledger != null
+                ? ContractLedger.FormatAmount(-projected * editor.ledger.repairPerHullDamage)
+                : string.Empty;
+
+            // 같은 항로에서 더 진행해도 화면의 예상 총량은 늘지 않는다.
+            float damageTaken = run.Damage;
+            run.Advance(run.RemainingCrossing / (2f * run.helm.CurrentSpeed));
+            trigger.UpdateRunningStorm();
+            string later = editor != null ? editor.BuildStormDamage() : string.Empty;
+            Verdict.Say(Tag,
+                $"항로 편집 표시가 재계획 손상과 같다 — 누적 {damageTaken:F4} / 새 잔여 {expected:F4} / 합 {projected:F4} / 표시 {readout.Trim()} / 진행 후 {later.Trim()}",
+                damageTaken > 0f && run.Damage > damageTaken && run.IsRunning
+                && amount.Length > 0 && readout.Contains($"폭풍 손상 {projected:F1} ({amount})") && later == readout,
+                "재계획의 누적 손상과 새 잔여 손상을 모두 보여주고, 항로를 유지할 때 손상을 중복 합산하지 않는다");
 
             run.Stop();
             trigger.storm = savedStorm;

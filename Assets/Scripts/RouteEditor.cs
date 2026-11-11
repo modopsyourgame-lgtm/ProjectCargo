@@ -462,14 +462,12 @@ namespace ProjectCargo.Voyage
                 return string.Empty;
             }
 
-            float damage = stormTrigger.RemainingInsideKm() * stormTrigger.damagePerInsideKm;
-
             StormRun run = stormTrigger.storm;
             bool running = run != null && run.IsRunning;
-            if (running)
-            {
-                damage = Mathf.Max(damage, run.Damage);
-            }
+            // 폭풍이 진행되면 지도 배가 멈춰 있는 동안에도 무대의 잔여 손상은 줄어든다.
+            float damage = running
+                ? run.ProjectedDamage
+                : StormDamage.ForInsideKm(stormTrigger.RemainingInsideKm(), stormTrigger.damagePerInsideKm);
 
             // 폭풍 근처가 아닌 항로에까지 "손상 0.0"을 달아 두면 문구만 길어진다.
             // 다만 폭풍이 도는 동안에는 0에 닿는 순간이 곧 "빠져나왔다"는 소식이라 항상 띄운다.
