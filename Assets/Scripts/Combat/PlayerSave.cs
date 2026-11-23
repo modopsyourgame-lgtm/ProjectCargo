@@ -6,8 +6,8 @@ namespace ProjectCargo.Combat
 {
     internal static class PlayerSave
     {
-        private const int Version = 2;
-        private const int VersionWithoutPort = 1;
+        private const int Version = 3;
+        private const int OldestSupportedVersion = 1;
         internal const string NewGameArgument = "-projectcargo-new-game";
 
         internal static string PathFor(string directory) => Path.Combine(directory, "player-save.json");
@@ -15,9 +15,10 @@ namespace ProjectCargo.Combat
         internal static PlayerProgress Load(string path)
         {
             PlayerProgress progress = JsonUtility.FromJson<PlayerProgress>(File.ReadAllText(path));
-            if (progress == null || (progress.version != Version && progress.version != VersionWithoutPort)
+            if (progress == null || progress.version < OldestSupportedVersion || progress.version > Version
                 || !IsFinite(progress.hullIntegrity) || progress.hullIntegrity < 0f
-                || !IsFinite(progress.balance) || progress.settledContracts < 0 || progress.debtRepairUses < 0)
+                || !IsFinite(progress.balance) || progress.settledContracts < 0 || progress.debtRepairUses < 0
+                || progress.emergencyRepairUses < 0)
             {
                 throw new InvalidDataException("지원하지 않는 플레이어 저장 데이터");
             }

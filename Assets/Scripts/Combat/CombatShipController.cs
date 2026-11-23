@@ -64,6 +64,11 @@ namespace ProjectCargo.Combat
         /// </summary>
         public float HullIntegrity => Mathf.Max(0f, progress.hullIntegrity);
 
+        public const float LowHullFraction = 0.5f;
+        public bool IsHullLow => maxHullIntegrity > 0f && HullIntegrity <= maxHullIntegrity * LowHullFraction;
+
+        internal bool UsesProgress(PlayerProgress state) => ReferenceEquals(progress, state);
+
         // 무대를 단독으로 열면 자체 상태를 쓰고, 항해 씬을 연결하면 플레이어 상태를 직접 쓴다.
         private PlayerProgress progress = new PlayerProgress();
 

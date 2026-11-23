@@ -82,7 +82,7 @@ namespace ProjectCargo.Combat
         // $260 인 근거 — StormBalanceCheck 표1(폭풍 통과 vs 사전 우회)을 실력 50%에서 가르는 폭풍
         // 비용은 $5,206 이다(균형이 실제로 잰 두 갈래 값에서 역산). 표1이 쓰는 쌍(Singapore–Kolkata,
         // 구역 1,342 km)에서 손상은 1342 × 0.015 = 20.1, 그러니 수리 단가 = 5206 / 20.1 ≈ $259 → $260.
-        [Tooltip("수리비. 선체 손상 1당. 폭풍만이 이 값을 걸리게 한다")]
+        [Tooltip("정상 수리 시 회복할 선체 1당 비용")]
         public float repairPerHullDamage = 260f;
 
         // ── 화물 투기 — 중도 탈출의 대가 (5-4 마무리 단계 2·3) ──────────────────────────
@@ -187,7 +187,7 @@ namespace ProjectCargo.Combat
         /// </summary>
         public float Crew => ContractKm * crewPerKm;
         public float RaidLoss => (summary != null ? summary.TotalRaided : 0) * RaidLossPerEvent;
-        public float Repair => (summary != null ? summary.TotalHullDamage : 0f) * repairPerHullDamage;
+        public float RepairCost(float amount) => amount * repairPerHullDamage;
 
         /// <summary>
         /// 폭풍 하나를 탈출로 지났을 때 잃는 화물의 값. 이송비의 <paramref name="fraction"/> 몫.
@@ -218,7 +218,7 @@ namespace ProjectCargo.Combat
         public float DetourCostFor(float extraKm) => extraKm * fuelPerKm;
 
         /// <summary>순수익. 양수면 남고 음수면 적자다.</summary>
-        public float Net => Shipping - RaidLoss - Fuel - Crew - Repair - Jettison;
+        public float Net => Shipping - RaidLoss - Fuel - Crew - Jettison;
 
         /// <summary>표시 순서대로 늘어놓은 수지. 패널과 로그가 같은 것을 읽는다.</summary>
         public List<Line> BuildLines()
@@ -232,7 +232,6 @@ namespace ProjectCargo.Combat
                 new Line(string.Empty, 0f, isDivider: true),
                 new Line("연료비", -Fuel),
                 new Line("승조원 인건비", -Crew),
-                new Line("수리비", -Repair),
                 new Line("화물 유실", -Jettison),
                 new Line(string.Empty, 0f, isDivider: true),
                 new Line("순수익", Net, isTotal: true),
@@ -278,7 +277,7 @@ namespace ProjectCargo.Combat
                    $"{(contract != null ? " · " + contract.Label : string.Empty)} / " +
                    $"이송 {FormatAmount(Shipping)} / 약탈 {FormatAmount(-RaidLoss)} / " +
                    $"연료 {FormatAmount(-Fuel)} / 인건 {FormatAmount(-Crew)} / " +
-                   $"수리 {FormatAmount(-Repair)} / 투기 {FormatAmount(-Jettison)} → 순수익 {FormatAmount(Net)} {CurrencyCode}";
+                   $"투기 {FormatAmount(-Jettison)} → 순수익 {FormatAmount(Net)} {CurrencyCode}";
         }
     }
 }

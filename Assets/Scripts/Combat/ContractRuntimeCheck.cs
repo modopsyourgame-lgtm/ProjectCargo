@@ -309,7 +309,6 @@ namespace ProjectCargo.Combat
                 float expectedJettison = panel.summary.JettisonCount
                                          * ContractLedger.JettisonCost(expectedShipping, ledger.jettisonFraction);
                 float expectedNet = expectedShipping - expectedRaid - expectedFuel - expectedCrew
-                                    - panel.summary.TotalHullDamage * ledger.repairPerHullDamage
                                     - expectedJettison;
 
                 bool ok = Mathf.Abs(ledger.Shipping - expectedShipping) < 1f
@@ -340,7 +339,7 @@ namespace ProjectCargo.Combat
                 float combatDamage = panel.summary.TotalHullDamage - panel.summary.StormHullDamage;
                 Debug.Log($"[계약런타임] 수리비 — 선체 손상 {panel.summary.TotalHullDamage:F1} " +
                           $"(폭풍 {panel.summary.StormHullDamage:F1} / 그 밖 {combatDamage:F1}) → " +
-                          $"{ContractLedger.FormatAmount(-ledger.Repair)}");
+                          $"{ContractLedger.FormatAmount(-ledger.RepairCost(panel.summary.TotalHullDamage))}");
 
                 Report($"선체를 깎는 것은 폭풍뿐이다 — 약탈 {panel.summary.TotalRaided}회를 겪고도 " +
                        $"폭풍 밖 손상 {combatDamage:F1} " +

@@ -97,7 +97,7 @@ namespace ProjectCargo.VoyageEditor
             float shippingBefore = ledger.Shipping;
             float fuelBefore = ledger.Fuel;
             float crewBefore = ledger.Crew;
-            float repairBefore = ledger.Repair;
+            float repairBefore = ledger.repairPerHullDamage;
 
             contract.current.shippingMultiplier = ProbeMultiplier;
             contract.current.raidLossPerEvent = ProbeRaidLoss;
@@ -106,7 +106,7 @@ namespace ProjectCargo.VoyageEditor
             float lossAfter = ledger.RaidLossPerEvent;
             float fuelAfter = ledger.Fuel;
             float crewAfter = ledger.Crew;
-            float repairAfter = ledger.Repair;
+            float repairAfter = ledger.repairPerHullDamage;
 
             contract.current.shippingMultiplier = savedMultiplier;
             contract.current.raidLossPerEvent = savedLoss;
@@ -115,7 +115,7 @@ namespace ProjectCargo.VoyageEditor
                       $"이송 {ContractLedger.FormatAmount(shippingBefore)} → " +
                       $"{ContractLedger.FormatAmount(shippingAfter)} / " +
                       $"약탈 1회 {ContractLedger.FormatAmount(-lossAfter)} / " +
-                      $"연료·인건·수리 {ContractLedger.FormatAmount(-fuelAfter)}·" +
+                      $"연료·인건·수리 단가 {ContractLedger.FormatAmount(-fuelAfter)}·" +
                       $"{ContractLedger.FormatAmount(-crewAfter)}·" +
                       $"{ContractLedger.FormatAmount(-repairAfter)}");
 
@@ -166,7 +166,7 @@ namespace ProjectCargo.VoyageEditor
             ActiveContract contract, ContractLedger ledger, VoyageRoute route)
         {
             float raidTotal = SampleRaids * ledger.RaidLossPerEvent;
-            float net = ledger.Shipping - raidTotal - ledger.Fuel - ledger.Crew - ledger.Repair
+            float net = ledger.Shipping - raidTotal - ledger.Fuel - ledger.Crew
                         - ledger.Jettison;
 
             Debug.Log($"[계약자료] 기준 — {contract.Label} / 계약 {route.ContractDistance:F0} km / " +

@@ -82,15 +82,16 @@ namespace ProjectCargo.VoyageEditor
                 Mathf.Abs(summary.TotalHullDamage - 25f) < 0.01f);
         }
 
-        /// <summary>수리비가 실제로 찍히는지. 지금까지 늘 $0이었다.</summary>
+        /// <summary>손상량의 수리 견적과 계약 정산을 각각 확인한다.</summary>
         private static void CheckLedger(
             ContractSummary summary, ContractLedger ledger, CombatShipController helm, SeaStage stage)
         {
             float expected = summary.TotalHullDamage * ledger.repairPerHullDamage;
             Verdict.Say(Tag,
                 $"수리비 — 손상 {summary.TotalHullDamage:F0} × " +
-                $"${ledger.repairPerHullDamage:F0} = {ContractLedger.FormatAmount(-ledger.Repair)}",
-                Mathf.Abs(ledger.Repair - expected) < 0.01f && ledger.Repair > 0f);
+                $"${ledger.repairPerHullDamage:F0} = {ContractLedger.FormatAmount(-ledger.RepairCost(summary.TotalHullDamage))}",
+                Mathf.Abs(ledger.RepairCost(summary.TotalHullDamage) - expected) < 0.01f
+                && Mathf.Approximately(ledger.Net, ledger.Shipping - ledger.RaidLoss - ledger.Fuel - ledger.Crew - ledger.Jettison));
 
             // 전투 밖에서 입은 손상은 따로 셈해 둔다. 폭풍이 여기로 들어온다.
             helm.RestoreHull();
@@ -128,8 +129,8 @@ namespace ProjectCargo.VoyageEditor
             flow.BeginNextContract();
 
             Verdict.Say(Tag,
-                $"계약 재시작 — 선체 {helm.HullIntegrity:F0} (기대 100)",
-                Mathf.Approximately(helm.HullIntegrity, helm.maxHullIntegrity));
+                $"수리하지 않고 계약 재시작 — 선체 {helm.HullIntegrity:F0} / 이번 계약 손상 {flow.summary.TotalHullDamage:F0}",
+                helm.HullIntegrity == 0f && flow.summary.TotalHullDamage == 0f);
         }
     }
 }

@@ -144,6 +144,8 @@ namespace ProjectCargo.Combat
 
         private readonly List<ContractOffer> offers = new List<ContractOffer>();
         private float shownFor;
+        private bool repairRequested;
+        internal HullRepair Repair { get; set; }
 
         private void Start()
         {
@@ -152,6 +154,13 @@ namespace ProjectCargo.Combat
 
         private void Update()
         {
+            if (IsShowing && !Confirming && shownFor >= inputDelay && Repair?.CanOfferPortRepair == true
+                && Keyboard.current?.rKey.wasPressedThisFrame == true)
+            {
+                repairRequested = true;
+                return;
+            }
+
             Advance(Time.unscaledDeltaTime, RowUnderPointer(), ButtonUnderPointer(),
                 ClickPressed(), ReadNav());
         }
@@ -338,6 +347,13 @@ namespace ProjectCargo.Combat
             Draw();
         }
 
+        internal bool TakeRepairRequest()
+        {
+            bool requested = repairRequested;
+            repairRequested = false;
+            return requested;
+        }
+
         public void Hide()
         {
             IsShowing = false;
@@ -398,7 +414,8 @@ namespace ProjectCargo.Combat
             if (!Confirming || SelectedRow < 0 || SelectedRow >= offers.Count)
             {
                 return "↑↓ 로 고르고 Enter, 또는 계약을 클릭하십시오. " +
-                       "이 화면은 계약을 골라야 닫힙니다";
+                       "이 화면은 계약을 골라야 닫힙니다" +
+                       (Repair?.CanOfferPortRepair == true ? "   R 수리" : string.Empty);
             }
 
             Contract contract = offers[SelectedRow].Contract;

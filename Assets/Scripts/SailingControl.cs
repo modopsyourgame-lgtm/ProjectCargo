@@ -69,10 +69,21 @@ namespace ProjectCargo.Voyage
         private string noticeMessage;
         private Color noticeTint;
         private bool noticeIsWarning;
+        private bool wasHullLow;
+        private ContractFlow flow;
+
+        private void Awake()
+        {
+            TryGetComponent(out flow);
+        }
 
         private void Update()
         {
             Advance(Time.deltaTime, ReadSteerInput());
+            if (Keyboard.current?.rKey.wasPressedThisFrame == true)
+            {
+                flow?.Repair.TryEmergencyRepair();
+            }
         }
 
         /// <summary>
@@ -93,6 +104,7 @@ namespace ProjectCargo.Voyage
             }
 
             UpdateDrift(deltaTime);
+            UpdateHullWarning();
             RefreshState();
             RefreshNotice();
             RefreshDrift();
@@ -241,6 +253,17 @@ namespace ProjectCargo.Voyage
                       $"남은 항로 {route.Distance:F0} unit");
         }
 
+        private void UpdateHullWarning()
+        {
+            bool hullLow = ship.helm != null && ship.helm.IsHullLow;
+            if (hullLow && !wasHullLow)
+            {
+                ShowNotice($"선체 {CombatShipController.LowHullFraction:P0} 이하", noticeColor, warning: true);
+            }
+
+            wasHullLow = hullLow;
+        }
+
         private void RefreshState()
         {
             if (stateText == null)
@@ -251,6 +274,11 @@ namespace ProjectCargo.Voyage
             bool manual = ship.IsManual;
             stateText.color = manual ? manualColor : autoColor;
             stateText.text = manual ? "수동 조종" : "자동 항행";
+            HullRepair.Quote quote = flow != null ? flow.Repair.QuoteEmergency() : default;
+            if (quote.Amount > 0f)
+            {
+                stateText.text += $"\nR 응급 수리 +{quote.Amount:0.##}   {ContractLedger.FormatBalance(quote.Cost)}";
+            }
         }
 
         /// <summary>

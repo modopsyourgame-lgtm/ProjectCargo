@@ -34,6 +34,7 @@ namespace ProjectCargo.Combat
         public int SettledContracts => progress.settledContracts;
 
         public int DebtRepairUses => progress.debtRepairUses;
+        public int EmergencyRepairUses => progress.emergencyRepairUses;
 
         internal string LastDockedPort => progress.lastDockedPort;
 
@@ -100,6 +101,7 @@ namespace ProjectCargo.Combat
             if (!string.IsNullOrEmpty(portName))
             {
                 progress.lastDockedPort = portName;
+                progress.emergencyRepairUses = 0;
             }
         }
 
@@ -138,7 +140,26 @@ namespace ProjectCargo.Combat
             LastNet = 0f;
             progress.settledContracts = 0;
             progress.debtRepairUses = 0;
+            progress.emergencyRepairUses = 0;
             progress.lastDockedPort = null;
+        }
+
+        internal bool TryRepairHull(CombatShipController helm, float amount, float cost, bool emergency)
+        {
+            if (!helm.UsesProgress(progress) || !float.IsFinite(cost) || cost <= 0f || cost > Balance)
+            {
+                return false;
+            }
+
+            progress.balance -= cost;
+            progress.hullIntegrity = Mathf.Min(helm.maxHullIntegrity, progress.hullIntegrity + amount);
+            if (emergency)
+            {
+                progress.emergencyRepairUses++;
+            }
+
+            SaveProgress();
+            return true;
         }
 
         /// <summary>계약 하나를 정산한다. 적자면 그만큼 깎인다.</summary>

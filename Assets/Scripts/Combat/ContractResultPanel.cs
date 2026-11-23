@@ -73,6 +73,10 @@ namespace ProjectCargo.Combat
         public bool WasDismissed { get; private set; }
 
         private float shownFor;
+        private HullRepair repair;
+        private float repairAmount;
+
+        public bool IsRepairShowing => repair != null;
 
         private void Start()
         {
@@ -81,13 +85,23 @@ namespace ProjectCargo.Combat
 
         private void Update()
         {
+            if (IsRepairShowing)
+            {
+                Keyboard keyboard = Keyboard.current;
+                int change = (keyboard?.rightArrowKey.wasPressedThisFrame == true ? 1 : 0)
+                             - (keyboard?.leftArrowKey.wasPressedThisFrame == true ? 1 : 0);
+                AdvanceRepair(Time.unscaledDeltaTime, change, keyboard?.endKey.wasPressedThisFrame == true,
+                              keyboard?.enterKey.wasPressedThisFrame == true, keyboard?.escapeKey.wasPressedThisFrame == true);
+                return;
+            }
+
             Advance(Time.unscaledDeltaTime, AnyKeyPressed());
         }
 
         /// <summary>한 스텝 진행한다. 재생 없이도 상태를 확인할 수 있게 Update와 분리했다.</summary>
         public void Advance(float deltaTime, bool dismissPressed)
         {
-            if (summary == null)
+            if (summary == null || IsRepairShowing)
             {
                 return;
             }
@@ -153,9 +167,62 @@ namespace ProjectCargo.Combat
             }
         }
 
+        public void ShowRepair(HullRepair service)
+        {
+            repair = service;
+            repairAmount = 0f;
+            shownFor = 0f;
+            titleText.text = "선체 수리";
+            ledgerLabelText.text = "선체\n소지금\n수리량\n수리비";
+            bodyText.text = string.Empty;
+            hintText.text = "← → 수리량   End 최대   Enter 수리   Esc 건너뛰기";
+            RefreshRepair();
+            panelRoot.SetActive(true);
+        }
+
+        public void AdvanceRepair(float deltaTime, int change, bool maximum, bool confirm, bool skip)
+        {
+            if (!IsRepairShowing)
+            {
+                return;
+            }
+
+            shownFor += deltaTime;
+            if (shownFor < inputDelay)
+            {
+                return;
+            }
+
+            if (skip)
+            {
+                Hide();
+                return;
+            }
+
+            float requested = maximum ? float.MaxValue : Mathf.Max(0f, repairAmount + change);
+            repairAmount = repair.QuotePort(requested).Amount;
+            if (confirm && repair.TryPortRepair(repairAmount))
+            {
+                Hide();
+                return;
+            }
+
+            RefreshRepair();
+        }
+
+        private void RefreshRepair()
+        {
+            HullRepair.Quote quote = repair.QuotePort(repairAmount);
+            var helm = repair.Helm;
+            ledgerAmountText.text = $"{helm.HullIntegrity:0.##} / {helm.maxHullIntegrity:0.##}\n" +
+                                    $"{ContractLedger.FormatBalance(repair.Balance)}\n" +
+                                    $"{quote.Amount:0.##}\n{ContractLedger.FormatBalance(quote.Cost)}";
+        }
+
         public void Hide()
         {
             IsShowing = false;
+            repair = null;
 
             if (panelRoot != null)
             {

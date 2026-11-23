@@ -40,6 +40,17 @@ namespace ProjectCargo.Combat
         [Tooltip("계약 뽑기 난수의 씨앗. 검증이 고정해 같은 목록을 재현한다")]
         public int drawSeed = 20260824;
 
+        [Header("응급 수리")]
+        public float emergencyRepairPriceMultiplier = 2f;
+        public float emergencyRepairAmount = 10f;
+        public int emergencyRepairLimit = 1;
+
+        private HullRepair repair;
+        public HullRepair Repair => repair ??= new HullRepair(this);
+
+        private PortMarker resumedPort;
+        private bool offeredPortRepair;
+
         /// <summary>지금 몇 번째 계약인지. 1부터 센다.</summary>
         public int ContractNumber { get; private set; } = 1;
 
@@ -61,8 +72,8 @@ namespace ProjectCargo.Combat
             }
 
             ContractNumber = funds.SettledContracts;
+            resumedPort = port;
             ship.WaitForContractAt(port);
-            OpenPort(port, null);
         }
 
         private void Update()
@@ -157,11 +168,7 @@ namespace ProjectCargo.Combat
 
             if (ship != null && ship.IsAwaitingDeparture)
             {
-                if (selectPanel?.Chosen != null)
-                {
-                    BeginNextContract();
-                }
-
+                AdvancePort(resumedPort, null);
                 return;
             }
 
@@ -183,15 +190,36 @@ namespace ProjectCargo.Combat
                 return;
             }
 
-            if (!selectPanel.IsShowing && selectPanel.Chosen == null)
+            AdvancePort(contract?.current?.destination, contract?.current);
+        }
+
+        private void AdvancePort(PortMarker port, Contract previous)
+        {
+            if (port == null || (panel != null && panel.IsRepairShowing)
+                || (Application.isPlaying && ship.IsAwaitingDeparture && Repair.Helm == null))
             {
-                OpenPort();
                 return;
             }
 
             if (selectPanel.Chosen != null)
             {
                 BeginNextContract();
+                return;
+            }
+
+            bool repairRequested = selectPanel.TakeRepairRequest();
+            if ((!offeredPortRepair || repairRequested) && panel != null && Repair.CanOfferPortRepair)
+            {
+                offeredPortRepair = true;
+                selectPanel.Hide();
+                panel.ShowRepair(Repair);
+                return;
+            }
+
+            offeredPortRepair = true;
+            if (!selectPanel.IsShowing)
+            {
+                OpenPort(port, previous);
             }
         }
 
@@ -213,6 +241,7 @@ namespace ProjectCargo.Combat
 
         private void OpenPort(PortMarker port, Contract previous)
         {
+            selectPanel.Repair = Repair;
             selectPanel.Show(port, previous, new System.Random(drawSeed + ContractNumber));
         }
 
@@ -243,6 +272,8 @@ namespace ProjectCargo.Combat
         public void BeginNextContract()
         {
             IsSettled = false;
+            offeredPortRepair = false;
+            resumedPort = null;
             ContractNumber++;
 
             // 새 계약은 항해 상태에서 시작해야 한다. 마지막 조우가 정박과 같은 프레임에 열리면
