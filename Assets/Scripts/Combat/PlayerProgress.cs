@@ -13,5 +13,6 @@ namespace ProjectCargo.Combat
         public float balance;
         public int settledContracts;
         public int debtRepairUses;
+        public string lastDockedPort;
     }
 }

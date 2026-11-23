@@ -58,15 +58,6 @@ namespace ProjectCargo.Combat
         /// <b>전투 밖(항해 중)</b>에서 이 값을 깎는데, 거기엔 파손 판정 자체가 없다 — 선체가 0이어도
         /// 배는 그대로 간다.
         ///
-        /// 더구나 <c>ContractFlow.BeginNextContract</c> 가 계약마다 <b>조건 없이</b>
-        /// <c>helm.RestoreHull()</c> 을 부른다 — 수리비를 실제로 냈는지와 무관하게 다음 계약은 항상
-        /// 선체 100에서 시작한다(<c>PlayerFunds.cs</c> 주석대로 게임 오버가 없다). 그러니 수리비는
-        /// 순수하게 경제적 압박(순수익 감소·빚)이고, 선체 0은 아무것도 막는 하드 제약이 아니다.
-        ///
-        /// 폭풍 하나(현재 최악 쌍 기준 손상 20.1/100)로는 계약당 최대 1회뿐인 폭풍 정원 안에서
-        /// 0에 닿을 길이 없다 — 지금 설계에서는 이 값이 화면(HullIndicator)에 뜨는 것 말고는
-        /// 조용히 아무 일도 안 한다.
-        ///
         /// 진짜 물음은 5-4가 아니다 — "선체가 아무 일도 안 하는데 왜 선체인가"(전투 중 파손과 항해 중
         /// 손상을 하나로 잇거나, 항해 중 손상에도 뜻을 줄지)는 5-6(실패와 회복) 항목이다. 5-4는 그
         /// 앞에서 수리비($260/손상, ContractLedger.cs)만 값으로 정하고 멈췄다.
@@ -212,7 +203,7 @@ namespace ProjectCargo.Combat
             }
         }
 
-        /// <summary>다음 계약 출항 시 적용하는 전량 복구.</summary>
+        /// <summary>선체를 최대 내구도로 채운다. 초기 선체와 검사 설정에서 쓴다.</summary>
         public void RestoreHull()
         {
             progress.hullIntegrity = maxHullIntegrity;

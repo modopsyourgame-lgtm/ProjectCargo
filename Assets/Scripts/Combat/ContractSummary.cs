@@ -168,7 +168,7 @@ namespace ProjectCargo.Combat
         /// <summary>한 스텝 진행한다. 재생 없이 계약 한 판을 돌릴 수 있게 Update와 분리했다.</summary>
         public void Advance(float deltaTime)
         {
-            if (IsFinished || ship == null)
+            if (IsFinished || ship == null || ship.IsAwaitingDeparture)
             {
                 return;
             }

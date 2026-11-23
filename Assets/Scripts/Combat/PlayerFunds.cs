@@ -35,6 +35,8 @@ namespace ProjectCargo.Combat
 
         public int DebtRepairUses => progress.debtRepairUses;
 
+        internal string LastDockedPort => progress.lastDockedPort;
+
         private PlayerProgress progress = new PlayerProgress();
         private string savePath;
         private bool startNewGame;
@@ -93,6 +95,14 @@ namespace ProjectCargo.Combat
             }
         }
 
+        internal void RecordDockedPort(string portName)
+        {
+            if (!string.IsNullOrEmpty(portName))
+            {
+                progress.lastDockedPort = portName;
+            }
+        }
+
         internal void SaveProgress()
         {
             if (savePath == null || progress.hullIntegrity < 0f)
@@ -128,6 +138,7 @@ namespace ProjectCargo.Combat
             LastNet = 0f;
             progress.settledContracts = 0;
             progress.debtRepairUses = 0;
+            progress.lastDockedPort = null;
         }
 
         /// <summary>계약 하나를 정산한다. 적자면 그만큼 깎인다.</summary>

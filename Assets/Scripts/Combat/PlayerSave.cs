@@ -6,7 +6,8 @@ namespace ProjectCargo.Combat
 {
     internal static class PlayerSave
     {
-        private const int Version = 1;
+        private const int Version = 2;
+        private const int VersionWithoutPort = 1;
         internal const string NewGameArgument = "-projectcargo-new-game";
 
         internal static string PathFor(string directory) => Path.Combine(directory, "player-save.json");
@@ -14,7 +15,7 @@ namespace ProjectCargo.Combat
         internal static PlayerProgress Load(string path)
         {
             PlayerProgress progress = JsonUtility.FromJson<PlayerProgress>(File.ReadAllText(path));
-            if (progress == null || progress.version != Version
+            if (progress == null || (progress.version != Version && progress.version != VersionWithoutPort)
                 || !IsFinite(progress.hullIntegrity) || progress.hullIntegrity < 0f
                 || !IsFinite(progress.balance) || progress.settledContracts < 0 || progress.debtRepairUses < 0)
             {

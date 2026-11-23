@@ -46,6 +46,9 @@ namespace ProjectCargo.Voyage
         /// <summary>도착해서 정박했는지 여부.</summary>
         public bool IsDocked { get; private set; }
 
+        /// <summary>저장된 항구에서 새 계약을 고르기 전에는 항해와 정산을 시작하지 않는다.</summary>
+        internal bool IsAwaitingDeparture { get; private set; }
+
         /// <summary>전투 중에는 항해가 멈춘다. 멈춘 동안에는 경과 시간도 쌓이지 않는다.</summary>
         public bool IsPaused { get; set; }
 
@@ -212,7 +215,18 @@ namespace ProjectCargo.Voyage
 
         private void Start()
         {
-            ResetToStart();
+            if (!IsAwaitingDeparture)
+            {
+                ResetToStart();
+            }
+        }
+
+        internal void WaitForContractAt(PortMarker port)
+        {
+            IsAwaitingDeparture = true;
+            IsDocked = true;
+            Vector3 position = port.Position;
+            Place(position.x, position.z);
         }
 
         private void Update()
@@ -225,6 +239,7 @@ namespace ProjectCargo.Voyage
         {
             exactTraveled = 0.0;
             exactSailed = 0.0;
+            IsAwaitingDeparture = false;
             IsDocked = false;
             IsPaused = false;
             IsManual = false;

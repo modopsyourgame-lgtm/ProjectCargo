@@ -46,6 +46,25 @@ namespace ProjectCargo.Combat
         /// <summary>이번 계약을 이미 정산했는지.</summary>
         public bool IsSettled { get; private set; }
 
+        private void Start()
+        {
+            string lastPort = funds != null ? funds.LastDockedPort : null;
+            if (ship == null || string.IsNullOrEmpty(lastPort))
+            {
+                return;
+            }
+
+            PortMarker port = selectPanel?.board?.ports?.Find(lastPort);
+            if (port == null)
+            {
+                return;
+            }
+
+            ContractNumber = funds.SettledContracts;
+            ship.WaitForContractAt(port);
+            OpenPort(port, null);
+        }
+
         private void Update()
         {
             Advance();
@@ -136,6 +155,16 @@ namespace ProjectCargo.Combat
                 return;
             }
 
+            if (ship != null && ship.IsAwaitingDeparture)
+            {
+                if (selectPanel?.Chosen != null)
+                {
+                    BeginNextContract();
+                }
+
+                return;
+            }
+
             if (summary.IsFinished)
             {
                 EnsureSettled();
@@ -179,8 +208,12 @@ namespace ProjectCargo.Combat
                 return;
             }
 
-            PortMarker here = contract.current.destination;
-            selectPanel.Show(here, contract.current, new System.Random(drawSeed + ContractNumber));
+            OpenPort(contract.current.destination, contract.current);
+        }
+
+        private void OpenPort(PortMarker port, Contract previous)
+        {
+            selectPanel.Show(port, previous, new System.Random(drawSeed + ContractNumber));
         }
 
         /// <summary>
@@ -191,13 +224,18 @@ namespace ProjectCargo.Combat
         /// </summary>
         public void EnsureSettled()
         {
-            if (IsSettled)
+            if (IsSettled || (ship != null && ship.IsAwaitingDeparture))
             {
                 return;
             }
 
             IsSettled = true;
             funds.Settle(ledger != null ? ledger.Net : 0f);
+            if (ship != null && ship.IsDocked)
+            {
+                funds.RecordDockedPort(route?.destination?.portName);
+            }
+
             funds.SaveProgress();
         }
 
@@ -233,9 +271,6 @@ namespace ProjectCargo.Combat
 
             // 항로를 뒤집은 뒤에 배를 놓아야 한다. 출발 방향을 항로에서 읽기 때문이다.
             ship?.ResetToStart();
-
-            // 현재의 계약 사이 전량 복구 규칙. 집계 리셋과 분리한다.
-            summary?.helm?.RestoreHull();
             summary?.ResetContract();
             scheduler?.ResetTriggers();
             stormTrigger?.ResetTrigger();
