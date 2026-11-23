@@ -1,3 +1,5 @@
+using System;
+using System.IO;
 using UnityEngine;
 
 namespace ProjectCargo.Combat
@@ -20,7 +22,7 @@ namespace ProjectCargo.Combat
         public float startingFunds = 50000f;
 
         /// <summary>지금 소지금.</summary>
-        public float Balance { get; private set; }
+        public float Balance => progress.balance;
 
         /// <summary>직전 정산 전의 소지금. 결과 화면이 "이전 → 새"를 보여줄 때 쓴다.</summary>
         public float PreviousBalance { get; private set; }
@@ -29,7 +31,13 @@ namespace ProjectCargo.Combat
         public float LastNet { get; private set; }
 
         /// <summary>지금까지 정산한 계약 수.</summary>
-        public int SettledContracts { get; private set; }
+        public int SettledContracts => progress.settledContracts;
+
+        public int DebtRepairUses => progress.debtRepairUses;
+
+        private PlayerProgress progress = new PlayerProgress();
+        private string savePath;
+        private bool startNewGame;
 
         /// <summary>
         /// 빚 상태인지. 소지금이 0 아래로 내려간 것.
@@ -45,15 +53,81 @@ namespace ProjectCargo.Combat
         private void Awake()
         {
             ResetFunds();
+
+            // 에디터 재생 검증과 배치 검사는 실제 게임의 저장을 읽거나 바꾸지 않는다.
+            if (Application.isEditor)
+            {
+                return;
+            }
+
+            savePath = PlayerSave.PathFor(Application.persistentDataPath);
+            startNewGame = Array.IndexOf(Environment.GetCommandLineArgs(), PlayerSave.NewGameArgument) >= 0;
+            if (startNewGame)
+            {
+                return;
+            }
+
+            try
+            {
+                progress = PlayerSave.Load(savePath);
+                PreviousBalance = Balance;
+            }
+            catch (FileNotFoundException) { }
+            catch (DirectoryNotFoundException) { }
+            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException
+                                               || exception is InvalidDataException || exception is ArgumentException)
+            {
+                // 읽지 못한 파일은 명시적인 새 게임 전까지 보존한다.
+                Debug.LogWarning($"[저장] 플레이어 저장을 읽을 수 없다: {exception.Message}");
+                savePath = null;
+            }
         }
 
-        /// <summary>시작 자금으로 되돌린다.</summary>
+        internal void BindHull(CombatShipController helm)
+        {
+            helm.BindProgress(progress);
+            if (startNewGame)
+            {
+                startNewGame = false;
+                SaveProgress();
+            }
+        }
+
+        internal void SaveProgress()
+        {
+            if (savePath == null || progress.hullIntegrity < 0f)
+            {
+                return;
+            }
+
+            try
+            {
+                PlayerSave.Write(savePath, progress);
+            }
+            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
+            {
+                Debug.LogWarning($"[저장] 플레이어 저장을 쓸 수 없다: {exception.Message}");
+            }
+        }
+
+        private void OnApplicationQuit() => SaveProgress();
+
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused)
+            {
+                SaveProgress();
+            }
+        }
+
+        /// <summary>검증과 새 게임 초기화에서 소지금 기록을 시작값으로 되돌린다.</summary>
         public void ResetFunds()
         {
-            Balance = startingFunds;
+            progress.balance = startingFunds;
             PreviousBalance = startingFunds;
             LastNet = 0f;
-            SettledContracts = 0;
+            progress.settledContracts = 0;
+            progress.debtRepairUses = 0;
         }
 
         /// <summary>계약 하나를 정산한다. 적자면 그만큼 깎인다.</summary>
@@ -61,8 +135,8 @@ namespace ProjectCargo.Combat
         {
             PreviousBalance = Balance;
             LastNet = net;
-            Balance += net;
-            SettledContracts++;
+            progress.balance += net;
+            progress.settledContracts++;
 
             Debug.Log($"[소지금] 계약 #{SettledContracts} 정산 — " +
                       $"이전 {ContractLedger.FormatBalance(PreviousBalance)} / " +

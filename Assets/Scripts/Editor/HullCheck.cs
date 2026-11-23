@@ -27,9 +27,10 @@ namespace ProjectCargo.VoyageEditor
 
             var summary = Object.FindFirstObjectByType<ContractSummary>();
             var ledger = Object.FindFirstObjectByType<ContractLedger>();
+            var flow = Object.FindFirstObjectByType<ContractFlow>();
             var stage = Object.FindFirstObjectByType<SeaStage>(FindObjectsInactive.Include);
 
-            if (summary == null || ledger == null || stage == null || stage.helm == null)
+            if (summary == null || ledger == null || flow == null || stage == null || stage.helm == null)
             {
                 Debug.LogError("[선체검증] 컴포넌트를 찾지 못했다.");
                 return;
@@ -40,13 +41,14 @@ namespace ProjectCargo.VoyageEditor
 
             CheckSurvivesCombat(summary, helm, stage);
             CheckLedger(summary, ledger, helm, stage);
-            CheckBreach(summary, helm, stage);
+            CheckBreach(flow, helm, stage);
         }
 
         /// <summary>전투를 두 번 치러도 손상이 지워지지 않아야 한다.</summary>
         private static void CheckSurvivesCombat(
             ContractSummary summary, CombatShipController helm, SeaStage stage)
         {
+            helm.RestoreHull();
             summary.ResetContract();
             float start = helm.HullIntegrity;
 
@@ -91,6 +93,7 @@ namespace ProjectCargo.VoyageEditor
                 Mathf.Abs(ledger.Repair - expected) < 0.01f && ledger.Repair > 0f);
 
             // 전투 밖에서 입은 손상은 따로 셈해 둔다. 폭풍이 여기로 들어온다.
+            helm.RestoreHull();
             summary.ResetContract();
             helm.TakeHullDamage(8f);
             summary.Advance(0.1f);
@@ -103,9 +106,10 @@ namespace ProjectCargo.VoyageEditor
 
         /// <summary>선체가 0이 되면 이미 있는 파손 경로를 탄다.</summary>
         private static void CheckBreach(
-            ContractSummary summary, CombatShipController helm, SeaStage stage)
+            ContractFlow flow, CombatShipController helm, SeaStage stage)
         {
-            summary.ResetContract();
+            helm.RestoreHull();
+            flow.summary.ResetContract();
             stage.BeginCombat();
             helm.ResetToCruise();
 
@@ -121,7 +125,7 @@ namespace ProjectCargo.VoyageEditor
                 resolution.HullBreached && resolution.IsFinished);
 
             stage.EndCombat();
-            summary.ResetContract();
+            flow.BeginNextContract();
 
             Verdict.Say(Tag,
                 $"계약 재시작 — 선체 {helm.HullIntegrity:F0} (기대 100)",

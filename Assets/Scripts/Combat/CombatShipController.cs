@@ -58,7 +58,7 @@ namespace ProjectCargo.Combat
         /// <b>전투 밖(항해 중)</b>에서 이 값을 깎는데, 거기엔 파손 판정 자체가 없다 — 선체가 0이어도
         /// 배는 그대로 간다.
         ///
-        /// 더구나 <c>ContractSummary.ResetContract</c> 가 계약마다 <b>조건 없이</b>
+        /// 더구나 <c>ContractFlow.BeginNextContract</c> 가 계약마다 <b>조건 없이</b>
         /// <c>helm.RestoreHull()</c> 을 부른다 — 수리비를 실제로 냈는지와 무관하게 다음 계약은 항상
         /// 선체 100에서 시작한다(<c>PlayerFunds.cs</c> 주석대로 게임 오버가 없다). 그러니 수리비는
         /// 순수하게 경제적 압박(순수익 감소·빚)이고, 선체 0은 아무것도 막는 하드 제약이 아니다.
@@ -71,12 +71,15 @@ namespace ProjectCargo.Combat
         /// 손상을 하나로 잇거나, 항해 중 손상에도 뜻을 줄지)는 5-6(실패와 회복) 항목이다. 5-4는 그
         /// 앞에서 수리비($260/손상, ContractLedger.cs)만 값으로 정하고 멈췄다.
         /// </summary>
-        public float HullIntegrity { get; private set; }
+        public float HullIntegrity => Mathf.Max(0f, progress.hullIntegrity);
+
+        // 무대를 단독으로 열면 자체 상태를 쓰고, 항해 씬을 연결하면 플레이어 상태를 직접 쓴다.
+        private PlayerProgress progress = new PlayerProgress();
 
         /// <summary>선체를 깎는다. 0에서 멈추고, 그 판정은 CombatResolution이 맡는다.</summary>
         public void TakeHullDamage(float amount)
         {
-            HullIntegrity = Mathf.Max(0f, HullIntegrity - amount);
+            progress.hullIntegrity = Mathf.Max(0f, HullIntegrity - amount);
         }
 
         /// <summary>현재 속도 (m/s).</summary>
@@ -123,7 +126,7 @@ namespace ProjectCargo.Combat
 
         private void Start()
         {
-            RestoreHull();
+            InitializeHull();
             ResetToCruise();
         }
 
@@ -195,10 +198,24 @@ namespace ProjectCargo.Combat
             CurrentSpeed = Mathf.Clamp(speed, 0f, maxSpeed);
         }
 
-        /// <summary>선체를 새것으로 되돌린다. 계약이 시작될 때만 부른다.</summary>
+        internal void BindProgress(PlayerProgress playerProgress)
+        {
+            progress = playerProgress;
+            InitializeHull();
+        }
+
+        private void InitializeHull()
+        {
+            if (progress.hullIntegrity < 0f)
+            {
+                RestoreHull();
+            }
+        }
+
+        /// <summary>다음 계약 출항 시 적용하는 전량 복구.</summary>
         public void RestoreHull()
         {
-            HullIntegrity = maxHullIntegrity;
+            progress.hullIntegrity = maxHullIntegrity;
         }
 
         /// <summary>

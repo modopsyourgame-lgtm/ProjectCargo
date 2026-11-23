@@ -198,6 +198,7 @@ namespace ProjectCargo.Combat
 
             IsSettled = true;
             funds.Settle(ledger != null ? ledger.Net : 0f);
+            funds.SaveProgress();
         }
 
         /// <summary>다음 계약을 연다. 항로를 뒤집고 이번 판의 기록을 전부 지운다.</summary>
@@ -232,11 +233,15 @@ namespace ProjectCargo.Combat
 
             // 항로를 뒤집은 뒤에 배를 놓아야 한다. 출발 방향을 항로에서 읽기 때문이다.
             ship?.ResetToStart();
+
+            // 현재의 계약 사이 전량 복구 규칙. 집계 리셋과 분리한다.
+            summary?.helm?.RestoreHull();
             summary?.ResetContract();
             scheduler?.ResetTriggers();
             stormTrigger?.ResetTrigger();
             panel?.ResetPanel();
             timeAccelerator?.SelectStep(0);
+            funds?.SaveProgress();
 
             Debug.Log($"[계약] #{ContractNumber} 시작 — " +
                       $"{(contract != null ? contract.Label : "?")} / " +

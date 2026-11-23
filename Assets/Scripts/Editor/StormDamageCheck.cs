@@ -560,6 +560,7 @@ namespace ProjectCargo.VoyageEditor
             // 폭풍 한 번을 세션으로 시작해 끝까지(또는 접을 때까지) 돌린다.
             void Storm(bool abort, params Redraw[] redraws)
             {
+                stage.helm.RestoreHull();
                 summary.ResetContract();
                 stage.helm.ResetToCruise();
                 ship.ResetToStart();

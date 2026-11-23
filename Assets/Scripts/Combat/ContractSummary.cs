@@ -116,16 +116,13 @@ namespace ProjectCargo.Combat
             pending = null;
             combatClock = 0f;
 
-            // 계약이 시작될 때만 선체를 새것으로 돌린다.
-            if (helm != null)
-            {
-                helm.RestoreHull();
-                lastHullIntegrity = helm.HullIntegrity;
-            }
-            else
-            {
-                lastHullIntegrity = -1f;
-            }
+            lastHullIntegrity = helm != null ? helm.HullIntegrity : -1f;
+        }
+
+        internal void BindHelm(CombatShipController controller)
+        {
+            helm = controller;
+            lastHullIntegrity = helm != null ? helm.HullIntegrity : -1f;
         }
 
         /// <summary>
