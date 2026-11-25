@@ -4,24 +4,22 @@ using UnityEngine;
 
 namespace ProjectCargo.Combat
 {
-    /// <summary>
-    /// 소지금. 계약이 끝날 때마다 순수익이 여기 쌓인다.
-    ///
-    /// 계약 한 판의 순수익만으로는 잘했는지 못했는지가 그 판 안에서 끝난다.
-    /// 판을 이어야 "지난 계약을 망쳐서 이번엔 무리할 수 없다"가 생기고,
-    /// 그때부터 항로를 그리는 선택에 무게가 붙는다.
-    ///
-    /// 게임 오버는 없다. 끝이 없는 진행형이라 막다른 길도 없어야 한다 —
-    /// 소지금이 0 아래로 내려가면 빚 상태가 되고, 그동안에는 안전한 일감만 남는다.
-    /// 플레이어를 멈춰 세우는 게 아니라 스스로 회복할 길을 남기는 쪽이다.
-    /// 실제 제한(저위험 계약만 제시)은 계약 목록이 생기는 5-2에서 붙는다.
-    /// </summary>
+    /// <summary>지출 가능한 소지금, 빚, 계약을 넘어 유지되는 항해 날짜를 관리한다.</summary>
     public class PlayerFunds : MonoBehaviour
     {
         [Tooltip("시작 자금. 계약 하나 순수익이 무개입 $12,306 / 완벽 방어 $60,052이라 그 중간쯤이다")]
         public float startingFunds = 50000f;
 
-        /// <summary>지금 소지금.</summary>
+        [Header("파산과 월별 이자")]
+        [Min(0f)] public float bankruptcyLoan;
+        [Min(0f)] public float monthlyInterestRate;
+        [Min(0f)] public float voyageSecondsPerGameDay;
+        [Min(0)] public int debtRepairWindowContracts;
+        [Min(0)] public int debtRepairsPerWindow;
+
+        internal static readonly int LastCalendarDay = (int)(DateTime.MaxValue.Ticks / TimeSpan.TicksPerDay);
+
+        /// <summary>지출 가능한 소지금.</summary>
         public float Balance => progress.balance;
 
         /// <summary>직전 정산 전의 소지금. 결과 화면이 "이전 → 새"를 보여줄 때 쓴다.</summary>
@@ -42,16 +40,13 @@ namespace ProjectCargo.Combat
         private string savePath;
         private bool startNewGame;
 
-        /// <summary>
-        /// 빚 상태인지. 소지금이 0 아래로 내려간 것.
-        ///
-        /// 여기서는 값과 표시만 든다. 이 값이 무엇을 막을지는 5-2의 몫이다 —
-        /// 지금 계약이 하나뿐이라 "저위험 계약만 제시"를 만들 수가 없다.
-        /// </summary>
-        public bool InDebt => Balance < 0f;
+        public bool InDebt => Debt > 0f;
+        public float Debt => progress.debt;
+        public float MaxRepayment => Mathf.Min(Balance, Debt);
+        public DateTime GameDate => DateTime.MinValue.AddDays(Math.Floor(progress.calendarDays));
 
-        /// <summary>빚의 크기. 빚이 아니면 0.</summary>
-        public float Debt => Mathf.Max(0f, -Balance);
+        internal bool CanRepairOnCredit => InDebt && debtRepairWindowContracts > 0
+                                             && progress.debtRepairUses < debtRepairsPerWindow;
 
         private void Awake()
         {
@@ -88,12 +83,38 @@ namespace ProjectCargo.Combat
 
         internal void BindHull(CombatShipController helm)
         {
-            helm.BindProgress(progress);
-            if (startNewGame)
+            helm.BindProgress(progress, RecordBankruptcy);
+            bool appliedPendingBankruptcy = ApplyPendingBankruptcies();
+            if (startNewGame || appliedPendingBankruptcy)
             {
                 startNewGame = false;
                 SaveProgress();
             }
+        }
+
+        private void RecordBankruptcy()
+        {
+            progress.pendingBankruptcies++;
+            ApplyPendingBankruptcies();
+            SaveProgress();
+        }
+
+        private bool ApplyPendingBankruptcies()
+        {
+            if (progress.pendingBankruptcies == 0 || !float.IsFinite(bankruptcyLoan) || bankruptcyLoan <= 0f)
+            {
+                return false;
+            }
+
+            float debt = Debt + bankruptcyLoan * progress.pendingBankruptcies;
+            if (!float.IsFinite(debt))
+            {
+                return false;
+            }
+
+            progress.debt = debt;
+            progress.pendingBankruptcies = 0;
+            return true;
         }
 
         internal void RecordDockedPort(string portName)
@@ -135,8 +156,11 @@ namespace ProjectCargo.Combat
         /// <summary>검증과 새 게임 초기화에서 소지금 기록을 시작값으로 되돌린다.</summary>
         public void ResetFunds()
         {
-            progress.balance = startingFunds;
-            PreviousBalance = startingFunds;
+            progress.balance = Mathf.Max(0f, startingFunds);
+            progress.debt = 0f;
+            progress.calendarDays = 0d;
+            progress.pendingBankruptcies = 0;
+            PreviousBalance = Balance;
             LastNet = 0f;
             progress.settledContracts = 0;
             progress.debtRepairUses = 0;
@@ -144,31 +168,108 @@ namespace ProjectCargo.Combat
             progress.lastDockedPort = null;
         }
 
-        internal bool TryRepairHull(CombatShipController helm, float amount, float cost, bool emergency)
+        internal bool TryRepairHull(CombatShipController helm, float amount, float cost, bool emergency, bool onCredit)
         {
-            if (!helm.UsesProgress(progress) || !float.IsFinite(cost) || cost <= 0f || cost > Balance)
+            if (!helm.UsesProgress(progress) || !float.IsFinite(cost) || cost <= 0f
+                || !float.IsFinite(amount) || amount <= 0f)
             {
                 return false;
             }
 
-            progress.balance -= cost;
-            progress.hullIntegrity = Mathf.Min(helm.maxHullIntegrity, progress.hullIntegrity + amount);
-            if (emergency)
+            float repairedHull = Mathf.Min(helm.maxHullIntegrity, progress.hullIntegrity + amount);
+            if (repairedHull <= progress.hullIntegrity)
             {
-                progress.emergencyRepairUses++;
+                return false;
             }
 
+            if (onCredit)
+            {
+                float newDebt = Debt + cost;
+                if (emergency || !CanRepairOnCredit || !float.IsFinite(newDebt) || newDebt <= Debt)
+                {
+                    return false;
+                }
+
+                progress.debt = newDebt;
+                progress.debtRepairUses++;
+            }
+            else
+            {
+                if (cost > Balance)
+                {
+                    return false;
+                }
+
+                progress.balance -= cost;
+                if (emergency)
+                {
+                    progress.emergencyRepairUses++;
+                }
+            }
+
+            progress.hullIntegrity = repairedHull;
             SaveProgress();
             return true;
         }
 
-        /// <summary>계약 하나를 정산한다. 적자면 그만큼 깎인다.</summary>
+        public bool TryRepayDebt(float amount)
+        {
+            if (!float.IsFinite(amount) || amount <= 0f || amount > MaxRepayment
+                || Debt - amount >= Debt)
+            {
+                return false;
+            }
+
+            progress.balance -= amount;
+            progress.debt -= amount;
+            SaveProgress();
+            return true;
+        }
+
+        public void AdvanceCalendar(float voyageSeconds)
+        {
+            if (!float.IsFinite(voyageSeconds) || voyageSeconds <= 0f
+                || !float.IsFinite(voyageSecondsPerGameDay) || voyageSecondsPerGameDay <= 0f)
+            {
+                return;
+            }
+
+            DateTime previous = GameDate;
+            progress.calendarDays = Math.Min(LastCalendarDay,
+                progress.calendarDays + (double)voyageSeconds / voyageSecondsPerGameDay);
+            DateTime current = GameDate;
+            int elapsedMonths = (current.Year - previous.Year) * 12 + current.Month - previous.Month;
+            if (elapsedMonths == 0)
+            {
+                return;
+            }
+
+            if (InDebt && float.IsFinite(monthlyInterestRate) && monthlyInterestRate > 0f)
+            {
+                double compounded = Debt * Math.Pow(1d + monthlyInterestRate, elapsedMonths);
+                progress.debt = (float)Math.Min(float.MaxValue, compounded);
+            }
+
+            SaveProgress();
+        }
+
+        /// <summary>계약 하나를 정산한다. 적자가 소지금을 넘으면 부족분을 빚에 더한다.</summary>
         public void Settle(float net)
         {
             PreviousBalance = Balance;
             LastNet = net;
-            progress.balance += net;
+            float resultingBalance = Balance + net;
+            progress.balance = Mathf.Max(0f, resultingBalance);
+            if (resultingBalance < 0f)
+            {
+                progress.debt += -resultingBalance;
+            }
+
             progress.settledContracts++;
+            if (debtRepairWindowContracts > 0 && SettledContracts % debtRepairWindowContracts == 0)
+            {
+                progress.debtRepairUses = 0;
+            }
 
             Debug.Log($"[소지금] 계약 #{SettledContracts} 정산 — " +
                       $"이전 {ContractLedger.FormatBalance(PreviousBalance)} / " +

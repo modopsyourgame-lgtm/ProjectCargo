@@ -47,7 +47,7 @@ namespace ProjectCargo.Voyage
         /// <summary>
         /// 소지금 줄.
         ///
-        /// 항해 중에는 값이 바뀌지 않지만 판단에 쓰인다 — 지도에서 경유점을 끌면 하단에
+        /// 지도에서 경유점을 끌면 하단에
         /// "추가 비용 -$8,044"가 뜨는데, 그걸 감당할 수 있는지 알려면 잔액이 같은 화면에 있어야 한다.
         /// 결과 화면에서 본 숫자를 외우고 있으라고 할 수는 없다.
         ///
@@ -77,8 +77,16 @@ namespace ProjectCargo.Voyage
         }
 
         /// <summary>소지금 줄의 문자열. 검증 코드가 같은 것을 읽는다.</summary>
-        public string BuildFunds() =>
-            funds == null ? string.Empty : $"소지금   {ContractLedger.FormatBalance(funds.Balance)}";
+        public string BuildFunds()
+        {
+            if (funds == null)
+            {
+                return string.Empty;
+            }
+
+            string cash = $"소지금   {ContractLedger.FormatBalance(funds.Balance)}";
+            return funds.InDebt ? $"{cash} / 빚 {ContractLedger.FormatBalance(funds.Debt)}" : cash;
+        }
 
         /// <summary>HUD 본문 문자열. 서식이 깨지지 않았는지 검증 코드에서 직접 확인한다.</summary>
         public string BuildBody()

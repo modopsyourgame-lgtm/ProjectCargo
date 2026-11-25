@@ -75,8 +75,13 @@ namespace ProjectCargo.Combat
         private float shownFor;
         private HullRepair repair;
         private float repairAmount;
+        private bool repairOnCredit;
+        private PlayerFunds repaymentFunds;
+        private int repaymentSteps;
+        private const int FullRepaymentSteps = 10;
 
         public bool IsRepairShowing => repair != null;
+        public bool IsRepaymentShowing => repaymentFunds != null;
 
         private void Start()
         {
@@ -85,13 +90,24 @@ namespace ProjectCargo.Combat
 
         private void Update()
         {
-            if (IsRepairShowing)
+            if (IsRepairShowing || IsRepaymentShowing)
             {
                 Keyboard keyboard = Keyboard.current;
                 int change = (keyboard?.rightArrowKey.wasPressedThisFrame == true ? 1 : 0)
                              - (keyboard?.leftArrowKey.wasPressedThisFrame == true ? 1 : 0);
-                AdvanceRepair(Time.unscaledDeltaTime, change, keyboard?.endKey.wasPressedThisFrame == true,
-                              keyboard?.enterKey.wasPressedThisFrame == true, keyboard?.escapeKey.wasPressedThisFrame == true);
+                bool maximum = keyboard?.endKey.wasPressedThisFrame == true;
+                bool confirm = keyboard?.enterKey.wasPressedThisFrame == true;
+                bool skip = keyboard?.escapeKey.wasPressedThisFrame == true;
+                if (IsRepaymentShowing)
+                {
+                    AdvanceRepayment(Time.unscaledDeltaTime, change, maximum, confirm, skip);
+                }
+                else
+                {
+                    AdvanceRepair(Time.unscaledDeltaTime, change, maximum, confirm, skip,
+                                  keyboard?.tabKey.wasPressedThisFrame == true);
+                }
+
                 return;
             }
 
@@ -101,7 +117,7 @@ namespace ProjectCargo.Combat
         /// <summary>한 스텝 진행한다. 재생 없이도 상태를 확인할 수 있게 Update와 분리했다.</summary>
         public void Advance(float deltaTime, bool dismissPressed)
         {
-            if (summary == null || IsRepairShowing)
+            if (summary == null || IsRepairShowing || IsRepaymentShowing)
             {
                 return;
             }
@@ -171,16 +187,16 @@ namespace ProjectCargo.Combat
         {
             repair = service;
             repairAmount = 0f;
+            repairOnCredit = false;
             shownFor = 0f;
             titleText.text = "선체 수리";
-            ledgerLabelText.text = "선체\n소지금\n수리량\n수리비";
             bodyText.text = string.Empty;
-            hintText.text = "← → 수리량   End 최대   Enter 수리   Esc 건너뛰기";
             RefreshRepair();
             panelRoot.SetActive(true);
         }
 
-        public void AdvanceRepair(float deltaTime, int change, bool maximum, bool confirm, bool skip)
+        public void AdvanceRepair(float deltaTime, int change, bool maximum, bool confirm, bool skip,
+                                  bool toggleCredit = false)
         {
             if (!IsRepairShowing)
             {
@@ -199,9 +215,14 @@ namespace ProjectCargo.Combat
                 return;
             }
 
+            if (toggleCredit && repair.CanOfferCreditRepair)
+            {
+                repairOnCredit = !repairOnCredit;
+            }
+
             float requested = maximum ? float.MaxValue : Mathf.Max(0f, repairAmount + change);
-            repairAmount = repair.QuotePort(requested).Amount;
-            if (confirm && repair.TryPortRepair(repairAmount))
+            repairAmount = repair.QuotePort(requested, repairOnCredit).Amount;
+            if (confirm && repair.TryPortRepair(repairAmount, repairOnCredit))
             {
                 Hide();
                 return;
@@ -212,17 +233,66 @@ namespace ProjectCargo.Combat
 
         private void RefreshRepair()
         {
-            HullRepair.Quote quote = repair.QuotePort(repairAmount);
+            HullRepair.Quote quote = repair.QuotePort(repairAmount, repairOnCredit);
             var helm = repair.Helm;
+            ledgerLabelText.text = repairOnCredit ? "선체\n소지금\n수리량\n외상 수리비" : "선체\n소지금\n수리량\n수리비";
+            hintText.text = "← → 수리량   End 최대   Enter 수리   Esc 건너뛰기"
+                            + (repair.CanOfferCreditRepair ? "   Tab 현금/외상" : string.Empty);
             ledgerAmountText.text = $"{helm.HullIntegrity:0.##} / {helm.maxHullIntegrity:0.##}\n" +
                                     $"{ContractLedger.FormatBalance(repair.Balance)}\n" +
                                     $"{quote.Amount:0.##}\n{ContractLedger.FormatBalance(quote.Cost)}";
+        }
+
+        public void ShowRepayment(PlayerFunds service)
+        {
+            repaymentFunds = service;
+            repaymentSteps = 0;
+            shownFor = 0f;
+            titleText.text = "빚 상환";
+            ledgerLabelText.text = "소지금\n빚\n상환액\n남는 빚";
+            bodyText.text = string.Empty;
+            hintText.text = "← → 상환액   End 최대   Enter 상환   Esc 건너뛰기";
+            RefreshRepayment(0f);
+            panelRoot.SetActive(true);
+        }
+
+        public void AdvanceRepayment(float deltaTime, int change, bool maximum, bool confirm, bool skip)
+        {
+            if (!IsRepaymentShowing)
+            {
+                return;
+            }
+
+            shownFor += deltaTime;
+            if (shownFor < inputDelay)
+            {
+                return;
+            }
+
+            repaymentSteps = maximum ? FullRepaymentSteps : Mathf.Clamp(repaymentSteps + change, 0, FullRepaymentSteps);
+            float amount = repaymentFunds.MaxRepayment * ((float)repaymentSteps / FullRepaymentSteps);
+            if (skip || (confirm && repaymentFunds.TryRepayDebt(amount)))
+            {
+                Hide();
+                return;
+            }
+
+            RefreshRepayment(amount);
+        }
+
+        private void RefreshRepayment(float amount)
+        {
+            ledgerAmountText.text = $"{ContractLedger.FormatBalance(repaymentFunds.Balance)}\n" +
+                                    $"{ContractLedger.FormatBalance(repaymentFunds.Debt)}\n" +
+                                    $"{ContractLedger.FormatBalance(amount)}\n" +
+                                    $"{ContractLedger.FormatBalance(repaymentFunds.Debt - amount)}";
         }
 
         public void Hide()
         {
             IsShowing = false;
             repair = null;
+            repaymentFunds = null;
 
             if (panelRoot != null)
             {
@@ -278,10 +348,10 @@ namespace ProjectCargo.Combat
         /// <summary>수입은 흰색, 지출은 붉은색, 순수익은 남으면 하늘색 잃으면 붉은색.</summary>
         private Color ResolveLineColor(ContractLedger.Line line)
         {
-            // 잔액은 그 자체로 수입도 지출도 아니다. 마이너스일 때만 붉어진다 — 그게 빚이다.
+            // 지출 가능한 잔액은 본문의 빚과 별도로 표시한다.
             if (line.IsBalance)
             {
-                return line.Amount < 0f ? expenseColor : balanceColor;
+                return balanceColor;
             }
 
             if (line.IsTotal)
@@ -320,10 +390,7 @@ namespace ProjectCargo.Combat
                                 $"약탈 {record.Raided} · 격파 {record.Destroyed} · 저지 {record.Suppressed}");
             }
 
-            // 빚은 결론이라 맨 아래에 둔다.
-            //
-            // 무엇이 막히는지는 적지 않는다. 저위험 계약만 제시하는 제한은 계약 목록이 생기는
-            // 5-2에서 붙고, 그전까지 그렇게 적으면 화면이 아직 못 지키는 약속을 하는 셈이다.
+            // 빚은 소지금과 구분해 맨 아래에 둔다.
             if (funds != null && funds.InDebt)
             {
                 string color = ColorUtility.ToHtmlStringRGB(expenseColor);

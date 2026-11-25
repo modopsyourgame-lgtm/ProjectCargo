@@ -50,6 +50,7 @@ namespace ProjectCargo.Combat
 
         private PortMarker resumedPort;
         private bool offeredPortRepair;
+        private bool offeredRepayment;
 
         /// <summary>지금 몇 번째 계약인지. 1부터 센다.</summary>
         public int ContractNumber { get; private set; } = 1;
@@ -78,7 +79,19 @@ namespace ProjectCargo.Combat
 
         private void Update()
         {
+            AdvanceVoyageClock(Time.deltaTime);
             Advance();
+        }
+
+        public void AdvanceVoyageClock(float deltaTime)
+        {
+            if (funds == null || ship == null || ship.IsDocked
+                || (ship.IsPaused && (session == null || session.Phase != VoyagePhase.Combat)))
+            {
+                return;
+            }
+
+            funds.AdvanceCalendar(deltaTime * (timeAccelerator != null ? timeAccelerator.Multiplier : 1f));
         }
 
         /// <summary>
@@ -195,7 +208,7 @@ namespace ProjectCargo.Combat
 
         private void AdvancePort(PortMarker port, Contract previous)
         {
-            if (port == null || (panel != null && panel.IsRepairShowing)
+            if (port == null || (panel != null && (panel.IsRepairShowing || panel.IsRepaymentShowing))
                 || (Application.isPlaying && ship.IsAwaitingDeparture && Repair.Helm == null))
             {
                 return;
@@ -204,6 +217,14 @@ namespace ProjectCargo.Combat
             if (selectPanel.Chosen != null)
             {
                 BeginNextContract();
+                return;
+            }
+
+            if (!offeredRepayment && panel != null && funds.MaxRepayment > 0f)
+            {
+                offeredRepayment = true;
+                selectPanel.Hide();
+                panel.ShowRepayment(funds);
                 return;
             }
 
@@ -273,6 +294,7 @@ namespace ProjectCargo.Combat
         {
             IsSettled = false;
             offeredPortRepair = false;
+            offeredRepayment = false;
             resumedPort = null;
             ContractNumber++;
 

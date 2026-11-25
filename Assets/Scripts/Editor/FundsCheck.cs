@@ -46,6 +46,7 @@ namespace ProjectCargo.VoyageEditor
             CheckStart(funds);
             CheckSettle(funds);
             CheckDebt(funds);
+            CheckMonthlyInterest(funds, flow, ship);
             CheckFormat();
             CheckLedgerLines(funds, ledger, panel);
             CheckHudLine(funds);
@@ -103,11 +104,54 @@ namespace ProjectCargo.VoyageEditor
                    $"빚 {funds.InDebt} / 크기 {ContractLedger.FormatBalance(funds.Debt)}",
                    funds.InDebt && funds.Debt > 0f);
 
+            float debt = funds.Debt;
             funds.Settle(60000f);
-            Report($"갚고 나면 — {ContractLedger.FormatBalance(funds.Balance)} / 빚 {funds.InDebt}",
-                   !funds.InDebt && Mathf.Approximately(funds.Debt, 0f));
+            Report("흑자를 소지금에 쌓아도 빚은 자동으로 줄지 않는다",
+                   funds.Balance == 60000f && funds.Debt == debt);
+            int settled = funds.SettledContracts;
+            bool repaid = funds.TryRepayDebt(funds.MaxRepayment);
+            Report("상환을 선택하면 소지금과 빚이 함께 줄고 정산 횟수는 유지된다",
+                   repaid && !funds.InDebt && funds.Balance == 60000f - debt
+                   && funds.SettledContracts == settled);
 
             funds.ResetFunds();
+        }
+
+        private static void CheckMonthlyInterest(PlayerFunds funds, ContractFlow flow, ShipController ship)
+        {
+            float oldRate = funds.monthlyInterestRate;
+            float oldSeconds = funds.voyageSecondsPerGameDay;
+            bool oldPause = ship.IsPaused;
+            try
+            {
+                funds.monthlyInterestRate = 0.1f;
+                funds.voyageSecondsPerGameDay = 1f;
+                funds.Settle(-funds.Balance - 1000f);
+                funds.Settle(400f);
+                bool repaid = funds.TryRepayDebt(400f);
+
+                ship.IsPaused = true;
+                flow.AdvanceVoyageClock(31f);
+                Report("항해가 일시정지되면 날짜와 빚을 유지한다",
+                       repaid && funds.GameDate == System.DateTime.MinValue && funds.Debt == 600f);
+                ship.IsPaused = false;
+
+                float multiplier = flow.timeAccelerator != null ? flow.timeAccelerator.Multiplier : 1f;
+                flow.AdvanceVoyageClock(30f / multiplier);
+                Report("월말에는 상환 후 남은 빚을 유지한다",
+                       funds.GameDate.Month == 1 && funds.GameDate.Day == 31 && funds.Debt == 600f);
+                flow.AdvanceVoyageClock(1f / multiplier);
+                flow.AdvanceVoyageClock(0.5f / multiplier);
+                Report("월초에만 상환 후 남은 빚에 한 번 이자를 합산한다",
+                       funds.GameDate.Month == 2 && funds.GameDate.Day == 1 && Mathf.Approximately(funds.Debt, 660f));
+            }
+            finally
+            {
+                ship.IsPaused = oldPause;
+                funds.monthlyInterestRate = oldRate;
+                funds.voyageSecondsPerGameDay = oldSeconds;
+                funds.ResetFunds();
+            }
         }
 
         /// <summary>잔액에는 +를 붙이지 않는다. "+$50,000"은 5만을 벌었다는 뜻으로 읽힌다.</summary>
@@ -153,15 +197,16 @@ namespace ProjectCargo.VoyageEditor
             Report($"잔액 줄에 + 부호가 없다 — {column.Contains("+$50,000") == false}",
                    !column.Contains("+$50,000") && column.Contains("$50,000"));
 
-            // 빚이면 붉은색이어야 한다. 색은 태그로 들어가므로 문자열에서 확인할 수 있다.
+            // 지출 가능한 돈은 잔액 칸에, 빚은 별도의 손실 색 표시로 나온다.
             funds.ResetFunds();
             funds.Settle(-70000f);
             string debtColumn = panel.BuildLedgerColumn(amounts: true);
             string expenseHex = ColorUtility.ToHtmlStringRGB(panel.expenseColor);
 
-            Report($"빚 잔액이 손실 색(#{expenseHex}) — " +
-                   $"{debtColumn.Contains($"<color=#{expenseHex}>-$20,000")}",
-                   debtColumn.Contains($"<color=#{expenseHex}>-$20,000"));
+            string balanceHex = ColorUtility.ToHtmlStringRGB(panel.balanceColor);
+            Report($"지출 가능한 잔액은 기본 색, 빚은 별도 손실 색(#{expenseHex})",
+                   debtColumn.EndsWith($"<color=#{balanceHex}>$0</color>")
+                   && panel.BuildBody().Contains($"<color=#{expenseHex}>빚 $20,000</color>"));
 
             funds.ResetFunds();
         }
@@ -190,7 +235,7 @@ namespace ProjectCargo.VoyageEditor
             Color debtColor = hud.fundsText.color;
 
             Report($"HUD 빚 — \"{debt}\" / 색 #{ColorUtility.ToHtmlStringRGB(debtColor)}",
-                   debt == "소지금   -$20,000" && debtColor == hud.debtColor);
+                   debt == "소지금   $0 / 빚 $20,000" && debtColor == hud.debtColor);
 
             funds.ResetFunds();
             hud.RefreshFunds();

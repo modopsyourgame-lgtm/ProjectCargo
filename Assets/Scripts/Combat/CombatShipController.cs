@@ -47,21 +47,7 @@ namespace ProjectCargo.Combat
         [Tooltip("전투 시작 시 선체 내구도. 항구 수리비와 연결될 값이다")]
         public float maxHullIntegrity = 100f;
 
-        /// <summary>
-        /// 남은 선체 내구도.
-        ///
-        /// ── 5-6 항목: 선체가 아무 일도 안 한다 (5-4 재기 중 드러남, 2026-09-22) ──────
-        ///
-        /// 이 요약("0이 되면 전투가 끝나고 화물을 전부 잃는다")은 <b>전투 안</b>에서만 맞다 — 그건
-        /// <c>CombatResolution.HullBreached</c> 가 잡는, 해적과 붙는 동안에만 존재하는 길이다.
-        /// <c>TakeHullDamage</c> 는 0에서 클램프될 뿐 아무것도 안 부른다. 그리고 손상원인 폭풍은
-        /// <b>전투 밖(항해 중)</b>에서 이 값을 깎는데, 거기엔 파손 판정 자체가 없다 — 선체가 0이어도
-        /// 배는 그대로 간다.
-        ///
-        /// 진짜 물음은 5-4가 아니다 — "선체가 아무 일도 안 하는데 왜 선체인가"(전투 중 파손과 항해 중
-        /// 손상을 하나로 잇거나, 항해 중 손상에도 뜻을 줄지)는 5-6(실패와 회복) 항목이다. 5-4는 그
-        /// 앞에서 수리비($260/손상, ContractLedger.cs)만 값으로 정하고 멈췄다.
-        /// </summary>
+        /// <summary>남은 선체 내구도.</summary>
         public float HullIntegrity => Mathf.Max(0f, progress.hullIntegrity);
 
         public const float LowHullFraction = 0.5f;
@@ -71,11 +57,22 @@ namespace ProjectCargo.Combat
 
         // 무대를 단독으로 열면 자체 상태를 쓰고, 항해 씬을 연결하면 플레이어 상태를 직접 쓴다.
         private PlayerProgress progress = new PlayerProgress();
+        private System.Action onHullDepleted;
 
-        /// <summary>선체를 깎는다. 0에서 멈추고, 그 판정은 CombatResolution이 맡는다.</summary>
+        /// <summary>선체를 깎고 0에 처음 닿으면 연결된 항해 상태에 알린다.</summary>
         public void TakeHullDamage(float amount)
         {
-            progress.hullIntegrity = Mathf.Max(0f, HullIntegrity - amount);
+            if (!float.IsFinite(amount) || amount <= 0f)
+            {
+                return;
+            }
+
+            float before = HullIntegrity;
+            progress.hullIntegrity = Mathf.Max(0f, before - amount);
+            if (before > 0f && progress.hullIntegrity == 0f)
+            {
+                onHullDepleted?.Invoke();
+            }
         }
 
         /// <summary>현재 속도 (m/s).</summary>
@@ -194,9 +191,10 @@ namespace ProjectCargo.Combat
             CurrentSpeed = Mathf.Clamp(speed, 0f, maxSpeed);
         }
 
-        internal void BindProgress(PlayerProgress playerProgress)
+        internal void BindProgress(PlayerProgress playerProgress, System.Action hullDepleted)
         {
             progress = playerProgress;
+            onHullDepleted = hullDepleted;
             InitializeHull();
         }
 

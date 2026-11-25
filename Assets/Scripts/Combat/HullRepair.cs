@@ -30,8 +30,11 @@ namespace ProjectCargo.Combat
             flow.ship != null && flow.ship.IsDocked && flow.ledger != null && flow.funds != null
             && Helm != null && Helm.HullIntegrity < Helm.maxHullIntegrity;
 
-        public Quote QuotePort(float requested) => CanOfferPortRepair
-            ? QuoteFor(requested, flow.ledger.repairPerHullDamage)
+        public bool CanOfferCreditRepair => CanOfferPortRepair && flow.funds.CanRepairOnCredit;
+
+        public Quote QuotePort(float requested, bool onCredit = false) =>
+            (onCredit ? CanOfferCreditRepair : CanOfferPortRepair)
+            ? QuoteFor(requested, flow.ledger.repairPerHullDamage, onCredit)
             : default;
 
         public Quote QuoteEmergency()
@@ -49,36 +52,42 @@ namespace ProjectCargo.Combat
                             flow.ledger.repairPerHullDamage * flow.emergencyRepairPriceMultiplier);
         }
 
-        public bool TryPortRepair(float requested) => TryApply(QuotePort(requested), emergency: false);
+        public bool TryPortRepair(float requested, bool onCredit = false) =>
+            TryApply(QuotePort(requested, onCredit), emergency: false, onCredit);
 
         public bool TryEmergencyRepair() => TryApply(QuoteEmergency(), emergency: true);
 
-        private Quote QuoteFor(float requested, float unitPrice)
+        private Quote QuoteFor(float requested, float unitPrice, bool onCredit = false)
         {
             if (!float.IsFinite(requested) || requested <= 0f || !float.IsFinite(unitPrice) || unitPrice <= 0f
-                || !float.IsFinite(Balance) || Balance <= 0f)
+                || (!onCredit && (!float.IsFinite(Balance) || Balance <= 0f)))
             {
                 return default;
             }
 
-            float amount = Mathf.Min(requested, Mathf.Min(Helm.maxHullIntegrity - Helm.HullIntegrity, Balance / unitPrice));
+            float amount = Mathf.Min(requested, Helm.maxHullIntegrity - Helm.HullIntegrity);
+            if (!onCredit)
+            {
+                amount = Mathf.Min(amount, Balance / unitPrice);
+            }
             if (amount <= 0f || Helm.HullIntegrity + amount <= Helm.HullIntegrity)
             {
                 return default;
             }
 
-            return new Quote(amount, Mathf.Min(Balance, amount * unitPrice));
+            float cost = amount * unitPrice;
+            return onCredit ? new Quote(amount, cost) : new Quote(amount, Mathf.Min(Balance, cost));
         }
 
-        private bool TryApply(Quote quote, bool emergency)
+        private bool TryApply(Quote quote, bool emergency, bool onCredit = false)
         {
-            if (quote.Amount <= 0f || !flow.funds.TryRepairHull(Helm, quote.Amount, quote.Cost, emergency))
+            if (quote.Amount <= 0f || !flow.funds.TryRepairHull(Helm, quote.Amount, quote.Cost, emergency, onCredit))
             {
                 return false;
             }
 
             flow.summary.BindHelm(Helm);
-            Debug.Log($"[수리] {(emergency ? "응급" : "정상")} +{quote.Amount:F2} / " +
+            Debug.Log($"[수리] {(emergency ? "응급" : onCredit ? "외상" : "정상")} +{quote.Amount:F2} / " +
                       $"{ContractLedger.FormatAmount(-quote.Cost)} / 선체 {Helm.HullIntegrity:F2}");
             return true;
         }

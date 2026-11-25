@@ -11,6 +11,9 @@ namespace ProjectCargo.Combat
         // 새 게임의 선체는 바다 무대를 연결할 때 씬의 최대 내구도로 채운다.
         public float hullIntegrity = -1f;
         public float balance;
+        public float debt;
+        public double calendarDays;
+        public int pendingBankruptcies;
         public int settledContracts;
         public int debtRepairUses;
         public int emergencyRepairUses;

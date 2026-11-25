@@ -23,7 +23,7 @@ DangerZoneCheck | 30 | 구조
 DataFileCheck | 19 | 구조
 EncounterSkipCheck | 6 | 구조
 FailedValues | 2 | 구조
-FundsCheck | 17 | 구조
+FundsCheck | 21 | 구조
 HookSteeringCheck | 8 | 구조
 HullCheck | 6 | 구조
 LandCheck | 16 | 구조
