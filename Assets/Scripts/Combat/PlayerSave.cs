@@ -6,7 +6,7 @@ namespace ProjectCargo.Combat
 {
     internal static class PlayerSave
     {
-        private const int Version = 4;
+        private const int Version = 5;
         private const int OldestSupportedVersion = 1;
         internal const string NewGameArgument = "-projectcargo-new-game";
 
@@ -14,27 +14,44 @@ namespace ProjectCargo.Combat
 
         internal static PlayerProgress Load(string path)
         {
-            PlayerProgress progress = JsonUtility.FromJson<PlayerProgress>(File.ReadAllText(path));
+            string json = File.ReadAllText(path);
+            PlayerProgress progress = JsonUtility.FromJson<PlayerProgress>(json);
             if (progress == null || progress.version < OldestSupportedVersion || progress.version > Version
                 || !IsFinite(progress.hullIntegrity) || progress.hullIntegrity < 0f
                 || !IsFinite(progress.balance) || progress.settledContracts < 0 || progress.debtRepairUses < 0
                 || progress.emergencyRepairUses < 0
-                || (progress.version == Version &&
+                || (progress.version >= 4 &&
                     (progress.balance < 0f || !IsFinite(progress.debt) || progress.debt < 0f
                      || !double.IsFinite(progress.calendarDays) || progress.calendarDays < 0d
-                     || progress.calendarDays > PlayerFunds.LastCalendarDay || progress.pendingBankruptcies < 0)))
+                     || progress.calendarDays > PlayerFunds.LastCalendarDay))
+                || (progress.version == Version &&
+                    (!Enum.IsDefined(typeof(ForcedRepairState), progress.forcedRepair)
+                     || (progress.forcedRepair != ForcedRepairState.None && progress.hullIntegrity != 0f))))
             {
                 throw new InvalidDataException("지원하지 않는 플레이어 저장 데이터");
             }
 
-            if (progress.version < Version)
+            if (progress.version < 4)
             {
                 progress.debt = Mathf.Max(0f, -progress.balance);
                 progress.balance = Mathf.Max(0f, progress.balance);
-                progress.pendingBankruptcies = progress.hullIntegrity == 0f ? 1 : 0;
+            }
+
+            if (progress.version < Version && progress.hullIntegrity == 0f)
+            {
+                // v4에서는 미반영 기록이 없으면 이전 파산 처리를 이미 끝낸 상태다.
+                var previous = progress.version == 4 ? JsonUtility.FromJson<PreviousBankruptcy>(json) : null;
+                progress.forcedRepair = previous != null && previous.pendingBankruptcies == 0
+                    ? ForcedRepairState.PreviouslyCharged : ForcedRepairState.Due;
             }
 
             return progress;
+        }
+
+        [Serializable]
+        private sealed class PreviousBankruptcy
+        {
+            public int pendingBankruptcies = 0;
         }
 
         internal static void Write(string path, PlayerProgress progress)

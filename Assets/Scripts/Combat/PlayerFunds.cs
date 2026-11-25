@@ -11,7 +11,6 @@ namespace ProjectCargo.Combat
         public float startingFunds = 50000f;
 
         [Header("파산과 월별 이자")]
-        [Min(0f)] public float bankruptcyLoan;
         [Min(0f)] public float monthlyInterestRate;
         [Min(0f)] public float voyageSecondsPerGameDay;
         [Min(0)] public int debtRepairWindowContracts;
@@ -35,6 +34,8 @@ namespace ProjectCargo.Combat
         public int EmergencyRepairUses => progress.emergencyRepairUses;
 
         internal string LastDockedPort => progress.lastDockedPort;
+        internal bool HasZeroHull => progress.hullIntegrity == 0f;
+        internal bool HasPendingForcedRepair => progress.forcedRepair != ForcedRepairState.None;
 
         private PlayerProgress progress = new PlayerProgress();
         private string savePath;
@@ -81,39 +82,45 @@ namespace ProjectCargo.Combat
             }
         }
 
-        internal void BindHull(CombatShipController helm)
+        internal void BindHull(CombatShipController helm, Action onHullDepleted)
         {
-            helm.BindProgress(progress, RecordBankruptcy);
-            bool appliedPendingBankruptcy = ApplyPendingBankruptcies();
-            if (startNewGame || appliedPendingBankruptcy)
+            helm.BindProgress(progress, onHullDepleted);
+            if (startNewGame)
             {
                 startNewGame = false;
                 SaveProgress();
             }
         }
 
-        private void RecordBankruptcy()
+        internal void RecordForcedReturn(string portName)
         {
-            progress.pendingBankruptcies++;
-            ApplyPendingBankruptcies();
+            progress.forcedRepair = ForcedRepairState.Due;
+            RecordDockedPort(portName);
             SaveProgress();
         }
 
-        private bool ApplyPendingBankruptcies()
+        internal bool TryCompleteForcedRepair(CombatShipController helm, float hull, float fee, out float charge)
         {
-            if (progress.pendingBankruptcies == 0 || !float.IsFinite(bankruptcyLoan) || bankruptcyLoan <= 0f)
+            charge = 0f;
+            if (!HasPendingForcedRepair || !HasZeroHull || !helm.UsesProgress(progress)
+                || !float.IsFinite(hull) || hull <= 0f || hull >= helm.maxHullIntegrity
+                || !float.IsFinite(fee) || fee <= 0f)
             {
                 return false;
             }
 
-            float debt = Debt + bankruptcyLoan * progress.pendingBankruptcies;
-            if (!float.IsFinite(debt))
+            float amount = progress.forcedRepair == ForcedRepairState.Due ? fee : 0f;
+            float debt = Debt + amount;
+            if (!float.IsFinite(debt) || (amount > 0f && debt <= Debt))
             {
                 return false;
             }
 
             progress.debt = debt;
-            progress.pendingBankruptcies = 0;
+            progress.hullIntegrity = hull;
+            progress.forcedRepair = ForcedRepairState.None;
+            charge = amount;
+            SaveProgress();
             return true;
         }
 
@@ -159,7 +166,7 @@ namespace ProjectCargo.Combat
             progress.balance = Mathf.Max(0f, startingFunds);
             progress.debt = 0f;
             progress.calendarDays = 0d;
-            progress.pendingBankruptcies = 0;
+            progress.forcedRepair = ForcedRepairState.None;
             PreviousBalance = Balance;
             LastNet = 0f;
             progress.settledContracts = 0;
@@ -170,7 +177,7 @@ namespace ProjectCargo.Combat
 
         internal bool TryRepairHull(CombatShipController helm, float amount, float cost, bool emergency, bool onCredit)
         {
-            if (!helm.UsesProgress(progress) || !float.IsFinite(cost) || cost <= 0f
+            if (HasPendingForcedRepair || !helm.UsesProgress(progress) || !float.IsFinite(cost) || cost <= 0f
                 || !float.IsFinite(amount) || amount <= 0f)
             {
                 return false;

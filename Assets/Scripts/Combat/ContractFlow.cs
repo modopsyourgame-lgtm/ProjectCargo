@@ -45,12 +45,20 @@ namespace ProjectCargo.Combat
         public float emergencyRepairAmount = 10f;
         public int emergencyRepairLimit = 1;
 
+        [Header("강제 귀항 수리")]
+        [Min(0f)] public float forcedRepairHull;
+        [Min(1f)] public float forcedRepairPriceMultiplier;
+
         private HullRepair repair;
         public HullRepair Repair => repair ??= new HullRepair(this);
 
         private PortMarker resumedPort;
+        private PortMarker forcedReturnPort;
         private bool offeredPortRepair;
         private bool offeredRepayment;
+
+        private PortRegistry Ports => selectPanel?.board?.ports;
+        private bool CanDepart => funds?.HasZeroHull != true && !(Repair.Helm != null && Repair.Helm.IsHullDepleted);
 
         /// <summary>지금 몇 번째 계약인지. 1부터 센다.</summary>
         public int ContractNumber { get; private set; } = 1;
@@ -61,12 +69,21 @@ namespace ProjectCargo.Combat
         private void Start()
         {
             string lastPort = funds != null ? funds.LastDockedPort : null;
-            if (ship == null || string.IsNullOrEmpty(lastPort))
+            if (ship == null || funds == null)
             {
                 return;
             }
 
-            PortMarker port = selectPanel?.board?.ports?.Find(lastPort);
+            PortMarker port = string.IsNullOrEmpty(lastPort) ? null : Ports?.Find(lastPort);
+            if (port == null && funds.HasZeroHull)
+            {
+                port = route?.origin;
+                if (port != null)
+                {
+                    funds.RecordDockedPort(port.portName);
+                }
+            }
+
             if (port == null)
             {
                 return;
@@ -83,9 +100,51 @@ namespace ProjectCargo.Combat
             Advance();
         }
 
+        // 폭풍의 손상 프레임이 끝난 뒤 무대를 닫는다.
+        private void LateUpdate() => FinishForcedReturn();
+
+        internal void RequestForcedReturn()
+        {
+            if (ship == null || ship.IsDocked || funds == null || forcedReturnPort != null)
+            {
+                return;
+            }
+
+            ship.IsPaused = true;
+            var port = Ports?.FindNearest(ship.transform.position) ?? route?.origin;
+            if (port == null)
+            {
+                Debug.LogError("[강제 귀항] 귀항할 부두를 찾을 수 없다");
+                return;
+            }
+
+            forcedReturnPort = port;
+            funds.RecordForcedReturn(port.portName);
+        }
+
+        private void FinishForcedReturn()
+        {
+            if (forcedReturnPort == null)
+            {
+                return;
+            }
+
+            resumedPort = forcedReturnPort;
+            forcedReturnPort = null;
+            session?.AbortToSailing();
+            ship.WaitForContractAt(resumedPort);
+            IsSettled = false;
+            summary?.ResetContract();
+            selectPanel?.ResetPanel();
+            offeredPortRepair = false;
+            offeredRepayment = false;
+            bool repaired = Repair.TryForcedRepair(out float charge);
+            panel?.ShowForcedReturn(resumedPort.portName, repaired, charge);
+        }
+
         public void AdvanceVoyageClock(float deltaTime)
         {
-            if (funds == null || ship == null || ship.IsDocked
+            if (funds == null || ship == null || ship.IsDocked || forcedReturnPort != null
                 || (ship.IsPaused && (session == null || session.Phase != VoyagePhase.Combat)))
             {
                 return;
@@ -174,6 +233,12 @@ namespace ProjectCargo.Combat
         /// <summary>한 스텝 진행한다. 재생 없이도 돌릴 수 있게 Update와 분리했다.</summary>
         public void Advance()
         {
+            if (forcedReturnPort != null)
+            {
+                FinishForcedReturn();
+                return;
+            }
+
             if (summary == null || funds == null)
             {
                 return;
@@ -208,19 +273,34 @@ namespace ProjectCargo.Combat
 
         private void AdvancePort(PortMarker port, Contract previous)
         {
-            if (port == null || (panel != null && (panel.IsRepairShowing || panel.IsRepaymentShowing))
+            if (port == null || (panel != null && (panel.IsShowing || panel.IsRepairShowing || panel.IsRepaymentShowing))
                 || (Application.isPlaying && ship.IsAwaitingDeparture && Repair.Helm == null))
             {
                 return;
             }
 
-            if (selectPanel.Chosen != null)
+            if (funds.HasPendingForcedRepair)
+            {
+                if (Repair.TryForcedRepair(out float charge))
+                {
+                    panel?.ShowForcedReturn(port.portName, true, charge);
+                }
+
+                return;
+            }
+
+            if (selectPanel == null)
+            {
+                return;
+            }
+
+            if (CanDepart && selectPanel.Chosen != null)
             {
                 BeginNextContract();
                 return;
             }
 
-            if (!offeredRepayment && panel != null && funds.MaxRepayment > 0f)
+            if (CanDepart && !offeredRepayment && panel != null && funds.MaxRepayment > 0f)
             {
                 offeredRepayment = true;
                 selectPanel.Hide();
@@ -238,7 +318,7 @@ namespace ProjectCargo.Combat
             }
 
             offeredPortRepair = true;
-            if (!selectPanel.IsShowing)
+            if (CanDepart && !selectPanel.IsShowing)
             {
                 OpenPort(port, previous);
             }
@@ -252,8 +332,14 @@ namespace ProjectCargo.Combat
         /// </summary>
         public void OpenPort()
         {
-            if (selectPanel == null || contract == null)
+            if (selectPanel == null || contract == null || !CanDepart)
             {
+                return;
+            }
+
+            if (ship != null && ship.IsAwaitingDeparture)
+            {
+                AdvancePort(resumedPort, null);
                 return;
             }
 
@@ -274,7 +360,7 @@ namespace ProjectCargo.Combat
         /// </summary>
         public void EnsureSettled()
         {
-            if (IsSettled || (ship != null && ship.IsAwaitingDeparture))
+            if (IsSettled || forcedReturnPort != null || (ship != null && ship.IsAwaitingDeparture))
             {
                 return;
             }
@@ -292,6 +378,12 @@ namespace ProjectCargo.Combat
         /// <summary>다음 계약을 연다. 항로를 뒤집고 이번 판의 기록을 전부 지운다.</summary>
         public void BeginNextContract()
         {
+            Contract picked = selectPanel != null ? selectPanel.Chosen : null;
+            if (!CanDepart || forcedReturnPort != null || (ship != null && ship.IsAwaitingDeparture && picked == null))
+            {
+                return;
+            }
+
             IsSettled = false;
             offeredPortRepair = false;
             offeredRepayment = false;
@@ -307,7 +399,6 @@ namespace ProjectCargo.Combat
             //
             // 화면에서 고른 것이 있으면 그것을 쓴다. 없으면 방향을 뒤집는다 —
             // 화면 없이 계약을 잇는 검증 하네스가 그 길로 돈다.
-            Contract picked = selectPanel != null ? selectPanel.Chosen : null;
             if (picked != null && contract != null)
             {
                 contract.Set(picked.origin, picked.destination, picked.cargoName,

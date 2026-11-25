@@ -28,7 +28,7 @@ namespace ProjectCargo.Combat
 
         public bool CanOfferPortRepair =>
             flow.ship != null && flow.ship.IsDocked && flow.ledger != null && flow.funds != null
-            && Helm != null && Helm.HullIntegrity < Helm.maxHullIntegrity;
+            && !flow.funds.HasPendingForcedRepair && Helm != null && Helm.HullIntegrity < Helm.maxHullIntegrity;
 
         public bool CanOfferCreditRepair => CanOfferPortRepair && flow.funds.CanRepairOnCredit;
 
@@ -56,6 +56,26 @@ namespace ProjectCargo.Combat
             TryApply(QuotePort(requested, onCredit), emergency: false, onCredit);
 
         public bool TryEmergencyRepair() => TryApply(QuoteEmergency(), emergency: true);
+
+        internal bool TryForcedRepair(out float charge)
+        {
+            charge = 0f;
+            if (flow.ship == null || !flow.ship.IsDocked || flow.funds == null || !flow.funds.HasPendingForcedRepair
+                || flow.ledger == null || Helm == null || !(flow.forcedRepairPriceMultiplier > 1f))
+            {
+                return false;
+            }
+
+            float normalPrice = flow.ledger.RepairCost(flow.forcedRepairHull);
+            float price = normalPrice * flow.forcedRepairPriceMultiplier;
+            if (!(price > normalPrice) || !flow.funds.TryCompleteForcedRepair(Helm, flow.forcedRepairHull, price, out charge))
+            {
+                return false;
+            }
+
+            flow.summary.BindHelm(Helm);
+            return true;
+        }
 
         private Quote QuoteFor(float requested, float unitPrice, bool onCredit = false)
         {

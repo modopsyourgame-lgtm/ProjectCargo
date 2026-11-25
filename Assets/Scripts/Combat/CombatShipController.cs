@@ -49,6 +49,7 @@ namespace ProjectCargo.Combat
 
         /// <summary>남은 선체 내구도.</summary>
         public float HullIntegrity => Mathf.Max(0f, progress.hullIntegrity);
+        internal bool IsHullDepleted => progress.hullIntegrity == 0f;
 
         public const float LowHullFraction = 0.5f;
         public bool IsHullLow => maxHullIntegrity > 0f && HullIntegrity <= maxHullIntegrity * LowHullFraction;

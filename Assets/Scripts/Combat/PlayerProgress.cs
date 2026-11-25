@@ -2,6 +2,13 @@ using System;
 
 namespace ProjectCargo.Combat
 {
+    internal enum ForcedRepairState
+    {
+        None,
+        Due,
+        PreviouslyCharged
+    }
+
     /// <summary>계약을 넘어 유지하는 플레이어 상태. 저장 파일도 같은 필드를 사용한다.</summary>
     [Serializable]
     internal sealed class PlayerProgress
@@ -13,7 +20,7 @@ namespace ProjectCargo.Combat
         public float balance;
         public float debt;
         public double calendarDays;
-        public int pendingBankruptcies;
+        public ForcedRepairState forcedRepair;
         public int settledContracts;
         public int debtRepairUses;
         public int emergencyRepairUses;

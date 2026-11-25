@@ -42,6 +42,7 @@ namespace ProjectCargo.VoyageEditor
             CheckSurvivesCombat(summary, helm, stage);
             CheckLedger(summary, ledger, helm, stage);
             CheckBreach(flow, helm, stage);
+            CheckForcedReturn(flow, helm, stage);
         }
 
         /// <summary>전투를 두 번 치러도 손상이 지워지지 않아야 한다.</summary>
@@ -126,11 +127,57 @@ namespace ProjectCargo.VoyageEditor
                 resolution.HullBreached && resolution.IsFinished);
 
             stage.EndCombat();
+            int contractNumber = flow.ContractNumber;
             flow.BeginNextContract();
 
             Verdict.Say(Tag,
-                $"수리하지 않고 계약 재시작 — 선체 {helm.HullIntegrity:F0} / 이번 계약 손상 {flow.summary.TotalHullDamage:F0}",
-                helm.HullIntegrity == 0f && flow.summary.TotalHullDamage == 0f);
+                "남은 선체가 0이면 다음 계약을 출항시키지 않는다",
+                helm.HullIntegrity == 0f && flow.ContractNumber == contractNumber);
+        }
+
+        private static void CheckForcedReturn(ContractFlow flow, CombatShipController helm, SeaStage stage)
+        {
+            var loader = Object.FindFirstObjectByType<SeaStageLoader>();
+            var port = flow.selectPanel.board.ports.Find("Yangon");
+            var funds = flow.funds;
+            funds.ResetFunds();
+            loader.Bind();
+            helm.RestoreHull();
+            flow.ship.ResetToStart();
+            flow.summary.ResetContract();
+            flow.ship.transform.position = port.Position;
+
+            flow.forcedRepairHull = 10f;
+            flow.forcedRepairPriceMultiplier = 1.5f;
+            flow.session.instantTransitions = true;
+            helm.TakeHullDamage(helm.HullIntegrity - 1f);
+            stage.storm.crossingDistance = 100f;
+            stage.storm.totalDamage = 2f;
+            flow.session.BeginStorm("강제 귀항 검증");
+            helm.SetSpeedDirect(1f);
+            stage.storm.Advance(60f);
+            float initialBalance = funds.Balance;
+            flow.EnsureSettled();
+            Verdict.Say(Tag, "폭풍 속 선체 0에서 이동과 계약 정산을 먼저 멈춘다",
+                helm.HullIntegrity == 0f && flow.ship.IsPaused && funds.SettledContracts == 0);
+
+            flow.Advance();
+            Vector3 offset = flow.ship.transform.position - port.Position;
+            Verdict.Say(Tag, "가장 가까운 부두에 정박하고 진행 중이던 폭풍을 접는다",
+                flow.ship.IsDocked && offset.x * offset.x + offset.z * offset.z < 0.01f
+                && flow.session.Phase == VoyagePhase.Sailing && !stage.storm.IsRunning);
+
+            float expectedFee = flow.ledger.RepairCost(flow.forcedRepairHull) * flow.forcedRepairPriceMultiplier;
+            Verdict.Say(Tag, "강제 수리만 청구하며 현금, 정산 횟수, 외상 수리 횟수를 유지한다",
+                helm.HullIntegrity == flow.forcedRepairHull && funds.Debt == expectedFee
+                && funds.Balance == initialBalance && funds.SettledContracts == 0 && funds.DebtRepairUses == 0
+                && flow.panel.titleText.text == "계약 실패");
+
+            loader.Bind();
+            flow.EnsureSettled();
+            flow.Advance();
+            Verdict.Say(Tag, "무대를 다시 연결해도 수리비를 또 청구하지 않는다",
+                funds.Debt == expectedFee && funds.SettledContracts == 0);
         }
     }
 }

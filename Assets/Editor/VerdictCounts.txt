@@ -25,7 +25,7 @@ EncounterSkipCheck | 6 | 구조
 FailedValues | 2 | 구조
 FundsCheck | 21 | 구조
 HookSteeringCheck | 8 | 구조
-HullCheck | 6 | 구조
+HullCheck | 10 | 구조
 LandCheck | 16 | 구조
 ManualSailingCheck | 29 | 구조
 MapFramingCheck | 5 | 구조

@@ -71,7 +71,8 @@ namespace ProjectCargo.Voyage
             // 복원한 선체부터 연결해 이번 계약에서 입은 손상과 구분한다.
             if (stage.helm != null && TryGetComponent(out PlayerFunds funds))
             {
-                funds.BindHull(stage.helm);
+                System.Action hullDepleted = TryGetComponent(out ContractFlow flow) ? flow.RequestForcedReturn : null;
+                funds.BindHull(stage.helm, hullDepleted);
             }
 
             if (session != null)

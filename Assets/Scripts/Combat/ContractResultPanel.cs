@@ -183,6 +183,46 @@ namespace ProjectCargo.Combat
             }
         }
 
+        internal void ShowForcedReturn(string portName, bool repaired, float charge)
+        {
+            ResetPanel();
+            IsShowing = true;
+            shownFor = 0f;
+            if (titleText != null)
+            {
+                titleText.text = "계약 실패";
+            }
+
+            if (ledgerLabelText != null)
+            {
+                ledgerLabelText.text = repaired ? "강제 수리비" : string.Empty;
+            }
+
+            if (ledgerAmountText != null)
+            {
+                ledgerAmountText.text = repaired ? ContractLedger.FormatAmount(-charge) : string.Empty;
+            }
+
+            if (bodyText != null)
+            {
+                bodyText.text = $"선체 파손으로 {portName}에 강제 귀항";
+                if (!repaired)
+                {
+                    bodyText.text += "\n수리 전에는 출항할 수 없습니다.";
+                }
+            }
+
+            if (hintText != null)
+            {
+                hintText.text = "아무 키나 누르면 닫힙니다";
+            }
+
+            if (panelRoot != null)
+            {
+                panelRoot.SetActive(true);
+            }
+        }
+
         public void ShowRepair(HullRepair service)
         {
             repair = service;

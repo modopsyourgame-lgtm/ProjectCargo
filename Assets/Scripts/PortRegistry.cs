@@ -35,6 +35,30 @@ namespace ProjectCargo.Voyage
             return null;
         }
 
+        internal PortMarker FindNearest(Vector3 position)
+        {
+            PortMarker nearest = null;
+            float shortest = float.PositiveInfinity;
+            foreach (PortMarker port in ports)
+            {
+                if (port == null)
+                {
+                    continue;
+                }
+
+                Vector3 delta = port.Position - position;
+                float distance = delta.x * delta.x + delta.z * delta.z;
+                if (distance < shortest || (distance == shortest && nearest != null
+                    && string.CompareOrdinal(port.portName, nearest.portName) < 0))
+                {
+                    shortest = distance;
+                    nearest = port;
+                }
+            }
+
+            return nearest;
+        }
+
         /// <summary>두 항구 사이 직선 거리 (unit). 계약 거리의 근거가 되는 값이다.</summary>
         public float DistanceBetween(PortMarker from, PortMarker to)
         {

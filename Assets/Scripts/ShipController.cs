@@ -184,7 +184,7 @@ namespace ProjectCargo.Voyage
         /// 8x에서 "8.0 unit/s"라고 적으면 배가 여덟 배 빨라진 것처럼 읽힌다 —
         /// 빨라진 것은 시계이고, 그건 배속 표시(8x)가 이미 말하고 있다.
         /// </summary>
-        public float CruiseSpeed => IsDocked || IsPaused || IsHelmStopped ? 0f : baseSpeed;
+        public float CruiseSpeed => IsDocked || IsPaused || IsHullDepleted || IsHelmStopped ? 0f : baseSpeed;
 
         /// <summary>
         /// 배속이 반영된 지도 위 이동 속도(unit/초). 정지 조건은 선속과 같다.
@@ -200,6 +200,8 @@ namespace ProjectCargo.Voyage
         // 지도 배가 얼어붙은 채 계약이 3,600초 상한에 닿았다 (ae33ac8, 2026-09-07 ~ 09-09).
         private bool IsHelmStopped =>
             helm != null && helm.IsEngaged && helm.CurrentSpeed <= 0f && helm.TargetSpeed <= 0f;
+
+        private bool IsHullDepleted => helm != null && helm.IsHullDepleted;
 
         /// <summary>현재 배속을 유지했을 때 도착까지 남은 실시간 초. 정박했으면 0.</summary>
         public float EstimatedSecondsRemaining
@@ -225,6 +227,8 @@ namespace ProjectCargo.Voyage
         {
             IsAwaitingDeparture = true;
             IsDocked = true;
+            IsPaused = false;
+            IsManual = false;
             Vector3 position = port.Position;
             Place(position.x, position.z);
         }
@@ -237,6 +241,11 @@ namespace ProjectCargo.Voyage
         /// <summary>배를 출발 항구에 되돌린다.</summary>
         public void ResetToStart()
         {
+            if (IsHullDepleted)
+            {
+                return;
+            }
+
             exactTraveled = 0.0;
             exactSailed = 0.0;
             IsAwaitingDeparture = false;
@@ -264,7 +273,7 @@ namespace ProjectCargo.Voyage
         /// </summary>
         public void Advance(float deltaTime)
         {
-            if (IsDocked || IsPaused)
+            if (IsDocked || IsPaused || IsHullDepleted)
             {
                 // 멈춘 동안에는 조타를 돌려주지 않는다. 잡아 둔 채로 두면 전투 중에 타가 얼어붙는다.
                 if (helm != null)
