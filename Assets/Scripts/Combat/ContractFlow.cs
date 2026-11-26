@@ -46,8 +46,8 @@ namespace ProjectCargo.Combat
         public int emergencyRepairLimit = 1;
 
         [Header("강제 귀항 수리")]
-        [Min(0f)] public float forcedRepairHull;
-        [Min(1f)] public float forcedRepairPriceMultiplier;
+        [Min(0f)] public float forcedRepairHull = 35f;
+        [Min(1f)] public float forcedRepairPriceMultiplier = 1.5f;
 
         private HullRepair repair;
         public HullRepair Repair => repair ??= new HullRepair(this);
