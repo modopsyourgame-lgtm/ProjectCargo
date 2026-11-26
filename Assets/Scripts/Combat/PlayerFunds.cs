@@ -11,10 +11,10 @@ namespace ProjectCargo.Combat
         public float startingFunds = 50000f;
 
         [Header("파산과 월별 이자")]
-        [Min(0f)] public float monthlyInterestRate;
-        [Min(0f)] public float voyageSecondsPerGameDay;
-        [Min(0)] public int debtRepairWindowContracts;
-        [Min(0)] public int debtRepairsPerWindow;
+        [Min(0f)] public float monthlyInterestRate = 0.10f;
+        [Min(0f)] public float voyageSecondsPerGameDay = 120f;
+        [Min(0)] public int debtRepairWindowContracts = 2;
+        [Min(0)] public int debtRepairsPerWindow = 1;
 
         internal static readonly int LastCalendarDay = (int)(DateTime.MaxValue.Ticks / TimeSpan.TicksPerDay);
 
